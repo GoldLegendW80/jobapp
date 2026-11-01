@@ -33,8 +33,13 @@ Every refusal that `decide` keeps at `ready`, and every stop of the submit lease
 to the review queue (`full_auto.hand_over`: `mode` `review`, with the reason the job page shows),
 so only the person's Approve can click it then. A stop the person clears in the live view (a
 sign in, a captcha, a required answer the app does not know) keeps it `direct`: the fill goes on
-and it is sent by itself once the person is done, with the same click's authorisation. The mode is
-fixed at the click: ticking the box afterwards does not change an application under way.
+and it is sent by itself once the person is done, with the same click's authorisation. Every
+other `needs_person` of a fill (`no_adapter`, `submit_not_designated`, `forbidden`,
+`board_link_missing`, ...) also keeps it `direct`, on purpose: the person's "Try again" runs a
+new fill of the same click, and a fill that then finds the form and its Submit sends it with no
+Approve, within `CLICK_VALID` and the gate's checks; a followed address that is not the
+posting's own company's form is Review first (`linkedin.follow_company`). The mode is fixed at
+the click: ticking the box afterwards does not change an application under way.
 """
 
 import uuid

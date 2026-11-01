@@ -666,6 +666,7 @@ def test_a_redirect_hop_off_the_list_is_stopped_and_reported(
     result = asyncio.run(go())
     assert result["error"] == "host_not_allowed"
     assert "snapshot" not in result
+    assert result["blocked"] == OFF  # where the hop went, for the api (a board's redirect)
     assert tab.state.blocked == []
 
 

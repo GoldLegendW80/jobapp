@@ -54,6 +54,14 @@ async function postingAt(url: string, suffix: string): Promise<string> {
     ...person,
     posting: { ...person.posting, title: person.posting.title + suffix },
   });
+  // The documents first, for the posting as added: patched to the listing's address and
+  // company before, its CV and letter were never ready in time (2026-11-01).
+  const written = await page.request.post(`/api/jobs/${job}/documents/write`, {
+    headers: CSRF,
+    data: { kinds: ["cv", "letter"], script: "journey" },
+  });
+  expect(written.status()).toBe(202);
+  await waitForPostingDocuments(page.request, job);
   const read = await page.request.get(`/api/jobs/${job}`);
   const { updated_at } = (await read.json()) as { updated_at: string };
   // The listing's company, so one click Apply follows the link to that company's own form.
@@ -62,12 +70,6 @@ async function postingAt(url: string, suffix: string): Promise<string> {
     data: { url, company: "Northwind Labs", fit: 90, updated_at },
   });
   expect(patched.status()).toBe(200);
-  const written = await page.request.post(`/api/jobs/${job}/documents/write`, {
-    headers: CSRF,
-    data: { kinds: ["cv", "letter"], script: "journey" },
-  });
-  expect(written.status()).toBe(202);
-  await waitForPostingDocuments(page.request, job);
   return job;
 }
 

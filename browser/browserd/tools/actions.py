@@ -366,6 +366,11 @@ def refused(code: str) -> dict[str, Any]:
     return failure(code, MESSAGES.get(code, "Refused."))
 
 
+# The longest address of a stopped navigation kept: one longer than the api follows (2000
+# characters) stays longer once cut, so a cut address is never followed.
+BLOCKED_MAX = 2048
+
+
 class OffList(Exception):  # noqa: N818  a control-flow signal, not an error
     """The tab shows a host off the list (or a hop off it was stopped): `run` takes it back and
     answers host_not_allowed, whatever the tool had done or read."""
@@ -603,7 +608,7 @@ class Tab:
                     f"why={discovery.why_refused(request.url, scope)} "
                     f"keys={discovery.logged_keys(request.url)}"
                 )
-            self.state.blocked.append(request.url[:200])
+            self.state.blocked.append(request.url[:BLOCKED_MAX])
             self.state.stopped_kind = str(kind or "document")
             signin = scope is not None and discovery.signin_url(request.url, scope)
             self.state.signin_seen = self.state.signin_seen or signin
@@ -731,7 +736,7 @@ class Tab:
                     or event.get("responseErrorReason")
                 ):
                     if self.navigation(event) and not self.state.blocked:
-                        self.state.blocked.append(str(request.get("url", ""))[:200])
+                        self.state.blocked.append(str(request.get("url", ""))[:BLOCKED_MAX])
                         self.state.stopped_kind = str(event.get("resourceType") or "unknown")
                     await client.send(
                         "Fetch.failRequest",
@@ -778,12 +783,12 @@ class Tab:
             request.method not in {"GET", "HEAD"}
             or not discovery.read_url(request.url, self.state.page.url, scope=self.state.scope)
         ):
-            self.state.blocked.append(request.url[:200])
+            self.state.blocked.append(request.url[:BLOCKED_MAX])
             await route.abort("blockedbyclient")
             return
         frame = request.frame if request.is_navigation_request() else None
         if frame is not None and frame.parent_frame is None and not self.allowed(request.url):
-            self.state.blocked.append(request.url[:200])
+            self.state.blocked.append(request.url[:BLOCKED_MAX])
             await route.abort("blockedbyclient")
             return
         await route.fallback()
@@ -808,7 +813,7 @@ class Tab:
                 f"why={discovery.why_refused(request.url, self.state.scope)} "
                 f"keys={discovery.logged_keys(request.url)}"
             )
-        self.state.blocked.append(request.url[:200])
+        self.state.blocked.append(request.url[:BLOCKED_MAX])
         self.state.stopped_kind = "redirect"
         if self.state.signed_in and discovery.signin_url(request.url, self.state.scope):
             self.state.signin_seen = True
@@ -887,7 +892,8 @@ class Tab:
             # The target's host only, for the next diagnosis (B19): never a path or a query;
             # and what was stopped (a document, a redirect hop: the resource type CDP or
             # Playwright gave, 2026-10-30).
-            stopped = host_of(self.state.blocked[0] if self.state.blocked else page.url)
+            target = self.state.blocked[0] if self.state.blocked else page.url
+            stopped = host_of(target)
             kind = self.state.stopped_kind if self.state.blocked else "committed"
             try:
                 if left:
@@ -908,7 +914,13 @@ class Tab:
                 if self.state.signin_seen:  # B17: the site asks the person to sign in again
                     self.state.signin_seen = False
                     return failure("signin_required", MESSAGES["signin_required"])
-                return {**refused("host_not_allowed"), "url": page.url if page else None}
+                # The address stopped, for the caller alone (a job board's own Apply redirect
+                # is followed as one more hop when it passes the api's checks); never logged.
+                return {
+                    **refused("host_not_allowed"),
+                    "url": page.url if page else None,
+                    "blocked": target,
+                }
             except Exception as exc:
                 raise RefusalRecoveryError(exc) from exc
         return result

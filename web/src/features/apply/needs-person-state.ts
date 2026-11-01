@@ -47,7 +47,7 @@ export function needOf(application: Application): Need {
     case "forbidden":
       return {
         title: "The site blocked the assistant",
-        what: `The site refused the page to the assistant's browser, so nothing was sent. If the live view shows a check you can pass, pass it and the assistant goes on. ${ELSEWHERE}`,
+        what: `The site refused the page to the assistant's browser, so nothing was sent. If the live view still shows a check you can pass, pass it, then press Try again. ${ELSEWHERE}`,
       };
     case "submit_not_designated":
     case "submit_not_highlighted":

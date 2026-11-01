@@ -131,10 +131,15 @@ def start(
     if code is not None:
         _refuse(code, mode, warnings)
 
+    from app.apply import boards
     from app.apply.email import addresses, unsure
 
-    # The employer's form when the posting's source gave it (a board's listing is `url`).
-    form_url = (posting.apply_url or posting.url or "").strip()
+    # The employer's form when the posting's source gave it (a board's listing is `url`). An
+    # address that fails the checks of a followed Apply link (`boards.employer_address`) is
+    # never opened: the posting link is, and its Apply link is followed as usual.
+    given = (posting.apply_url or "").strip()
+    from_feed = bool(given) and boards.employer_address(given)
+    form_url = given if from_feed else (posting.url or "").strip()
     read_as = guardrails.unstub(form_url, stub_base)
     # An application by email only when the posting's address shows no form of its own
     # (email.addresses): an ATS page never becomes one. An address the text may say not to use
@@ -197,6 +202,13 @@ def start(
         _event(db, application, "apply_click", now)
     elif sent_to_review:
         _event(db, application, "sent_to_review", now, code=sent_to_review)
+    if from_feed and not email_application and mode in (Mode.direct, Mode.full_auto):
+        from app.apply import full_auto, linkedin
+
+        # An address a feed gave is a follow like a board's Apply link: One click Apply and
+        # Full auto go on only on the posting's own company's form, any other is Review first.
+        if not linkedin.own_company(posting.company, form_url):
+            full_auto.hand_over(db, application, linkedin.NOT_OWN_COMPANY, now)
     db.commit()
     logger.info(
         "apply.started",

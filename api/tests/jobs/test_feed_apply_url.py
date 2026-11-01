@@ -18,7 +18,7 @@ from tests.jobs.test_job_feeds import Api as FakeApi
 from tests.jobs.test_job_feeds import fixture
 from tests.jobs.test_job_feeds_sweep import run_feeds
 
-EMPLOYER = "https://careers.example-cloud.test/apply/genai-engineer"
+EMPLOYER = "https://careers.example-cloud.example/apply/genai-engineer"
 PAGE = "https://himalayas.app/companies/example-cloud/jobs/genai-engineer"
 NOW = datetime(2026, 11, 1, 12, tzinfo=UTC)
 
@@ -44,7 +44,7 @@ def test_a_himalayas_link_keeps_no_apply_address() -> None:
 
 
 def test_an_unusable_employer_link_is_never_stored() -> None:
-    for link in ["http://careers.example-cloud.test/x", "javascript:alert(1)", "https://x", ""]:
+    for link in ["http://careers.example-cloud.example/x", "javascript:alert(1)", "https://x", ""]:
         item = {**employer_payload()["jobs"][0], "applicationLink": link}
         assert himalayas.finding_of(item, NOW) is None
 

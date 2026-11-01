@@ -41,16 +41,15 @@ CONTRACTS = {
 
 
 def employer_url(value: object) -> str | None:
-    """`value` when it is an https address of a public host other than Himalayas, else None."""
-    if not isinstance(value, str) or not value.startswith("https://") or len(value) > 2000:
+    """`value` when it may be the employer's own form (`boards.employer_address`: https, a
+    public host on its default port, no credentials, no job board, Himalayas included, and not
+    LinkedIn), else None."""
+    from app.apply import boards
+
+    if not isinstance(value, str) or not boards.employer_address(value):
         return None
     host = (urlsplit(value).hostname or "").lower()
-    if (
-        not host
-        or "." not in host
-        or any(host == h or host.endswith("." + h) for h in HOSTS)
-        or any(c.isspace() or ord(c) < 32 for c in value)
-    ):
+    if "." not in host or any(host == h or host.endswith("." + h) for h in HOSTS):
         return None
     return value
 

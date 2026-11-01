@@ -35,6 +35,7 @@ BOARDS = frozenset(
         "arbeitnow.fr",
         "cadremploi.fr",
         "himalayas.app",
+        "indeed.fr",
         "joinhandshake.com",
         "jobijoba.com",
         "meteojob.com",
@@ -134,17 +135,72 @@ def valid(candidate: str, page_url: str, stub_base: str | None) -> bool:
     )
 
 
+# A box of the page that is not part of an application: a job search, an alert or newsletter
+# sign up, a cookie choice. A page whose only boxes are these is no form.
+_NOT_APPLICATION = re.compile(
+    r"\b(?:search|rechercher?|recherche|keywords?|mots? ?cles?|newsletter|subscribe|"
+    r"abonnez|s'abonner|alerts?|alertes?|cookies?)\b"
+)
+_SEARCH_NAMES = frozenset(
+    {"what", "where", "quoi", "ou", "location", "lieu", "ville", "city", "job title", "metier"}
+)
+
+
+def linkedin(url: str) -> bool:
+    return _under(urlsplit(url).hostname or "", frozenset({"linkedin.com", "lnkd.in"}))
+
+
+def employer_address(url: str) -> bool:
+    """An address a feed gave as the employer's own form (Himalayas' `applicationLink`): what
+    a followed Apply link must be (`valid`), and also https, no job board and not LinkedIn.
+    Opening it is then a follow like any other: One click Apply and Full auto go on only on the
+    posting's own company's form (`linkedin.own_company`)."""
+    return (
+        isinstance(url, str)
+        and url.startswith("https://")
+        and valid(url, "", None)
+        and not is_board(url)
+        and not linkedin(url)
+    )
+
+
+def redirect_hop(target: object, page_url: str, stub_base: str | None) -> Hop:
+    """Where a followed board link's redirect went, when browserd stopped it at a host off the
+    lease's list (`/apply/out/123` on the board's host, sending on to the employer): followed
+    as one more hop when it passes the same checks as an Apply link, else the clear stop."""
+    if isinstance(target, str) and valid(target, page_url, stub_base) and not linkedin(target):
+        return Hop(target)
+    return Hop(None)
+
+
 def _application_form(snapshot: str) -> bool:
-    """A page with a file field (a CV upload) is an application form, not a listing."""
-    found = base.discover_fields(base.parse_snapshot(snapshot), frozenset())
-    return any(field.kind == "file" for field in found.fields)
+    """Whether the page shows a form to fill: any field (a text box, a choice, a box to tick,
+    a yes or no question, a file) beside the search, alert and cookie boxes of a listing.
+    A form whose Submit is named "Postuler" or "Apply" is still a form (HelloWork, Welcome to
+    the Jungle and employer pages show their form inline), so it is filled as before."""
+    root = base.parse_snapshot(snapshot)
+    found = base.discover_fields(root, frozenset())
+    aside: set[str] = set()
+    for node in root.walk():
+        if node.role == "search":
+            aside.update(child.ref for child in node.walk() if child.ref)
+        elif node.role == "searchbox" and node.ref:
+            aside.add(node.ref)
+    for field in found.fields:
+        label = base.fold(field.label).strip(" :*")
+        if field.ref and field.ref in aside:
+            continue
+        if field.kind != "file" and (_NOT_APPLICATION.search(label) or label in _SEARCH_NAMES):
+            continue
+        return True
+    return False
 
 
 def listing_hop(snapshot: str, page_url: str, stub_base: str | None) -> Hop | None:
-    """The hop of a listing page, or None when the page is not a listing to leave: it shows an
-    application form, or it has no Apply control at all (the fill then goes on as before).
-    A page counts as a listing on a known board's host, or when it shows no application form."""
-    if _application_form(snapshot) and not is_board(page_url):
+    """The hop of a listing page, or None when the page is not a listing to leave. A page is a
+    listing only when it shows no form to fill (`_application_form`, on any host, a job
+    board's included) and has an Apply control; anything else is filled as before."""
+    if _application_form(snapshot):
         return None
     links: set[str] = set()
     controls = 0

@@ -187,6 +187,8 @@ class Plan:
     person_target: str = field(default="", repr=False)
     fallback_used: bool = False
     form_deadline: float | None = None
+    # The form address was read from a job board's Apply link (the last follow's kind).
+    board_follow: bool = False
 
 
 @dataclass
@@ -522,6 +524,17 @@ def prepare(
         person_target=next(
             (r.value for r in person_rows if r.field_key == "designated:target"), ""
         ),
+        board_follow=db.scalar(
+            sa.select(ApplicationEvent.kind)
+            .where(
+                ApplicationEvent.application_id == application.id,
+                ApplicationEvent.user_id == user_id,
+                ApplicationEvent.kind.in_(boards.FOLLOW_KINDS),
+            )
+            .order_by(ApplicationEvent.at.desc(), ApplicationEvent.id.desc())
+            .limit(1)
+        )
+        == "board_link",
     )
 
 
@@ -1397,6 +1410,18 @@ async def _drive(
     adapter = adapter or adapter_for(plan.form_url, stub_base=services.stub_base)
     if adapter is None:
         opened = await tools.navigate(plan.form_url)
+        if (
+            not opened.get("ok")
+            and opened.get("error") == "host_not_allowed"
+            and (plan.board_follow or boards.is_board(plan.form_url))
+        ):
+            # A board's own redirect (`/apply/out/123`) to the employer, stopped by browserd at
+            # a host off the lease's list: one more hop when its target passes the checks of an
+            # Apply link, else the clear stop with the person's actions; never `failed`.
+            hop = boards.redirect_hop(opened.get("blocked"), plan.form_url, services.stub_base)
+            if hop.url:
+                return Result(State.queued, company_url=hop.url, follow="board_link")
+            return Result(State.needs_person, needs=boards.NO_LINK, shot=await shots.take(tools))
         if not opened.get("ok"):
             return Result(State.failed, error=str(opened.get("error") or "failed"))
         shot = await tools.snapshot()
