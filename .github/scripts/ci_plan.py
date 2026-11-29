@@ -99,6 +99,13 @@ RULES: tuple[tuple[str, frozenset[str], str], ...] = (
         frozenset({"api", "web"}),
         "a web fixture read by an api test and by web tests",
     ),
+    # api/tests/agents/test_a14_activity_says_why.py compares SOURCE_PROBLEMS of this file with
+    # its copy in api/app/agents/activity_words.py, so a change here must run the api unit.
+    (
+        "web/src/features/jobs/helpers/labels.ts",
+        frozenset({"api", "web", "e2e"}),
+        "a web file whose website problem sentences an api test compares with the api's copy",
+    ),
     # The web app. No api test and no api code reads a file under web/ but the fixture above (checked by
     # ci_plan_test.py), and the api image is built from api/ alone. The shell unit stays: the
     # tailscale test reads web/Dockerfile.

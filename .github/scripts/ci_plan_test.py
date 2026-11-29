@@ -203,6 +203,16 @@ class RulesTest(unittest.TestCase):
             self.assertEqual(self.units(path), expected, path)
         self.assertEqual(self.units("web/src/App.tsx", "README.md"), expected)
 
+    def test_the_web_labels_file_runs_the_api_unit_too(self) -> None:
+        # An api test compares its website problem sentences with the api's copy.
+        self.assertEqual(
+            self.units("web/src/features/jobs/helpers/labels.ts"),
+            frozenset({"api", "web", "e2e"}),
+        )
+        self.assertEqual(
+            self.units("api/app/agents/activity_words.py") & {"api"}, frozenset({"api"})
+        )
+
     def test_a_runbook_runs_the_shell_unit_alone(self) -> None:
         # tests/deploy_test.sh and tests/migrate_test.sh read the runbooks.
         self.assertEqual(self.units("docs/runbooks/accounts.md"), frozenset({"shell"}))
