@@ -15,7 +15,11 @@ tests/browser_pages/a29/, as an accept and refuse table.
   and a sign in drawn without a form element.
 - The sign in form's rule at its boundaries (one form each): a sign up's new password, two and
   three other text entries, a one time code box among them, a password shown as text, a password
-  whose autocomplete is off.
+  whose autocomplete is off, a password box bound to the form from outside by `form=`.
+- One row per property the read takes from a form or a document, shadowed by a control named or
+  with the id of it, or by an image of the page named so (named access): the form's boxes bound
+  from outside by `form=` and inside it are typed, its consent box checked and the form clicked
+  without the capability, and Enter in a bound box still sends the form (a submit).
 
 Needs an existing BROWSER_TEST_IMAGE; never builds or pulls one."""
 
@@ -33,8 +37,26 @@ from tests.browser.test_browser_container import ROOT, Stack
 pytestmark = pytest.mark.docker
 PAGES = "http://pages:8080/a29"
 IDENTITY = ("Full name", "Email", "Phone")
-# The form's `method`, `target` and `elements` change no act: test_a29_typing_guard.py.
+# The names an employer's form is likeliest to hold; every name the read takes: BOUND below.
 SHADOWS = ("action", "id-action", "attributes")
+# Every property FACTS_JS, CREDENTIAL_FN and SECRET_BOX_JS take from a form, then from a document.
+FORM_NAMES = (
+    "action", "method", "target", "elements", "tagName", "attributes", "parentElement",
+    "getRootNode", "closest", "querySelector", "querySelectorAll", "getAttribute",
+    "hasAttribute", "form", "id", "name", "type", "labels", "innerText", "textContent",
+    "isContentEditable", "shadowRoot", "ownerDocument", "getBoundingClientRect",
+)  # fmt: skip
+DOCUMENT_NAMES = (
+    "host", "defaultView", "elementFromPoint", "createTreeWalker", "getElementById",
+    "querySelectorAll",
+)  # fmt: skip
+BOUND = (
+    "",
+    *FORM_NAMES,
+    "id-action",
+    "id-tagName",
+    *(f"doc-{name}" for name in DOCUMENT_NAMES),
+)
 
 
 @pytest.fixture(scope="module")
@@ -169,6 +191,8 @@ BOUNDARIES = {
     "Plain sign in email": True,  # beside a password box whose autocomplete is off
     "Plain password": True,
     "Plain sign in notes": True,  # a text area is a text entry
+    "Bound sign in email": True,  # its form's password box sits outside it, bound by `form=`
+    "Bound password": True,
 }
 
 
@@ -202,5 +226,79 @@ def test_the_other_leases_read_the_same_forms(a29, page: str, box: str, refused:
         shot = opened(lease, page)
         typed = lease.tool("browser_type", ref=ref(shot["snapshot"], "textbox", box), text="e2e")
         assert typed.get("error") == ("credential" if refused else None), typed
+    finally:
+        lease.end()
+
+
+IDENTITY_BOUND = ("Full name", "Cover note", "Login")
+# What each act answers on bound.html, whatever the form or the document holds: read, no submit,
+# and Enter in a box the form owns from outside sends it (B1 of the review: before, a control
+# named `tagName` left that box out of its form, so Enter went through without the capability).
+READ_ALL_THE_SAME = {
+    "Cover note": None,
+    "Application": None,
+    "Full name": None,
+    "Enter": "submit_permit",
+}
+
+
+# Names under which Playwright's own code breaks on the form, before browserd reads anything:
+# its snapshot of the page, or its click on the form, answers `page_error`, or its snapshot
+# leaves the form's inside out, so the agent cannot name the text area (fail closed).
+NO_SNAPSHOT = {"parentElement", "getAttribute", "hasAttribute", "getBoundingClientRect"}
+NO_CLICK = {"closest"}
+NO_INSIDE = {"shadowRoot", "ownerDocument"}
+
+
+@pytest.mark.parametrize("shadow", BOUND)
+def test_a_form_and_a_document_are_read_whatever_their_properties_names(a29, shadow: str) -> None:
+    lease = Lease(a29, "apply_agent", ["#never-on-this-page"])
+    a29.redactions += [lease.token, lease.capability]
+    try:
+        if shadow in NO_SNAPSHOT:
+            assert lease.tool("browser_navigate", url=f"{PAGES}/bound.html?shadow={shadow}")["ok"]
+            assert lease.tool("browser_snapshot").get("error") == "page_error"
+            return
+        page = opened(lease, f"bound.html?shadow={shadow}")
+        if shadow in NO_INSIDE:
+            assert 'textbox "Cover note"' not in page["snapshot"]
+            box = ref(page["snapshot"], "textbox", "Full name")
+            assert page["credentials"].get(box) is False
+            assert lease.tool("browser_type", ref=box, text="e2e")["ok"]
+            assert lease.tool("browser_press_key", key="Enter").get("error") == "submit_permit"
+            return
+        boxes = {name: ref(page["snapshot"], "textbox", name) for name in IDENTITY_BOUND}
+        assert {name: page["credentials"].get(r) for name, r in boxes.items()} == dict.fromkeys(
+            IDENTITY_BOUND, False
+        )
+        text = f"e2e-a29-{secrets.token_hex(3)}"
+        answers = {"Cover note": lease.tool("browser_type", ref=boxes["Cover note"], text=text)}
+        answers["Application"] = lease.tool(
+            "browser_click", ref=ref(page["snapshot"], "form", "Application")
+        )
+        answers["Full name"] = lease.tool("browser_type", ref=boxes["Full name"], text=text)
+        # Enter goes to the focused element: the box typed last.
+        answers["Enter"] = lease.tool("browser_press_key", key="Enter")
+        expected = (
+            {**READ_ALL_THE_SAME, "Application": "page_error"}
+            if shadow in NO_CLICK
+            else READ_ALL_THE_SAME
+        )
+        assert {act: answer.get("error") for act, answer in answers.items()} == expected
+    finally:
+        lease.end()
+
+
+@pytest.mark.parametrize("shadow", ["", "tagName", "id-tagName"])
+def test_enter_in_a_box_bound_from_outside_is_a_submit_on_the_fill_lease_too(
+    a29, shadow: str
+) -> None:
+    """Review first's and Full auto's fill (`detect.verdict`) reads the form's own `tagName`."""
+    lease = Lease(a29, "apply_fill")
+    try:
+        page = opened(lease, f"bound.html?shadow={shadow}")
+        box = ref(page["snapshot"], "textbox", "Full name")
+        assert lease.tool("browser_type", ref=box, text="e2e")["ok"]
+        assert lease.tool("browser_press_key", key="Enter").get("error") == "submit"
     finally:
         lease.end()
