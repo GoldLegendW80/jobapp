@@ -398,6 +398,9 @@ def test_the_one_click_refuses_what_the_two_clicks_refuse(
         ended = api.post(path, token=token)
         assert (ended.status_code, ended.json()["code"]) == (409, "not_unknown")
         assert application(db, maybe).state is State.cancelled
+        # Why the not sent route cannot come first: Try again refuses what it ended.
+        after = api.post(f"/api/applications/{maybe}/retry", token=token)
+        assert (after.status_code, after.json()["code"]) == (409, "not_retryable")
 
         app_id = unknown(db, factory, person_a, clicks("e2", sent="no", why=WHY))
         path = f"/api/applications/{app_id}/not-sent-retry"

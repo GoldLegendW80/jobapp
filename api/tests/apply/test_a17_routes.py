@@ -50,6 +50,7 @@ CASES = (
     Case("POST", "/api/applications/{application_id}/cancel"),
     Case("POST", "/api/applications/{application_id}/submitted"),
     Case("POST", "/api/applications/{application_id}/not-sent"),
+    Case("POST", "/api/applications/{application_id}/not-sent-retry"),
     Case("POST", "/api/applications/{application_id}/retry"),
     Case("POST", "/api/applications/{application_id}/question", {"answer": "Example"}),
     Case("POST", "/api/applications/{application_id}/messages", {"text": "Example"}),
