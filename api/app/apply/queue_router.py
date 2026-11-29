@@ -44,7 +44,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.apply import failures, full_auto, gate, likes, same_company, service
+from app.apply import failures, full_auto, gate, likes, same_company, send_doubt, service
 from app.apply.models import (
     AnswerSource,
     Application,
@@ -123,6 +123,8 @@ class QueueItem(ApplicationOut):
     # A20: Review first's apply agent: the person confirms the list on the job page.
     review_agent: bool = False
     place: int | None = None
+    send_case: str | None = None  # A30: a `submit_unknown`'s case (send_doubt)
+    send_case_arm: int | None = None  # the run it reads, which the one click sends back
 
 
 class QueueOut(BaseModel):
@@ -365,6 +367,7 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
     left = _left(db, user.id, ids)
     refused = _refused_decisions(db, user.id, ids)
     places = _places(db, user.id)
+    doubts = send_doubt.doubts(db, (application for application, _, _ in rows))
     from app.apply import confirm, run
     from app.apply.models import ApplicationEvent
 
@@ -401,6 +404,8 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
                 ),
                 review_agent=application.id in agents,
                 place=places.get(application.id) if application.needs in run.LINE_NEEDS else None,
+                send_case=doubts[application.id].case,
+                send_case_arm=doubts[application.id].arm,
             )
         )
     return QueueOut(

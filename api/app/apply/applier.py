@@ -51,10 +51,10 @@ line or the model's messages. The person may write to the agent at any time of t
 (`post_message`): the message reaches it with the answer of a tool call (`take_messages`), never
 with the answers of the code's exchange nor while the code the person gave waits on the lease to
 be typed (`ApplySession._told`, `code_waits`).
-A take over is known to the applier (browserd's `person_used`, any call): the agent reads the page
-before its next act, and a confirmation the person reached with no act of the agent on a submit
-element is recorded as sent by the person (SENT_BY_PERSON). An A19 question left from before
-(`agent:question:<n>`) still answers and resumes.
+A take over is known to the applier (browserd's `person_used`, any call or an ask's begin): the
+agent reads the page before its next act, and a confirmation the person reached with no act of
+the agent on a submit element is recorded as sent by the person (SENT_BY_PERSON). An A19
+question left from before (`agent:question:<n>`) still answers and resumes.
 
 Pacing (the owner, 2026-11-05: "you can add a random pacing to feel more like human like between
 3 to 8 seconds."): between two of the agent's acts on the page, a pause drawn in PACE_S each time,
@@ -157,6 +157,8 @@ ACTING = PACED | {"browser_hover"}  # a hover moves the pointer only: not paced
 RECORDED = frozenset(
     {"browser_type", "browser_select_option", "browser_check", "browser_file_upload"}
 )
+# A30: the acts that may put something in a form, counted when sent whatever the page answered.
+FORM_ACTS = RECORDED | {"browser_press_key", "browser_evaluate", "browser_type_code"}
 CHOICE_ROLES = frozenset(
     {"radio", "checkbox", "switch", "option", "menuitemradio", "menuitemcheckbox"}
 )
@@ -594,10 +596,12 @@ class ApplySession:
     read_since_submit: set[str] = field(default_factory=set)
     last_act: float | None = None
     acts: int = 0
+    form_acts: int = 0  # FORM_ACTS, sends after the arm, choosing clicks (`put_in_forms`, A30)
     # A25: the wait for the person (`ask_person`), and what a take over told the session.
     waits: Waits | None = None
     wait_s: int = 900
     used: bool = False  # the person used the browser during this run
+    use_untold: bool = False  # an ask's begin could not say whether they did (an older browserd)
     must_read: bool = False  # since then, no act before a snapshot
     sent: str = ""  # apply_done's word on a send clicked (SENT_WORDS)
     run_until: float | None = None  # `monotonic` at the run's time limit (WALL_TIME_S)
@@ -792,6 +796,8 @@ class ApplySession:
             if (halted := await self._halt()) is not None:
                 self.stopped = halted
                 return self._ended()
+            if name in FORM_ACTS:
+                self.form_acts += 1
             try:
                 result = await self.tools.call(name, args)
                 if self._code_shown(result):
@@ -805,9 +811,12 @@ class ApplySession:
                     said = REVIEW_CODE_SUBMIT if name == "browser_type_code" else REVIEW_SUBMIT
                     return json.dumps({"error": "submit_permit", "message": said}), True
                 if result.get("error") == "submit_permit":
+                    after_the_arm = self.armed
                     if (code := await self._permit()) is not None:
                         self.stopped = code
                         return self._ended()
+                    if after_the_arm:
+                        self.form_acts += 1  # a send after the arm (`put_in_forms`)
                     from app.browser.tools import agent_act
 
                     result = await agent_act(self.tools, name, args, str(self.capability))
@@ -898,13 +907,17 @@ class ApplySession:
             return f"Refused: kind is one of {', '.join(ASK_KINDS)}, with one sentence.", True
         left, ask = self._wait_left(), secrets.token_hex(8)
         try:
-            host = await self.tools.ask_begin(left, ask=ask, code=kind == "code")
+            host, used = await self.tools.ask_begin(left, ask=ask, code=kind == "code")
         except BrowserError as exc:
             self.stopped = "lease_ended" if exc.code == "ended" else exc.code
             return self._ended()
+        if used is None:
+            self.use_untold = self.must_read = True
+        elif used:  # a take over since the run's last tool call, which no tool call tells now
+            self.used = self.must_read = True
         await self._code_gone("next_ask")  # browserd dropped it at the begin
         lease = str(getattr(self.tools, "lease_id", "") or "")
-        key = await self.waits.asked(str(kind), text, host, left, lease, ask)
+        key = await self.waits.asked(str(kind), text, host, left, lease, ask, self.put_in_forms())
         if key is None:
             self.stopped = "superseded"
             return self._ended()
@@ -912,6 +925,15 @@ class ApplySession:
         if _gave_code(text):
             self.code_waits = True
         return await self._told(text, error)
+
+    def put_in_forms(self) -> int:
+        """A30: what this run may have put in a form or sent so far, 0 only when none of these:
+        each act of FORM_ACTS sent (whatever the page answered), each act sent with the capability
+        once the run had armed (a send after the arm; the arm's own act is not counted), each
+        click `_record` took for a choice, and the person's own use of the browser, told by any
+        tool call or by the ask's begin (or a begin that could not say). `len(filled)` is not it:
+        it keeps one entry per field, and only for acts the page answered."""
+        return self.form_acts + int(self.used or self.use_untold)
 
     def _wait_left(self) -> int:
         """APPLY_AGENT_WAIT_S, cut to the run's time left less ASK_MARGIN_S (at least 1 s)."""
@@ -971,6 +993,7 @@ class ApplySession:
             found = self._clicked(page, ref, role, label, step)
             if found is None:
                 return
+            self.form_acts += 1
             key, label, value, kind = found
         elif name == "browser_type":
             value, kind = clean(args.get("text"), VALUE_MAX), "text"
@@ -1386,10 +1409,12 @@ def asked(
     now: datetime,
     lease_id: str = "",
     ask_id: str = "",
+    filled: int | None = None,
 ) -> str | None:
     """The run asks: the question row, `needs_person` (or `submitting` kept) with WAITS. None
     when the application no longer runs (the person's Cancel). The row names the lease and the
-    ask browserd waits on, where a code the person gives goes (`answer_code`)."""
+    ask browserd waits on, where a code the person gives goes (`answer_code`). The event keeps
+    `filled`, the session's `put_in_forms` (None when the caller does not know it)."""
     from app.apply import run
 
     found = run._locked(db, application_id)
@@ -1414,7 +1439,7 @@ def asked(
     if application.state is State.filling:
         states.move(application, State.needs_person, now)
     application.needs = WAITS
-    run._event(db, application, "agent_asked", now, kind=kind)
+    run._event(db, application, "agent_asked", now, kind=kind, filled=filled)
     return key
 
 
@@ -1550,11 +1575,27 @@ class Waits:
     clock: Callable[[], datetime]
 
     async def asked(
-        self, kind: str, sentence: str, host: str, wait_s: int, lease: str = "", ask: str = ""
+        self,
+        kind: str,
+        sentence: str,
+        host: str,
+        wait_s: int,
+        lease: str = "",
+        ask: str = "",
+        filled: int | None = None,
     ) -> str | None:
         return await self.db(
             lambda s: asked(
-                s, self.application_id, kind, sentence, host, wait_s, self.clock(), lease, ask
+                s,
+                self.application_id,
+                kind,
+                sentence,
+                host,
+                wait_s,
+                self.clock(),
+                lease,
+                ask,
+                filled,
             )
         )
 

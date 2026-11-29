@@ -112,6 +112,8 @@ export function fakeApply(initial: {
     puts: [] as { field: string; body: unknown }[],
     approves: [] as string[],
     decisions: [] as string[],
+    /** What each decision call sent, in the same order: null for none. */
+    decisionBodies: [] as unknown[],
     /** How many times the approval was read, and a gate that holds its answer while set. */
     reads: 0,
     hold: null as Promise<void> | null,
@@ -227,9 +229,11 @@ export function fakeApply(initial: {
       state.application = fakeApplication("approved");
       return HttpResponse.json(state.application);
     }),
-    http.post("*/api/applications/:id/:action", ({ params }) => {
+    http.post("*/api/applications/:id/:action", async ({ params, request }) => {
       const action = String(params.action);
       state.decisions.push(action);
+      const sent = await request.text();
+      state.decisionBodies.push(sent ? (JSON.parse(sent) as unknown) : null);
       if (state.decisionRefusal) {
         const refusal = state.decisionRefusal;
         state.decisionRefusal = null;
@@ -244,6 +248,8 @@ export function fakeApply(initial: {
         "not-sent": "cancelled",
         submitted: "submitted",
         retry: "ready",
+        // A30: the person's Try again in one click, One click Apply's own run again.
+        "not-sent-retry": "queued",
       };
       // The api's codes of the person's Cancel and of their "It was not sent" (A24).
       const codes: Record<string, string> = {

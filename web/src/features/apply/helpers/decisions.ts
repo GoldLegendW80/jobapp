@@ -7,6 +7,7 @@ import {
   cancelApplication,
   confirmSubmitted,
   notSentApplication,
+  notSentRetryApplication,
   rejectApplication,
   retryApplication,
   type Application,
@@ -99,3 +100,23 @@ export const DECISIONS = {
   Confirmation & { call: (applicationId: string) => Promise<Application> }
 >;
 export type DecisionKind = keyof typeof DECISIONS;
+
+/**
+ * A30: the decisions of one click, with no dialog: the sentences beside the button say what it
+ * does ("It was not sent, try again", once the assistant reported that it sent nothing, or
+ * waited at a sign in or account page before it filled anything).
+ */
+export const ONE_CLICK = { notSentRetry: notSentRetryApplication } as const;
+export type Decided = DecisionKind | keyof typeof ONE_CLICK;
+
+/** The call of a decision; the one click names the run the page showed (`arm`), never none. */
+export const callOf =
+  (kind: Decided, arm?: number | null) =>
+  (applicationId: string): Promise<Application> => {
+    if (kind !== "notSentRetry") return DECISIONS[kind].call(applicationId);
+    return typeof arm === "number"
+      ? ONE_CLICK[kind](applicationId, arm)
+      : Promise.reject(
+          new Error("The page has not read this application yet."),
+        );
+  };

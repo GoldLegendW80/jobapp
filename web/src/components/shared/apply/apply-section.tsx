@@ -11,8 +11,6 @@ import { useApplicationActions } from "@/features/apply/api/use-application-acti
 import {
   assistantWorks,
   isAsk,
-  SAID_NOTHING_SENT,
-  saidNothingSent,
   showsAsk,
 } from "@/features/apply/helpers/agent-wait";
 import {
@@ -22,6 +20,11 @@ import {
 } from "@/features/apply/helpers/apply-section-rules";
 import { hasForm } from "@/features/apply/helpers/apply-state";
 import { DECISIONS } from "@/features/apply/helpers/decisions";
+import {
+  nothingSent,
+  sawLine,
+  STILL_ASKS,
+} from "@/features/apply/helpers/send-case";
 import { AgentFields, ChosenAnswers } from "./agent-fields";
 import { AgentQuestion } from "./agent-question";
 import { AgentWait } from "./agent-wait";
@@ -55,13 +58,20 @@ export function ApplySection({ job }: { job: JobDetail }) {
   const read = useApplication(job);
   const { application, phase, id, manual, approval, approvalQuery, detail } =
     read;
-  const act = useApplicationActions(job.id, id);
+  // A30: the case the api read from the run (the detail's), for the application shown; its one
+  // click names that run.
+  const unsure =
+    application?.state === "submit_unknown" &&
+    detail.data?.id === application.id
+      ? detail.data
+      : null;
+  const first = nothingSent(unsure);
+  const act = useApplicationActions(job.id, id, unsure?.send_case_arm);
   // A25: the apply agent waits for the person, or stopped waiting: its ask, the chat, the browser.
   const asking = application !== null && !manual && showsAsk(application);
   // A25: while the apply agent works on it, a box to write to it, with the chat.
   const works = assistantWorks(application, detail.data?.review_agent === true);
   const ask = isAsk(detail.data?.question) ? detail.data?.question : null;
-  const notSentFirst = saidNothingSent(application, detail.data?.events);
 
   return (
     <Section title="Your application">
@@ -91,6 +101,7 @@ export function ApplySection({ job }: { job: JobDetail }) {
                   refreshFailed={read.latest.isError || approvalQuery.isError}
                   notice={act.notice}
                   reviewAgent={detail.data?.review_agent === true}
+                  line={sawLine(unsure, unsure?.summary)}
                 />
                 {/* What the click's answer said, while its application is the one shown. */}
                 {act.sameCompany &&
@@ -176,9 +187,7 @@ export function ApplySection({ job }: { job: JobDetail }) {
                   />
                 ) : null}
 
-                {notSentFirst ? (
-                  <p className="text-sm">{SAID_NOTHING_SENT}</p>
-                ) : null}
+                {first ? <p className="text-sm">{STILL_ASKS}</p> : null}
                 <div className="flex flex-col gap-2 @sm:flex-row @sm:flex-wrap">
                   {phase === "idle" ? (
                     <StartButtons
@@ -213,7 +222,7 @@ export function ApplySection({ job }: { job: JobDetail }) {
                     questionAfterSend={read.afterSend !== null}
                     retryKind={retryKindOf(detail.data)}
                     askRetry={askRetryOf(application, ask)}
-                    notSentFirst={notSentFirst}
+                    nothingSent={first}
                     cancelKind={
                       // A held item's countdown and the assistant's list have their own Cancel.
                       read.holdUntil ||
@@ -224,6 +233,7 @@ export function ApplySection({ job }: { job: JobDetail }) {
                         : cancelKindOf(application, ask?.after_send === true)
                     }
                     onAsk={act.setAsking}
+                    onDecide={act.decision.mutate}
                   />
                 </div>
                 {phase === "idle" && !read.linkedinBlocked ? (

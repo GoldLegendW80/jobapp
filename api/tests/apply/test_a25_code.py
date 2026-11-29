@@ -58,7 +58,9 @@ class CodeSite(AskSite):
         self.ask, self.takes_code = "", False
         self.shown = codes.Codes() if codes is not None else None
 
-    async def ask_begin(self, left_s: int, ask: str = "", code: bool = False) -> str:
+    async def ask_begin(
+        self, left_s: int, ask: str = "", code: bool = False
+    ) -> tuple[str, bool | None]:
         self.code = None
         return await super().ask_begin(left_s, ask, code)
 
@@ -384,7 +386,9 @@ class PagesSite(AskSite):
         self.tab = pages_fake.tab_on(self.fake, monkeypatch)
         self.client = self  # agent_act's capability call: `client._tool`
 
-    async def ask_begin(self, left_s: int, ask: str = "", code: bool = False) -> str:
+    async def ask_begin(
+        self, left_s: int, ask: str = "", code: bool = False
+    ) -> tuple[str, bool | None]:
         self.tab.state.drop_code()
         return await super().ask_begin(left_s, ask, code)
 

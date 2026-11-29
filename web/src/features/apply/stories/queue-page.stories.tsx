@@ -331,27 +331,34 @@ export const TheAssistantStoppedWaiting: Story = {
   },
 };
 
-/** As a job seeker, I want the assistant's own account of a send it could not confirm, with It was not sent first when it says nothing was sent, so that I answer what really happened. */
+/** As a job seeker, I want each send the app could not confirm to say what the assistant saw, with one click to try again when it says nothing was sent, so that I answer what really happened without a needless step. */
 export const WhatTheAssistantSaidOfTheSend: Story = {
   beforeEach: () => {
     fakeSession(member);
     const said = application(4, "submit_unknown", 2, {
       mode: "direct",
       error_code: "no_confirmation",
+      send_case: "said_not_sent",
+      send_case_arm: 41,
     });
     const queue = fakeQueue([
       application(1, "submit_unknown", 3, {
         mode: "direct",
         error_code: "send_clicked",
+        send_case: "may_have_sent",
+        send_case_arm: 12,
       }),
       application(2, "submit_unknown", 1, {
         mode: "direct",
         error_code: "person_late",
+        send_case: "waited_at_wall",
+        send_case_arm: 27,
       }),
       said,
     ]);
     queue.details[said.id] = {
-      events: [{ at: WAIT_NOW, kind: "agent_done", data: { sent: "no" } }],
+      summary:
+        "The posting leads to a partner page with no form to apply. Nothing was typed.",
     };
   },
 };

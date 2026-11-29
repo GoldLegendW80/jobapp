@@ -20,7 +20,6 @@ import {
   NO_CODE_HERE,
   NO_PASSWORD,
   readLine,
-  saidNothingSent,
   SHOWN_MAX,
   shownText,
   showsAsk,
@@ -199,20 +198,6 @@ describe("the apply agent's wait, in words (A25)", () => {
       ),
     ).toBe(true);
     expect(showsAsk(waits({ mode: "direct", needs: "agent_question" }))).toBe(
-      false,
-    );
-  });
-
-  it("reads whether the assistant said nothing was sent from its last end", () => {
-    const unknown = fakeApplication("submit_unknown");
-    const done = (sent: string) => ({
-      at: "2026-11-26T10:00:00Z",
-      kind: "agent_done",
-      data: { sent },
-    });
-    expect(saidNothingSent(unknown, [done("no")])).toBe(true);
-    expect(saidNothingSent(unknown, [done("no"), done("yes")])).toBe(false);
-    expect(saidNothingSent(fakeApplication("failed"), [done("no")])).toBe(
       false,
     );
   });

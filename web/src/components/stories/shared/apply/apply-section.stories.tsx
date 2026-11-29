@@ -352,12 +352,50 @@ export const SentByOneClick: Story = {
   },
 };
 
-/** The app could not confirm it: the person looks, then says it was submitted or tries again. */
+/** The app could not confirm it and the run recorded no word that nothing left (A30's second case): the person looks, then says it was submitted or tries again. */
 export const CouldNotConfirm: Story = {
   name: "Could not be confirmed",
   beforeEach: () => {
     const api = apply(applicationIn("submit_unknown"), { answers: FILLED });
     api.events = SUBMITTED_EVENTS.slice(0, 7);
+  },
+};
+
+/** A30: the assistant says it clicked no send button: its words, why the app still asks, and "It was not sent, try again" first. */
+export const NothingSentSaysTheAssistant: Story = {
+  name: "Could not be confirmed, the assistant says nothing was sent",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("submit_unknown", {
+        mode: "direct",
+        error_code: "no_confirmation",
+      }),
+    );
+    Object.assign(api.detail, {
+      agent: true,
+      send_case: "said_not_sent",
+      send_case_arm: 41,
+      summary:
+        "The Apply button did nothing and no form opened. I tried twice.",
+    });
+  },
+};
+
+/** A30: the assistant waited at the site's account page and nobody came: the same one click first. */
+export const WaitedAtAnAccountPage: Story = {
+  name: "Could not be confirmed, the assistant waited at an account page",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("submit_unknown", {
+        mode: "direct",
+        error_code: "person_late",
+      }),
+    );
+    Object.assign(api.detail, {
+      agent: true,
+      send_case: "waited_at_wall",
+      send_case_arm: 41,
+    });
   },
 };
 

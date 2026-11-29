@@ -298,7 +298,11 @@ async def agent_ask(svc: Any, req: Any, match: re.Match[str]) -> tuple[int, Any]
     a lease the person holds already stays theirs. `ask` names the ask, and `code` says whether a
     code the person gives in the app may answer it (`give_code`); a begin drops a code left from
     an ask before. `resume` `{}` makes it active again after the person's answer in the app; a
-    take over under way keeps it until Give back. No code is taken after a resume."""
+    take over under way keeps it until Give back. No code is taken after a resume. A begin also
+    answers `person_used`: the person took the lease over since the agent's last tool call, told
+    here once, in place of the next tool call (`Live.agent_turn`)."""
+    from browserd.live import live_of
+
     lease_id, action = match["lease_id"], match["action"]
     lease = svc.manager.check_token(lease_id, req.headers.get("x-lease-token", ""))
     if lease.request.purpose not in ASK_PURPOSES or not lease.request.automation:
@@ -328,11 +332,14 @@ async def agent_ask(svc: Any, req: Any, match: re.Match[str]) -> tuple[int, Any]
             state.ask_code = body.get("code", False)
             if lease.state == "active":
                 lease.wait_person(now, "ask_person", host, body["left_s"])
+            used = live_of(svc).used
+            told = {"person_used": lease.lease_id in used}
+            used.discard(lease.lease_id)
         else:
-            state.ask_code = False
+            state.ask_code, told = False, {}
             if lease.wait_reason == "ask_person":
                 lease.resume(now)
-        return 200, {"lease": lease.public(now)}
+        return 200, {"lease": lease.public(now), **told}
 
 
 async def give_code(svc: Any, req: Any, match: re.Match[str]) -> tuple[int, Any]:

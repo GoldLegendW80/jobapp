@@ -6,12 +6,7 @@
  * bounded (`shownText`), never as a link or markup, and never put inside these sentences. No
  * dashes as separators.
  */
-import type {
-  Application,
-  ApplicationEvent,
-  ChatLine,
-  Question,
-} from "../api/apply-api";
+import type { Application, ChatLine, Question } from "../api/apply-api";
 
 type Run = Pick<Application, "state" | "needs" | "error_code">;
 
@@ -214,26 +209,6 @@ export const ASK_NOT_SHOWN =
 export const NO_PASSWORD =
   "The assistant never needs your password. Type passwords only in the browser yourself.";
 
-/**
- * What the assistant said with `apply_done` when its run ended (api applier, the `agent_done`
- * event): yes, no or unsure was a send button clicked, `person` for the person's own send.
- */
-export function saidSent(
-  events: readonly ApplicationEvent[] | undefined,
-): string | null {
-  const done = (events ?? [])
-    .filter((event) => event.kind === "agent_done")
-    .at(-1);
-  const sent = done?.data.sent;
-  return typeof sent === "string" ? sent : null;
-}
-
-/** The app could not confirm it, and the assistant says nothing was sent: It was sent is not first. */
-export const saidNothingSent = (
-  run: Run | null | undefined,
-  events: readonly ApplicationEvent[] | undefined,
-) => run?.state === "submit_unknown" && saidSent(events) === "no";
-
 /** An end the app could not confirm, in the words of what the assistant said (api applier). */
 const UNCONFIRMED: Record<string, string> = {
   person_late:
@@ -245,9 +220,6 @@ const UNCONFIRMED: Record<string, string> = {
   code_shown:
     "The code you gave showed again, so the assistant stopped, and the site may already have the application. Look for a confirmation mail or on the site.",
 };
-
-export const SAID_NOTHING_SENT =
-  "The assistant says it sent nothing, but a send button had been clicked, so the app cannot be sure.";
 
 /** The status line of an application the assistant waits on, waited on, or ended with these words; else null. */
 export function waitStatusLine(run: Run): string | null {
