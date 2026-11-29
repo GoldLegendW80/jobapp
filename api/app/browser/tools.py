@@ -70,10 +70,14 @@ class LeaseTools:
             raise BrowserError("ended")
         return lease
 
-    async def ask_begin(self, left_s: int, ask: str = "", code: bool = False) -> str:
+    async def ask_begin(
+        self, left_s: int, ask: str = "", code: bool = False
+    ) -> tuple[str, bool | None]:
         """A25: the apply agent's wait for the person (browserd's `agent_ask`), the api's copy of
         the lease waiting with it; `code`: the ask takes a code the person gives in the app.
-        Answers the tab's host browserd noted."""
+        Answers the tab's host browserd noted, and whether the person took the lease over since
+        the agent's last tool call (browserd's `person_used`, told once: here or to the next
+        tool call; None when its answer does not say, an older browserd)."""
         await self._held()
         answer = await self.client.agent_ask(
             self.lease_id, self._token, "begin", left_s, ask=ask, code=code
@@ -86,7 +90,8 @@ class LeaseTools:
             reason = "takeover" if lease.get("wait_reason") == "takeover" else "ask_person"
             with contextlib.suppress(StoreUnavailableError):
                 await self.leases.wait_person(self.user_id, self.lease_id, reason, host, left_s)
-        return host
+        used = answer.get("person_used")
+        return host, used if isinstance(used, bool) else None
 
     async def ask_state(self) -> str:
         """`waiting`, `held` (the person holds the input), `back` (active again: their Give

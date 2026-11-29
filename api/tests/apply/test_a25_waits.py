@@ -45,10 +45,12 @@ class AskSite(Site):
         self.begun: list[int] = []
         self.resumed = 0
 
-    async def ask_begin(self, left_s: int, ask: str = "", code: bool = False) -> str:
+    async def ask_begin(
+        self, left_s: int, ask: str = "", code: bool = False
+    ) -> tuple[str, bool | None]:
         self.begun.append(left_s)
         self.ask, self.takes_code = ask, code
-        return "jobs.example.org"
+        return "jobs.example.org", False
 
     async def ask_state(self) -> str:
         self.polls += 1

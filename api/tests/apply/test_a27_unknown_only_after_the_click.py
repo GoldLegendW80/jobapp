@@ -93,9 +93,11 @@ class Board:
     async def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         return self.act(name, args or {}, None)
 
-    async def ask_begin(self, left_s: int, ask: str = "", code: bool = False) -> str:
+    async def ask_begin(
+        self, left_s: int, ask: str = "", code: bool = False
+    ) -> tuple[str, bool | None]:
         self.asked.append(ask)
-        return "careers.example.com"
+        return "careers.example.com", False
 
     async def ask_state(self) -> str:
         return "waiting"

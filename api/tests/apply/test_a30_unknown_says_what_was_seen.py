@@ -9,6 +9,7 @@ run that looks on the site first. The fakes are A27's sites."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import Any
@@ -21,6 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.apply import applier, gate, run, send_doubt, submit
 from app.apply.models import Application, Mode, State
+from app.browser.tools import LeaseTools
 from app.jobs.models import Job, JobStatus
 from app.main import create_app
 from tests.apply.a6_support import FakeQueue
@@ -234,17 +236,16 @@ def test_a_wall_after_the_person_used_the_browser_keeps_the_doubt(
     assert case(db, app_id) == MAY
 
 
-def test_a_form_sent_before_a_sign_in_page_is_refused_the_one_click(
-    db: Session, factory: sessionmaker[Session], person_a: Person, api_app: FastAPI
+def the_one_click_is_refused(
+    db: Session, factory: sessionmaker[Session], person: Person, api_app: FastAPI, app_id: uuid.UUID
 ) -> None:
-    """The agent typed the e-mail and clicked the form's own Submit, which the site received,
-    then met a sign in page nobody came to: the same events as an Apply button then a wall, but
-    for the count. The case is the doubt, and the one click moves nothing."""
-    _password(factory, person_a)
-    app_id = unknown(db, factory, person_a, before_the_wall(TYPED), form_site())
+    """The page reads `may_have_sent` for the run, and its one click answers 409
+    `not_nothing_sent` with the state, the end code and the events as they were."""
+    _password(factory, person)
+    before = said(db, app_id)
     with TestClient(api_app, follow_redirects=False) as client:
         api = Api(client)
-        token = api.login_token(person_a.email)
+        token = api.login_token(person.email)
         page = api.get(f"/api/applications/{app_id}", token=token).json()
         assert (page["send_case"], page["send_case_arm"]) == (MAY, arm(db, app_id))
         refused = api.post(
@@ -253,9 +254,134 @@ def test_a_form_sent_before_a_sign_in_page_is_refused_the_one_click(
             json={"send_case_arm": page["send_case_arm"]},
         )
         assert (refused.status_code, refused.json()["code"]) == (409, "not_nothing_sent")
+    db.expire_all()
     found = application(db, app_id)
     assert (found.state, found.error_code) == (State.submit_unknown, applier.PERSON_LATE)
-    assert "retry" not in [kind for kind, _ in said(db, app_id)]
+    assert said(db, app_id) == before
+
+
+def test_a_form_sent_before_a_sign_in_page_is_refused_the_one_click(
+    db: Session, factory: sessionmaker[Session], person_a: Person, api_app: FastAPI
+) -> None:
+    """The agent typed the e-mail and clicked the form's own Submit, which the site received,
+    then met a sign in page nobody came to: the same events as an Apply button then a wall, but
+    for the count. The case is the doubt, and the one click moves nothing."""
+    app_id = unknown(db, factory, person_a, before_the_wall(TYPED), form_site())
+    the_one_click_is_refused(db, factory, person_a, api_app, app_id)
+
+
+FILLED_BY_THE_SITE = {
+    OFFER: APPLY_TO_WALL[OFFER],
+    FORM: '- heading "Apply: Robotics Engineer" [level=1]\n'
+    '- textbox "Email" [ref=e3]: e2e-alex@example.org\n'
+    '- button "Submit application" [ref=e7]',
+    SIGN_IN: FORM_THEN_SIGN_IN[SIGN_IN],
+}
+
+
+class SubmitRefused(Board):
+    """browserd refuses the act on the form's Submit even with the capability."""
+
+    def act(self, name: str, args: dict[str, Any], capability: Any) -> dict[str, Any]:
+        if args.get("ref") == "e7" and capability is not None:
+            self.calls.append((name, True))
+            return {"ok": False, "error": "stale_ref", "message": "The element is gone."}
+        return super().act(name, args, capability)
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["sent", "refused"])
+def test_a_second_send_after_the_arm_is_counted_and_refused_the_one_click(
+    db: Session, factory: sessionmaker[Session], person_a: Person, api_app: FastAPI, refused: bool
+) -> None:
+    """The posting's Apply (marked) is the arm and opens a form the site filled from the
+    person's session; its own Submit (marked) goes with the capability, nothing typed, then a
+    sign in page nobody comes to. The arm was not the run's one act on a send control, so the
+    ask counts the second, whatever browserd answered it, and the case is the doubt."""
+    board = SubmitRefused if refused else Board
+    marked = frozenset({"e2", "e7", "e9"})
+    site = board(FILLED_BY_THE_SITE, goes={"e2": FORM, "e7": SIGN_IN}, marked=marked,
+                 sends=frozenset({"e7"}))  # fmt: skip
+    apply = ("browser_click", {"ref": "e2"})
+    app_id = unknown(db, factory, person_a, before_the_wall(apply), site)
+    assert (site.received, site.sent_with_the_capability()) == ([] if refused else [FORM], 2)
+    [asked] = [data for kind, data in said(db, app_id) if kind == "agent_asked"]
+    assert asked == {"kind": "signin", "filled": 1}
+    the_one_click_is_refused(db, factory, person_a, api_app, app_id)
+
+
+class GaveBackBeforeTheAsk(Board):
+    """The person took over after the run's last tool call, sent the form the site filled and
+    gave back: browserd tells it to the ask's begin (`person_used`), or says nothing (None, an
+    older browserd)."""
+
+    def __init__(self, told: bool | None) -> None:
+        marked = frozenset({"e2", "e7", "e9"})
+        super().__init__(FILLED_BY_THE_SITE, goes={"e2": FORM, "e7": SIGN_IN}, marked=marked)
+        self.told = told
+
+    async def ask_begin(
+        self, left_s: int, ask: str = "", code: bool = False
+    ) -> tuple[str, bool | None]:
+        host, _ = await super().ask_begin(left_s, ask, code)
+        if self.told is not False:
+            self.received.append(self.page)
+            self.page = SIGN_IN
+        return host, self.told
+
+
+@pytest.mark.parametrize(
+    ("told", "filled", "expected"),
+    [(True, 1, MAY), (None, 1, MAY), (False, 0, WAITED)],
+    ids=["used", "untold", "not_used"],
+)
+def test_a_take_over_given_back_before_the_ask_keeps_the_doubt(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    told: bool | None,
+    filled: int,
+    expected: str,
+) -> None:
+    """The run's only act on a send control is its arm (the posting's Apply), and it typed
+    nothing; the person's use of the browser before the ask still counts. Without it, this is
+    the declared case of an Apply button then a wall."""
+    site = GaveBackBeforeTheAsk(told)
+    app_id = unknown(db, factory, person_a, clicks("e2", ask="signin"), site)
+    assert application(db, app_id).error_code == applier.PERSON_LATE
+    assert site.sent_with_the_capability() == 1
+    [asked] = [data for kind, data in said(db, app_id) if kind == "agent_asked"]
+    assert asked == {"kind": "signin", "filled": filled}
+    assert case(db, app_id) == expected
+
+
+class BeginAnswers:
+    """browserd's answer to an ask's begin, and the api's lease store around it."""
+
+    def __init__(self, answer: dict[str, Any]) -> None:
+        self.answer = answer
+
+    async def holds(self, user_id: str, lease_id: str) -> bool:
+        return True
+
+    async def wait_person(self, *args: Any) -> None:
+        return None
+
+    async def agent_ask(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return self.answer
+
+
+@pytest.mark.parametrize(
+    ("said_used", "told"),
+    [(True, True), (False, False), (None, None), ("yes", None), (1, None), ("missing", None)],
+)
+def test_the_ask_s_begin_reads_browserd_s_word_on_a_take_over(said_used: Any, told: Any) -> None:
+    """`person_used` true or false as browserd says it; anything else, or nothing (an older
+    browserd), is None, which the ask counts as a use."""
+    lease = {"state": "waiting_person", "wait_reason": "ask_person", "wait_host": "example.com"}
+    answer = {"lease": lease} | ({} if said_used == "missing" else {"person_used": said_used})
+    fake = BeginAnswers(answer)
+    tools = LeaseTools(fake, fake, "user-1", "lease-1", "token")  # type: ignore[arg-type]
+    assert asyncio.run(tools.ask_begin(60, ask="a" * 16)) == ("example.com", told)
 
 
 def test_no_recorded_report_is_the_second_case(

@@ -112,6 +112,35 @@ def test_a_take_over_during_the_ask_is_a_takeover_and_only_give_back_resumes_it(
     run(go())
 
 
+def test_a_begin_tells_a_take_over_since_the_agent_s_last_call_once() -> None:
+    """A30: the person took the lease over after the agent's last tool call, given back or
+    still held when the ask begins: the begin answers `person_used`, and the next tool call no
+    longer does (`agent_turn`). A begin with no take over since answers false."""
+    _, mgr, svc, _ = world()
+    view = live.live_of(svc)
+
+    async def go():
+        lease, token = await mgr.acquire(request("apply_agent"))
+        assert await view.agent_turn(lease.lease_id) is None  # the agent's last tool call
+        view.take(lease.lease_id, "viewer-1")
+        view.give_back(lease.lease_id, "viewer-1")
+        code, answer = await ask_route(svc, lease.lease_id, token, "begin", {"left_s": 60})
+        assert (code, answer["person_used"]) == (200, True)
+        code, answer = await ask_route(svc, lease.lease_id, token, "resume", {})
+        assert (code, "person_used" in answer) == (200, False)
+        assert await view.agent_turn(lease.lease_id) is None
+        _, answer = await ask_route(svc, lease.lease_id, token, "begin", {"left_s": 60})
+        assert answer["person_used"] is False
+        await ask_route(svc, lease.lease_id, token, "resume", {})
+        view.take(lease.lease_id, "viewer-1")
+        _, answer = await ask_route(svc, lease.lease_id, token, "begin", {"left_s": 60})
+        assert (answer["person_used"], lease.wait_reason) == (True, "takeover")
+        view.give_back(lease.lease_id, "viewer-1")
+        assert await view.agent_turn(lease.lease_id) is None
+
+    run(go())
+
+
 def test_nobody_taking_over_never_resumes_it_and_it_ends_past_its_grace() -> None:
     clock, mgr, svc, _ = world()
     view = live.Live(mgr, SECRET)
