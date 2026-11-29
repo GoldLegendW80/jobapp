@@ -927,8 +927,8 @@ class ApplySession:
         return await self._told(text, error)
 
     def put_in_forms(self) -> int:
-        """A30: what this run may have put in a form or sent so far, 0 only when nothing: each
-        act of FORM_ACTS sent (whatever the page answered), each act sent with the capability
+        """A30: what this run may have put in a form or sent so far, 0 only when none of these:
+        each act of FORM_ACTS sent (whatever the page answered), each act sent with the capability
         once the run had armed (a send after the arm; the arm's own act is not counted), each
         click `_record` took for a choice, and the person's own use of the browser, told by any
         tool call or by the ask's begin (or a begin that could not say). `len(filled)` is not it:

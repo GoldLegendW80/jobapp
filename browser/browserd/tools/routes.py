@@ -300,7 +300,7 @@ async def agent_ask(svc: Any, req: Any, match: re.Match[str]) -> tuple[int, Any]
     an ask before. `resume` `{}` makes it active again after the person's answer in the app; a
     take over under way keeps it until Give back. No code is taken after a resume. A begin also
     answers `person_used`: the person took the lease over since the agent's last tool call, told
-    here once in place of that call's next one (`Live.agent_turn`)."""
+    here once, in place of the next tool call (`Live.agent_turn`)."""
     from browserd.live import live_of
 
     lease_id, action = match["lease_id"], match["action"]
