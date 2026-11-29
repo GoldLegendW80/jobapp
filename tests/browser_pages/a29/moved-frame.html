@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Application</title></head>
+<body>
+<!-- A29: the frame of moved.html, invented. Its script touches the form, its controls and the
+phone box's shadow root first, so they keep this frame's prototypes once moved. -->
+<form id="apply" action="/a29/moved.html" method="post" aria-label="Application">
+<input type="hidden" name="action" value="submit_application">
+<p><label for="full-name">Full name</label> <input id="full-name" name="full_name" autocomplete="name"></p>
+<p><label for="note">Cover note</label> <textarea id="note" name="note" rows="3"></textarea></p>
+<p id="phone-host"></p>
+</form>
+<script>
+  const form = document.forms[0];
+  const root = document.getElementById("phone-host").attachShadow({mode: "open"});
+  root.innerHTML = '<label for="phone">Phone</label> <input id="phone" name="phone" type="tel">';
+  window.kept = [form, ...Array.from(form.elements), root, root.getElementById("phone")];
+</script>
+</body>
+</html>

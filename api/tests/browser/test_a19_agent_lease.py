@@ -26,6 +26,7 @@ FIELD = {"names": ["Email"], "tag": "input", "type": "email", "credential": Fals
 SUBMIT = {"names": ["Submit application"], "tag": "button", "type": "submit"}
 NEXT = {"names": ["Next"], "tag": "button", "type": "submit", "in_form": True}
 DELETE = {"names": ["Delete my account"], "tag": "button", "type": "button"}
+READ = {"secret": False, "credential": False}  # what FACTS_JS says of an element that is no box
 
 
 @pytest.mark.parametrize(
@@ -51,8 +52,8 @@ DELETE = {"names": ["Delete my account"], "tag": "button", "type": "button"}
         ({**FIELD, "point": {**FIELD, "inside": True}}, "type", None),
         ({**FIELD, "point": {**FIELD, "secret": True, "inside": True}}, "type", "credential"),
         ({**FIELD, "point": {**FIELD, "inside": False}}, "type", None),
-        ({**FIELD, "point": {**SUBMIT, "secret": False, "inside": False}}, "type", "submit"),
-        ({**FIELD, "point": {**NEXT, "secret": False}}, "type", "submit"),  # no `inside`: outside
+        ({**FIELD, "point": {**SUBMIT, **READ, "inside": False}}, "type", "submit"),
+        ({**FIELD, "point": {**NEXT, **READ}}, "type", "submit"),  # no `inside`: outside
         ({**FIELD, "point": {**FIELD, "secret": None, "inside": False}}, "type", "credential"),
     ],
 )
