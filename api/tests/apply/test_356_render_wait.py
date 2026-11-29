@@ -322,6 +322,37 @@ def test_the_run_waits_while_a_newer_version_is_drawn_then_fills_it(
     assert application(db, app_id).document_versions[kind.value]["number"] == 2
 
 
+def test_the_step_decides_without_writing_and_documents_of_writes_it(
+    db: Session, factory: sessionmaker[Session], person_a: Person, bound: timedelta
+) -> None:
+    """`run.documents_step` is the wait's decision for a caller that only looks: before the
+    first ask it says the bound has not begun, after it when it began, and at the bound the end;
+    it writes nothing, and the application stays queued until `documents_of` acts."""
+    app_id = started(db, person_a)
+    second_version(db, person_a, Kind.cv, RenderState.rendering)
+    with factory() as session:
+        found = session.get(Application, app_id)
+        assert found is not None
+        assert run.documents_step(session, found, AT) == run.DocumentsWait(run.RENDERING, "cv")
+        assert (list(session.new), list(session.dirty)) == ([], [])
+    assert waits(db, app_id) == []
+
+    assert ask(factory, app_id, AT + SECOND) == "waiting_documents"
+    with factory() as session:
+        found = session.get(Application, app_id)
+        assert found is not None
+        later = AT + SECOND + bound
+        assert run.documents_step(session, found, later - SECOND) == run.DocumentsWait(
+            run.RENDERING, "cv", AT + SECOND
+        )
+        assert run.documents_step(session, found, later) == run.DocumentsEnd(
+            State.failed, run.RENDERING_CODE
+        )
+        assert (list(session.new), list(session.dirty)) == ([], [])
+    assert application(db, app_id).state is State.queued
+    assert waits(db, app_id) == [({**RENDERING, "document": "cv"}, AT + SECOND)]
+
+
 @pytest.mark.parametrize("mode", [Mode.review, Mode.direct])
 def test_the_fill_waits_for_the_hiring_panels_rebuilt_version_then_sends_it(
     factory: sessionmaker[Session],
