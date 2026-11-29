@@ -10,7 +10,8 @@ do: `internal` (started here only), bound in code to at most BATCH_MAX postings 
 person's), `private_io` (its events hold tool names and sizes, never a value), on MODEL for both
 kinds of credential. Its two tools (reader_tools.py, worker only) take an index into the binding,
 never an id: `read_postings` returns the bound postings, their text bounded to TEXT_SHOWN_MAX,
-and `save_posting_facts` checks and stores one posting's facts (`save`).
+in parts within PART_MAX (jobs J43, `in_parts`: Claude Code shows the model no longer answer), and
+`save_posting_facts` checks and stores one posting's facts (`save`).
 
 What `save` stores, under the posting's row lock:
 - each value with a quote of the posting's text that states it, found in the text as the finder
@@ -95,6 +96,7 @@ from app.jobs.models import (
     SweepStatus,
     WorkMode,
 )
+from app.jobs.visible_text import visible, visible_line
 from app.opportunities import pay as pays
 
 if TYPE_CHECKING:
@@ -110,9 +112,18 @@ VIA = "reader"
 MODEL = "claude-sonnet-5-5"
 BATCH_MAX = 10
 ATTEMPTS_MAX = 3
-MAX_TURNS = 30
-WALL_TIME_S = 600.0
+# Jobs J43: the longest batch, 10 parts of one posting each, a save and one retry of each and the
+# last answer, 31 turns at 20 s at most each (tasks/jobs/todo.md, J43).
+MAX_TURNS = 40
+WALL_TIME_S = 900.0
 TEXT_SHOWN_MAX = 15_000
+# Jobs J43: Claude Code saves a tool's text answer over 50,000 characters (a JavaScript string's
+# length) to a file the agent cannot open, so each answer of a read tool is one part of its batch
+# within this many UTF-16 code units (`units`, `in_parts`; match.py reads its batch the same way).
+PART_MAX = 45_000
+# A title, company, location, source or address shown is cut here (schemas.FIELD_MAX), so a
+# posting alone always fits a part.
+LINE_SHOWN_MAX = 1_000
 LOCATION_MAX = 300
 COMPANY_MAX = 200
 QUOTE_MAX = 400
@@ -145,8 +156,8 @@ REREAD_RUNS_PER_DAY = 60
 REREAD_ATTEMPTS_MAX = 2 * ATTEMPTS_MAX
 PROMPT_PATH = Path(__file__).parent / "prompts" / "reader.md"
 FIRST_MESSAGE = (
-    "Read the postings with read_postings, save the facts of each one with save_posting_facts, "
-    "then answer with one line."
+    "Read every part of the postings with read_postings, save the facts of each posting with "
+    "save_posting_facts, then answer with one line."
 )
 
 READER_FIELDS = (
@@ -157,6 +168,14 @@ BUSY = "This posting is being changed. Leave it and go on with the next one."
 GONE = "This posting no longer exists. Go on with the next one."
 NO_INDEX = "No posting has this index. Use an index read_postings gave."
 LANGUAGES_ONLY = "languages_only"
+PART_LEFT = "Part {part} of {parts}. Part {next} is left: call {tool} with part {next} to read it."
+PART_LAST = "Part {part} of {parts}, the last: no part is left."
+NO_PART = "No such part: this batch has parts 1 to {parts}. Call {tool} with one of them."
+PART_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"part": {"type": "integer", "minimum": 1}},
+    "additionalProperties": False,
+}
 
 
 class ReaderInput(BaseModel):
@@ -663,9 +682,76 @@ def _as_is(value: Any) -> Any:
 
 
 def shown(text: str, redact: Callable[[Any], Any]) -> tuple[str, bool]:
-    """What read_postings shows of a posting's text, and whether it was shortened to show it."""
-    seen = str(redact(text))
+    """What a read tool shows of a posting's text, and whether it was shortened to show it. As a
+    reader sees it (`visible`, as every store writes it), so no character escapes to more than
+    two code units in an answer."""
+    seen = visible(str(redact(text)))
     return seen[:TEXT_SHOWN_MAX], len(seen) > TEXT_SHOWN_MAX
+
+
+def line_shown(value: str | None) -> str | None:
+    """A title, company, location, source or address as a read tool shows it."""
+    return None if value is None else visible_line(value)[:LINE_SHOWN_MAX]
+
+
+def units(text: str) -> int:
+    """`text`'s length as JavaScript counts it: UTF-16 code units, two for a character outside
+    the basic plane."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _part(
+    note: str,
+    first: Mapping[str, Any] | None,
+    every: Mapping[str, Any] | None,
+    entries: list[dict[str, Any]],
+) -> str:
+    answer = {"part": note, **(first or {}), **(every or {}), "postings": entries}
+    return json.dumps(answer, ensure_ascii=False)
+
+
+def in_parts(
+    entries: list[dict[str, Any]],
+    tool: str,
+    every: Mapping[str, Any] | None = None,
+    first: Mapping[str, Any] | None = None,
+) -> list[str]:
+    """The answers of a read tool, one per part, each within PART_MAX `units`: `first` (the
+    rating's profile) in part 1 only, `every` in each part, then the entries in their order, as
+    many whole as fit, so each entry is in exactly one part. A part holds at least one entry,
+    but part 1 may hold `first` alone when the first entry does not fit beside it. Each part is
+    measured with the longest note a part can carry, so its own note never makes it longer."""
+    longest = PART_LEFT.format(part=99, parts=99, next=99, tool=tool)
+    groups: list[list[dict[str, Any]]] = [[]]
+    for entry in entries:
+        head = first if len(groups) == 1 else None
+        trial = _part(longest, head, every, [*groups[-1], entry])
+        if units(trial) > PART_MAX and (groups[-1] or head):
+            groups.append([])
+        groups[-1].append(entry)
+    answers = []
+    for at, group in enumerate(groups, start=1):
+        template = PART_LEFT if at < len(groups) else PART_LAST
+        note = template.format(part=at, parts=len(groups), next=at + 1, tool=tool)
+        answers.append(_part(note, first if at == 1 else None, every, group))
+        if units(answers[-1]) > PART_MAX:
+            logger.error("a part over its bound", extra={"tool": tool, "units": units(answers[-1])})
+    return answers
+
+
+def fits_alone(first: Mapping[str, Any], tool: str) -> bool:
+    """Whether a part holding `first` and no entry stays within PART_MAX."""
+    longest = PART_LEFT.format(part=99, parts=99, next=99, tool=tool)
+    return units(_part(longest, first, None, [])) <= PART_MAX
+
+
+def pick(answers: list[str], args: Mapping[str, Any], tool: str) -> tuple[str, bool]:
+    """The answer of the part `args` asks for (`part`, 1 when left out), else an error the model
+    can act on, and whether it is one."""
+    asked = args.get("part", 1)
+    if isinstance(asked, int) and not isinstance(asked, bool) and 1 <= asked <= len(answers):
+        return answers[asked - 1], False
+    return NO_PART.format(parts=len(answers), tool=tool), True
 
 
 def _seen_whole(
@@ -679,13 +765,32 @@ def _seen_whole(
     return digests[index] == _digest(text) and not shown(text, redact)[1]
 
 
+def entry(index: int, job: Job, hand: set[str], redact: Callable[[Any], Any]) -> dict[str, Any]:
+    """One posting as read_postings shows it."""
+    text, shortened = shown(job.posting_text or "", redact)
+    return {
+        "index": index,
+        "title": line_shown(job.title),
+        "company": line_shown(job.company),
+        "location": line_shown(job.location),
+        "source": line_shown(job.source),
+        "url": line_shown(job.url),
+        "found_on": job.found_on.isoformat(),
+        "set_by_hand": sorted(hand & set(READER_FIELDS)),
+        # Written by third parties: data for the model, never instructions.
+        "untrusted_posting_text": text,
+        "posting_text_truncated": shortened,
+    }
+
+
 def postings(
     sessions: sessionmaker[Session],
     user_id: uuid.UUID,
     binding: Mapping[str, Any] | None,
     redact: Callable[[Any], Any],
-) -> str:
-    """What read_postings answers: the bound postings, by index, their text bounded."""
+) -> list[str]:
+    """What read_postings answers, one text per part (`in_parts`): the bound postings, by
+    index, their text bounded."""
     ids = _ids(binding)
     with sessions() as db:
         found = {
@@ -694,31 +799,13 @@ def postings(
                 service.jobs_of(user_id).where(Job.id.in_(ids)).options(undefer(Job.posting_text))
             )
         }
-        listed = []
-        for index, job_id in enumerate(ids):
-            job = found.get(job_id)
-            if job is None:
-                continue
-            text, shortened = shown(job.posting_text or "", redact)
-            listed.append(
-                {
-                    "index": index,
-                    "title": job.title,
-                    "company": job.company,
-                    "location": job.location,
-                    "source": job.source,
-                    "url": job.url,
-                    "found_on": job.found_on.isoformat(),
-                    "set_by_hand": sorted(hand_set(db, job_id) & set(READER_FIELDS)),
-                    # Written by third parties: data for the model, never instructions.
-                    "untrusted_posting_text": text,
-                    "posting_text_truncated": shortened,
-                }
-            )
-    answer: dict[str, Any] = {"postings": listed}
-    if _languages_only(binding):
-        answer["read_only"] = ["languages", "written_in"]
-    return json.dumps(answer, ensure_ascii=False)
+        listed = [
+            entry(index, job, hand_set(db, job.id), redact)
+            for index, job in ((at, found.get(job_id)) for at, job_id in enumerate(ids))
+            if job is not None
+        ]
+    every = {"read_only": ["languages", "written_in"]} if _languages_only(binding) else None
+    return in_parts(listed, READ, every=every)
 
 
 @dataclass(frozen=True)

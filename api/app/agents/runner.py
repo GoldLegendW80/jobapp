@@ -597,6 +597,11 @@ class Budget:
         return True
 
 
+# Claude Code saves a tool's text answer longer than this to a file no agent can open (Read is
+# forbidden): a tool answers less (jobs J43, reader.PART_MAX).
+MCP_OUTPUT_CHARS = 50_000
+
+
 def build_env(
     kind: CredentialKind, secret: str, scratch: Path, base_url: str | None = None
 ) -> dict[str, str]:
@@ -622,6 +627,8 @@ def build_env(
             "CLAUDE_AGENT_SDK_CLIENT_APP": "jobapp/0.1",
             # A sign in hand off waits in one tool call: BROWSER_SESSION_MAX_S (at most 7200 s).
             "MCP_TOOL_TIMEOUT": str((7200 + 600) * 1000),
+            # At most 3 UTF-8 bytes a code unit: no answer under the 50,000 characters passes it.
+            "MAX_MCP_OUTPUT_TOKENS": str(3 * MCP_OUTPUT_CHARS),
         }
     )
     if kind is CredentialKind.anthropic_api_key:

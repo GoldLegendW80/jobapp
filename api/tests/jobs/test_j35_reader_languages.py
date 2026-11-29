@@ -502,9 +502,8 @@ def test_a_reading_for_the_languages_changes_nothing_else(
         },
     }
     binding = only_languages(factory, user, job_id)
-    assert '"read_only": ["languages", "written_in"]' in reader.postings(
-        factory, user, binding, lambda value: value
-    )
+    [part] = reader.postings(factory, user, binding, lambda value: value)
+    assert '"read_only": ["languages", "written_in"]' in part
     done = reader.save(
         factory, user, binding, {"index": 0, **everything, "languages": [GERMAN]}, NOW
     )

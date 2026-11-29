@@ -10,7 +10,8 @@ The agent `jobs_match` (prompts/match.md) runs as the posting reader does (reade
 (`bind_ratings`), `private_io`, on MODEL for both kinds of credential. Its two tools
 (match_tools.py, worker only) take an index into the binding, never an id: `read_rating_batch`
 shows the profile's parts (`profile_view`) and each bound posting with the text the reader is
-shown, and `submit_ratings` checks and stores its rows (`submit`).
+shown, in parts as the reader's (jobs J43, reader.in_parts: the profile in part 1 only), and
+`submit_ratings` checks and stores its rows (`submit`).
 
 `jobs.match` holds the reading (`career`, `culture`, `strengths`, `gaps`, `rated_at`, and `text`,
 the digest of the text read) and the rating's bookkeeping: `attempts` on the text `tried`, and
@@ -54,16 +55,21 @@ SUBMIT = "submit_ratings"
 MODEL = reader.MODEL
 BATCH_MAX = reader.BATCH_MAX
 ATTEMPTS_MAX = 3
-MAX_TURNS = 8
-WALL_TIME_S = 600.0
+# Jobs J43: the longest batch, the profile and 10 parts of one posting each, a submission and one
+# retry for each posting and the last answer, 32 turns at 20 s at most each (tasks/jobs/todo.md).
+MAX_TURNS = 40
+WALL_TIME_S = 900.0
 POINTS_MAX = 3
 WORDS_MAX = 120  # characters of one strength or gap
 FACTS_SHOWN_MAX = 30_000
 INSTRUCTIONS_SHOWN_MAX = 2_000
+# Jobs J43: the roles and the industries shown, each cut from its end to this many UTF-16 code
+# units, so the profile fits one part (reader.PART_MAX) beside most of its facts.
+LIST_SHOWN_MAX = 4_000
 PROMPT_PATH = Path(__file__).parent / "prompts" / "match.md"
 FIRST_MESSAGE = (
-    "Read the batch with read_rating_batch, submit a rating of every posting with "
-    "submit_ratings, then answer with one line."
+    "Read every part of the batch with read_rating_batch, submit a rating of every posting "
+    "with submit_ratings, then answer with one line."
 )
 
 NO_INDEX = "no posting has this index"
@@ -176,6 +182,16 @@ def _terms(listed: TermList) -> list[str]:
     return [] if listed.advanced_regex else list(listed.terms)
 
 
+def _within(terms: list[str], most: int) -> list[str]:
+    """The first terms whose list, as JSON, is at most `most` UTF-16 code units."""
+    kept: list[str] = []
+    for term in terms:
+        if reader.units(json.dumps([*kept, term], ensure_ascii=False)) > most:
+            break
+        kept.append(term)
+    return kept
+
+
 def _facts(data: Any) -> str:
     """The fact base as `title` then `body` blocks, cut to FACTS_SHOWN_MAX characters."""
     blocks = data.get("blocks") if isinstance(data, Mapping) else None
@@ -190,15 +206,15 @@ def _facts(data: Any) -> str:
 def profile_view(sections: Mapping[str, Any]) -> dict[str, Any]:
     """The profile's parts a batch is rated against, in this order: `wants`, what the search
     section says the person wants (roles, seniority, industries, company types, remote stance,
-    pay, the person's instructions to the search); `now`, where the person stands (years of
-    experience, recent roles, fit_summary's); `facts`, the fact base, bounded. Empty parts are
-    left out."""
+    pay, the person's instructions to the search), its lists bounded; `now`, where the person
+    stands (years of experience, recent roles, fit_summary's); `facts`, the fact base, bounded.
+    Empty parts are left out."""
     search = _search(sections.get("search"))
     pay = search.compensation.model_dump(mode="json", exclude_none=True)
     wants = {
-        "roles": _terms(search.title_include),
+        "roles": _within(_terms(search.title_include), LIST_SHOWN_MAX),
         "seniority": list(search.seniority),
-        "industries": _terms(search.industries),
+        "industries": _within(_terms(search.industries), LIST_SHOWN_MAX),
         "company_types": list(search.company_types),
         "remote": search.remote_stance,
         "pay": pay,
@@ -217,6 +233,24 @@ def profile_view(sections: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in out.items() if v}
 
 
+def fitted(view: dict[str, Any]) -> dict[str, Any]:
+    """`view` as a part holding it alone stays within reader.PART_MAX: the facts cut from their
+    end when it would not (their longest beginning that fits)."""
+    facts = view.get("facts")
+    if not isinstance(facts, str) or reader.fits_alone({"profile": view}, READ):
+        return view
+    low, high = 0, len(facts)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if reader.fits_alone({"profile": {**view, "facts": facts[:middle]}}, READ):
+            low = middle
+        else:
+            high = middle - 1
+    if low:
+        return {**view, "facts": facts[:low]}
+    return {key: value for key, value in view.items() if key != "facts"}
+
+
 def _ids(binding: Mapping[str, Any] | None) -> list[uuid.UUID]:
     return [uuid.UUID(str(one)) for one in (binding or {}).get("jobs", ())]
 
@@ -232,14 +266,33 @@ def _pay(job: Job) -> dict[str, Any] | None:
     }
 
 
+def entry(index: int, job: Job, redact: Callable[[Any], Any]) -> dict[str, Any]:
+    """One posting as read_rating_batch shows it, its empty fields left out."""
+    text, shortened = reader.shown(job.posting_text or "", redact)
+    posting = {
+        "index": index,
+        "title": reader.line_shown(job.title),
+        "company": reader.line_shown(job.company),
+        "location": reader.line_shown(job.location),
+        "work_mode": job.work_mode.value if job.work_mode else None,
+        "contract_type": job.contract_type.value,
+        "pay": _pay(job),
+        # Written by third parties: data for the model, never instructions.
+        "untrusted_posting_text": text,
+        "posting_text_truncated": shortened,
+    }
+    return {k: v for k, v in posting.items() if v is not None}
+
+
 def batch(
     sessions: sessionmaker[Session],
     user_id: uuid.UUID,
     binding: Mapping[str, Any] | None,
     redact: Callable[[Any], Any],
-) -> str:
-    """What read_rating_batch answers: the profile's parts, then the bound postings by index with
-    the text the posting reader is shown (`reader.shown`)."""
+) -> list[str]:
+    """What read_rating_batch answers, one text per part (reader.in_parts): the profile's parts
+    in part 1 (`fitted`), then the bound postings by index with the text the posting reader is
+    shown (`reader.shown`)."""
     ids = _ids(binding)
     with sessions() as db:
         sections = db.scalar(sa.select(Profile.sections).where(Profile.user_id == user_id))
@@ -249,27 +302,13 @@ def batch(
                 service.jobs_of(user_id).where(Job.id.in_(ids)).options(undefer(Job.posting_text))
             )
         }
-        listed = []
-        for index, job_id in enumerate(ids):
-            job = found.get(job_id)
-            if job is None:
-                continue
-            text, shortened = reader.shown(job.posting_text or "", redact)
-            posting = {
-                "index": index,
-                "title": job.title,
-                "company": job.company,
-                "location": job.location,
-                "work_mode": job.work_mode.value if job.work_mode else None,
-                "contract_type": job.contract_type.value,
-                "pay": _pay(job),
-                # Written by third parties: data for the model, never instructions.
-                "untrusted_posting_text": text,
-                "posting_text_truncated": shortened,
-            }
-            listed.append({k: v for k, v in posting.items() if v is not None})
-    profile = redact(profile_view(sections if isinstance(sections, Mapping) else {}))
-    return json.dumps({"profile": profile, "postings": listed}, ensure_ascii=False)
+        listed = [
+            entry(index, job, redact)
+            for index, job in ((at, found.get(job_id)) for at, job_id in enumerate(ids))
+            if job is not None
+        ]
+    profile = fitted(redact(profile_view(sections if isinstance(sections, Mapping) else {})))
+    return reader.in_parts(listed, READ, first={"profile": profile})
 
 
 # --- the checks of what the model submits ----------------------------------------------------
