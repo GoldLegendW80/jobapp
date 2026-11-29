@@ -114,6 +114,14 @@ const WAITS = new Map([
     "Waiting for you to finish signing in to a site in your browser. The form is filled after that.",
   ],
   [
+    "browser_line",
+    "Waiting for the browser, which takes your applications one after the other. The live view shows here once it is this one's turn.",
+  ],
+  [
+    "browser_yours",
+    "Waiting for the browser, which is with another of your applications that waits for you. The live view shows here once it is free.",
+  ],
+  [
     "retry",
     "The last attempt did not finish. The assistant tries again by itself.",
   ],

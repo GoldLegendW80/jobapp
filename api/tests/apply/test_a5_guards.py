@@ -774,6 +774,16 @@ def _set(factory: sessionmaker[Session], application_id: uuid.UUID, **values: An
         other.commit()
 
 
+@pytest.fixture
+def documents_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The backlog's postings have no documents, which step 2 ends at once without a turn (A26);
+    the turns are what these tests read, so step 2 goes on for each of them."""
+    empty = run.documents.Slot(None, None)
+    go = run.DocumentsGo(run.documents.Current(empty, empty))
+    monkeypatch.setattr(run, "documents_step", lambda *args, **kwargs: go)
+
+
+@pytest.mark.usefixtures("documents_ready")
 def test_one_persons_backlog_never_keeps_another_out_and_people_alternate(
     db: Session, factory: sessionmaker[Session], person_a: Person, person_b: Person
 ) -> None:
@@ -797,6 +807,7 @@ def test_one_persons_backlog_never_keeps_another_out_and_people_alternate(
         assert run.due(other) == [a_ids[1]]
 
 
+@pytest.mark.usefixtures("documents_ready")
 def test_with_two_browser_slots_a_person_has_two_fills_and_another_still_has_theirs(
     db: Session, factory: sessionmaker[Session], person_a: Person, person_b: Person
 ) -> None:
@@ -813,6 +824,7 @@ def test_with_two_browser_slots_a_person_has_two_fills_and_another_still_has_the
         assert run.due(other) == [b_ids[0]]
 
 
+@pytest.mark.usefixtures("documents_ready")
 def test_a_person_an_admin_set_to_one_browser_has_one_fill_at_a_time(
     db: Session, factory: sessionmaker[Session], person_a: Person, person_b: Person
 ) -> None:
@@ -830,17 +842,19 @@ def test_a_person_an_admin_set_to_one_browser_has_one_fill_at_a_time(
         assert run.due(other, slots=1) == [a_ids[0], b_ids[0]]  # the ceiling holds
 
 
-def test_a_persons_application_waiting_for_documents_lets_their_next_one_go(
+@pytest.mark.usefixtures("documents_ready")
+def test_a_documents_wait_left_by_an_earlier_turn_keeps_no_application_out(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:
-    first, second, third = backlog(db, person_a, 3, timedelta(0))
+    """A26: the tick reads the documents themselves, not the `needs` of an earlier turn (the
+    documents' own waits: test_a26_queue_wait)."""
+    first, second, _ = backlog(db, person_a, 3, timedelta(0))
     _set(factory, first, needs="documents:writing", updated_at=AT + timedelta(seconds=50))
     with factory() as other:
+        assert run.due(other) == [first]
+    _set(factory, first, state=State.ready)
+    with factory() as other:
         assert run.due(other) == [second]
-    _set(factory, second, state=State.ready)
-    _set(factory, third, needs="documents:writing", updated_at=AT + timedelta(seconds=40))
-    with factory() as other:  # both wait: the one asked longest ago
-        assert run.due(other) == [third]
 
 
 # --- A3's free text route holds the topic anchor too (issue #317) ----------------------------

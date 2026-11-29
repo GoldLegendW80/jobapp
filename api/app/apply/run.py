@@ -19,14 +19,16 @@ BROWSER_SLOTS, two browsers at once, owner 2026-11-06), each on a lease naming i
    D33), once nothing newer is coming for it (`Slot.coming`): while a writing (the hiring panel
    included), a writing waiting on the person or a render of a CV or a letter is under way, over
    a rendered version or before the first, the application stays `queued` with `needs` =
-   `documents:<what is coming>` and the tick asks again (test_one_rule_for_one_document). So
+   `documents:<what is coming>`, and the tick asks its fill again once nothing is coming
+   (test_one_rule_for_one_document; until then the tick writes the wait itself, A26). So
    does a letter that follows its CV's writing until it is created (`_letter_follows`). Each
    wait lasts as long as what it waits for: a writing until its run ends, a writing waiting on
-   the person until the person acts; a render RENDER_WAIT_S from the first ask that saw THIS
-   render (`_render_wait_start`), then the application ends `failed` with
+   the person until the person acts; a render RENDER_WAIT_S from the first ask or tick that saw
+   THIS render (`_render_wait_start`), then the application ends `failed` with
    `documents_rendering`, before any lease. When what was coming ends without a newer version
    (a failed writing or render, a writing the person stopped), the latest rendered version is
-   sent. `documents_step` decides this without writing; `documents_of` writes it. Nothing is
+   sent. `documents_step` decides this without writing; `documents_of` writes it, and the tick
+   for an application it does not ask (`refresh`, through `_documents_wait`). Nothing is
    refused on content: the versions
    sent, their fit and their corrections are stored on the application (`document_versions`)
    for the run report.
@@ -618,6 +620,34 @@ def documents_step(
     return DocumentsGo(current)
 
 
+def _documents_wait(
+    db: Session, application: Application, step: DocumentsWait, now: datetime
+) -> None:
+    """Writes the wait `documents_step` decided: `needs`, and its `waiting` event (for a render,
+    the one that begins its bound). Step 2 writes it, and the tick for an application it did not
+    ask a fill for (`refresh`)."""
+    if step.needs != RENDERING:
+        _wait(db, application, step.needs, now, document=step.kind)
+        return
+    if step.began is None:
+        _event(
+            db,
+            application,
+            "waiting",
+            now,
+            needs=RENDERING,
+            document=step.kind,
+            attempt=application.attempt,
+            revision=step.revision,
+        )
+        # `_wait` reads the last event next, and the sessions do not autoflush.
+        db.flush()
+    # The bound's event is this wait's single event. A second one here would move its
+    # deadline when another waiting reason briefly took `needs`.
+    application.needs = step.needs
+    application.updated_at = now
+
+
 def documents_of(
     db: Session, application: Application, now: datetime, *, manual: bool = False
 ) -> tuple[dict[str, bytes], str] | str:
@@ -630,28 +660,9 @@ def documents_of(
         _end(db, application, step.state, step.code, now)
         return step.state.value
     if isinstance(step, DocumentsWait):
-        # The versions an earlier ask recorded are no longer the ones the fill will send.
+        # Only the fill clears what it recorded: the tick's `refresh` also writes this wait.
         application.document_versions = {}
-        if step.needs != RENDERING:
-            _wait(db, application, step.needs, now, document=step.kind)
-            return "waiting_documents"
-        if step.began is None:
-            _event(
-                db,
-                application,
-                "waiting",
-                now,
-                needs=RENDERING,
-                document=step.kind,
-                attempt=application.attempt,
-                revision=step.revision,
-            )
-            # `_wait` reads the last event next, and the sessions do not autoflush.
-            db.flush()
-        # The bound's event is this wait's single event. A second one here would move its
-        # deadline when another waiting reason briefly took `needs`.
-        application.needs = step.needs
-        application.updated_at = now
+        _documents_wait(db, application, step, now)
         return "waiting_documents"
     user_id = application.user_id
     current = step.current
@@ -1980,59 +1991,288 @@ async def fill(services: Services, application_id: uuid.UUID) -> str:
 # --- the tick ----------------------------------------------------------------------------------
 
 
-def due(
+# What a queued application whose documents are ready waits for, written by the tick for those it
+# does not ask a fill for: its turn of the person's browser, or the person's own sessions there.
+BROWSER_LINE = "browser_line"
+BROWSER_YOURS = "browser_yours"
+LINE_NEEDS = (BROWSER_LINE, BROWSER_YOURS)
+
+DocumentsStep = DocumentsGo | DocumentsWait | DocumentsEnd
+
+
+def waiting_for_fill(
+    now: datetime | None, delays: Sequence[int] | None = None
+) -> sa.ColumnElement[bool]:
+    """An application the tick reads: `queued`, not Apply myself, a retry (A10a) once its time
+    came by `now` (None: the database's clock)."""
+    return sa.and_(
+        Application.state == State.queued,
+        Application.mode != Mode.manual,
+        ~failures.retry_waiting(now, failures.retry_delays() if delays is None else delays),
+    )
+
+
+def in_line(now: datetime | None) -> sa.ColumnElement[bool]:
+    """The person's line for the browser as the tick last wrote it: waiting for a fill, `needs`
+    not a documents wait. `turns` ranks the same line read fresh (the documents step goes on),
+    and `refresh` gives a documents wait to those whose documents are coming and takes it off
+    those whose documents are ready. One whose documents will not come keeps what it said until
+    its fill, asked at once, ends it."""
+    return sa.and_(
+        waiting_for_fill(now), ~sa.func.coalesce(Application.needs, "").like("documents:%")
+    )
+
+
+@dataclass(frozen=True)
+class InLine:
+    """One application the tick read: its stored `needs`, the data of its last `waiting` event,
+    and `step`, what `documents_step` answered (None when its documents could not be read)."""
+
+    application_id: uuid.UUID
+    user_id: uuid.UUID
+    ats: str
+    needs: str | None
+    last_wait: dict[str, Any] | None
+    step: DocumentsStep | None
+
+
+@dataclass(frozen=True)
+class Turns:
+    """The fills the tick asks for (`due`), every application it read, oldest click first, and
+    each person's slots (BROWSER_SLOTS, or fewer when an admin set it)."""
+
+    due: list[uuid.UUID]
+    line: list[InLine]
+    slots: dict[uuid.UUID, int]
+
+
+def _step_alone(db: Session, application: Application, now: datetime) -> DocumentsStep | None:
+    """`documents_step`, in a savepoint so that one application whose documents cannot be read
+    fails alone: None, and its own fill meets the failure."""
+    try:
+        with db.begin_nested():
+            return documents_step(db, application, now)
+    except Exception as exc:
+        logger.warning(
+            "apply.documents_step_failed",
+            extra={"application_id": str(application.id), "error": type(exc).__name__},
+        )
+        return None
+
+
+def _last_waits(
+    db: Session, applications: Sequence[Application]
+) -> dict[uuid.UUID, dict[str, Any]]:
+    """The data of each application's last `waiting` event, as `_wait` compares it."""
+    if not applications:
+        return {}
+    last = (
+        sa.select(sa.func.max(ApplicationEvent.id))
+        .where(
+            ApplicationEvent.kind == "waiting",
+            sa.tuple_(ApplicationEvent.application_id, ApplicationEvent.user_id).in_(
+                {(a.id, a.user_id) for a in applications}
+            ),
+        )
+        .group_by(ApplicationEvent.application_id)
+    )
+    rows = db.execute(
+        sa.select(ApplicationEvent.application_id, ApplicationEvent.data).where(
+            ApplicationEvent.id.in_(last)
+        )
+    ).all()
+    return {application_id: data for application_id, data in rows}
+
+
+def turns(
     db: Session,
     now: datetime | None = None,
     delays: Sequence[int] | None = None,
     slots: int = 1,
-) -> list[uuid.UUID]:
-    """The applications a fill should be asked for: `queued`, not Apply myself, at most `slots`
-    per person (BROWSER_SLOTS, two browsers at once), or the person's own browsers at once when
-    an admin set fewer (2026-11-07), less the person's fills that run (`filling`), so one
-    person's backlog never keeps another's out of the queue: each tick queues the next of every
-    person in turn. A person's next is their oldest application ready
-    to fill; those waiting for their documents come after, the one asked longest ago first (each
-    ask touches `updated_at`), so a document finished for a later one is not stuck behind an
-    earlier one still being written.
-    Oldest person's turn first, the limit after the ranking. A retry (A10a) is asked for once its
-    time came by `now` (None: the database's clock), and meanwhile the person's next goes."""
-    waits = sa.case((Application.needs.like("documents:%"), 1), else_=0)
-    rank = sa.func.row_number().over(
-        partition_by=Application.user_id,
-        order_by=(
-            waits,
-            sa.case((waits == 1, Application.updated_at), else_=Application.created_at),
-            Application.id,
-        ),
-    )
+) -> Turns:
+    """Every application waiting for a fill (`waiting_for_fill`), with step 2's decision on its
+    documents read fresh (`documents_step`), and the fills to ask for. A person's free slots
+    (BROWSER_SLOTS, two browsers at once, or the person's own browsers at once when an admin set
+    fewer, 2026-11-07, less their fills that run, `filling`) go to their oldest applications whose
+    documents are ready, oldest click first. One whose documents are waited for takes no turn:
+    the tick writes its wait (`refresh`) and asks its fill at the first tick after they are ready.
+    One whose documents will not come, or cannot be read, is asked at once and takes no slot: its
+    fill ends it (or meets the failure) at step 1 or 2, before any lease. Each person's next in
+    one tick, so one person's backlog never keeps another's out; oldest person's turn first,
+    DUE_LIMIT after the ranking."""
     filling = (
         sa.select(Application.user_id, sa.func.count().label("fills"))
         .where(Application.state == State.filling)
         .group_by(Application.user_id)
         .subquery()
     )
-    ranked = (
+    rows = db.execute(
         sa.select(
-            Application.id,
-            Application.created_at,
-            rank.label("rank"),
-            sa.func.coalesce(filling.c.fills, 0).label("fills"),
-            sa.func.least(sa.func.coalesce(User.browsers_at_once, slots), slots).label("slots"),
+            Application,
+            sa.func.coalesce(filling.c.fills, 0),
+            sa.func.least(sa.func.coalesce(User.browsers_at_once, slots), slots),
         )
         .outerjoin(filling, filling.c.user_id == Application.user_id)
         .join(User, User.id == Application.user_id)
-        .where(
-            Application.state == State.queued,
-            Application.mode != Mode.manual,
-            ~failures.retry_waiting(now, failures.retry_delays() if delays is None else delays),
+        .where(waiting_for_fill(now, delays))
+        .order_by(Application.created_at, Application.id)
+    ).all()
+    at = now if now is not None else db.scalar(sa.select(sa.func.now()))
+    last = _last_waits(db, [application for application, _, _ in rows])
+    line: list[InLine] = []
+    free: dict[uuid.UUID, int] = {}
+    person_slots: dict[uuid.UUID, int] = {}
+    due_ids: list[uuid.UUID] = []
+    for application, fills, its_slots in rows:
+        step = _step_alone(db, application, at)
+        line.append(
+            InLine(
+                application.id,
+                application.user_id,
+                application.ats,
+                application.needs,
+                last.get(application.id),
+                step,
+            )
         )
-        .subquery()
+        person_slots[application.user_id] = int(its_slots)
+        left = free.setdefault(application.user_id, int(its_slots) - int(fills))
+        if step is None or isinstance(step, DocumentsEnd):
+            due_ids.append(application.id)
+        elif isinstance(step, DocumentsGo) and left > 0:
+            due_ids.append(application.id)
+            free[application.user_id] = left - 1
+    return Turns(due=due_ids[:DUE_LIMIT], line=line, slots=person_slots)
+
+
+def due(
+    db: Session,
+    now: datetime | None = None,
+    delays: Sequence[int] | None = None,
+    slots: int = 1,
+) -> list[uuid.UUID]:
+    """The applications a fill should be asked for (`turns`)."""
+    return turns(db, now, delays, slots).due
+
+
+def _own_sessions(db: Session, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """How many sessions of their own wait for each person among `user_ids` in their browser: the
+    apply agent's asks (A25) and open Apply myself sessions (A9)."""
+    if not user_ids:
+        return {}
+    from app.apply import applier, manual
+
+    rows = db.execute(
+        sa.select(Application.user_id, sa.func.count())
+        .where(
+            Application.user_id.in_(user_ids),
+            sa.or_(
+                sa.and_(
+                    Application.needs == applier.WAITS,
+                    Application.state.in_((State.needs_person, State.submitting)),
+                ),
+                sa.and_(
+                    Application.mode == Mode.manual,
+                    Application.state == State.filling,
+                    sa.func.coalesce(Application.needs, "") != manual.ENDED,
+                ),
+            ),
+        )
+        .group_by(Application.user_id)
+    ).all()
+    return {user_id: int(count) for user_id, count in rows}
+
+
+def _line(own: int, slots: int) -> str:
+    """What a ready application waits for: the person's browser while their own sessions that
+    wait for them take every one of their slots, else its turn."""
+    return BROWSER_YOURS if own > 0 and own >= slots else BROWSER_LINE
+
+
+def _tick_wait(
+    needs: str | None,
+    last_wait: dict[str, Any] | None,
+    step: DocumentsStep | None,
+    asked: bool,
+    line: str | None,
+) -> tuple[bool, DocumentsWait | str | None]:
+    """Whether the tick writes one application it read, and what: a documents wait as step 2
+    writes it, when `needs` or its `waiting` event would change or a render's bound has not
+    begun; once its documents are ready, `line` when it was not asked (None for an e-mail
+    application, which takes no browser), and no documents wait left when it was; no line on
+    one whose documents will not come. Nothing when its documents could not be read."""
+    if isinstance(step, DocumentsWait):
+        if step.needs == RENDERING:
+            return needs != step.needs or step.began is None, step
+        event = {"needs": step.needs, "document": step.kind}
+        return needs != step.needs or last_wait != event, step
+    if isinstance(step, DocumentsEnd):
+        return needs in LINE_NEEDS, None
+    if isinstance(step, DocumentsGo):
+        if asked:
+            return (needs or "").startswith("documents:"), None
+        return needs != line, line
+    return False, None
+
+
+def _refresh_one(db: Session, seen: InLine, asked: bool, line: str | None, now: datetime) -> bool:
+    """Under the fill's locks, the wait of one application the tick read, decided again on its
+    documents read there. Nothing when it moved since the tick read it (a fill, a Cancel, a retry
+    wrote it: theirs is the true one) or when its wait is the same."""
+    found = _locked(db, seen.application_id)
+    if found is None:
+        return False
+    application = found[0]
+    if (
+        application.state is not State.queued
+        or application.mode is Mode.manual
+        or application.needs != seen.needs
+    ):
+        return False
+    write, wanted = _tick_wait(
+        application.needs, seen.last_wait, documents_step(db, application, now), asked, line
     )
-    return list(
-        db.execute(
-            sa.select(ranked.c.id)
-            .where(ranked.c.rank + ranked.c.fills <= ranked.c.slots)
-            .order_by(ranked.c.created_at, ranked.c.id)
-            .limit(DUE_LIMIT)
-        ).scalars()
-    )
+    if not write:
+        return False
+    if isinstance(wanted, DocumentsWait):
+        _documents_wait(db, application, wanted, now)
+    elif wanted is None:
+        application.needs = None
+        application.updated_at = now
+    else:
+        _wait(db, application, wanted, now)
+    return True
+
+
+def refresh(sessions: sessionmaker[Session], now: datetime, turns_read: Turns) -> int:
+    """What each application the tick read waits for, kept true at every tick (SPEC-apply, step
+    1): its documents (`documents:<reason>`, the render's bound begun as step 2 begins it), else,
+    when it was not asked, its turn of the browser (`browser_line`), or the person's own sessions
+    that hold every slot of theirs (`browser_yours`). The fill writes what the ones asked wait for;
+    the tick only takes a documents wait off them, and a line off one whose documents will not
+    come. Each in its own transaction, so a lock held past its timeout skips that one until the
+    next tick. Returns how many it wrote."""
+    asked = set(turns_read.due)
+    with sessions() as db:
+        own = _own_sessions(db, {seen.user_id for seen in turns_read.line})
+    written = 0
+    for seen in turns_read.line:
+        line = (
+            None
+            if seen.ats == "email"
+            else _line(own.get(seen.user_id, 0), turns_read.slots[seen.user_id])
+        )
+        one_asked = seen.application_id in asked
+        if not _tick_wait(seen.needs, seen.last_wait, seen.step, one_asked, line)[0]:
+            continue
+        with sessions() as db:
+            try:
+                written += _refresh_one(db, seen, one_asked, line, now)
+                db.commit()
+            except Exception as exc:  # the posting's row held past the lock timeout
+                db.rollback()
+                logger.warning(
+                    "apply.wait_not_written",
+                    extra={"application_id": str(seen.application_id), "error": type(exc).__name__},
+                )
+    return written
