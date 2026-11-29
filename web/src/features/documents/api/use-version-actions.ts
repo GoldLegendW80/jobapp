@@ -3,7 +3,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import {
-  approveVersion,
   documentKey,
   failureSentence,
   restoreVersion,
@@ -11,11 +10,10 @@ import {
   type DocumentOut,
   type VersionSummary,
 } from "./documents-api";
-import { postingDocumentsKey } from "./posting-documents-api";
 
 /**
- * Restore and Approve of a version. A restore asks first (`restoring` is the version the dialog
- * names), then puts its text into the draft; an approve marks the version for the posting.
+ * Restore of a version: it asks first (`restoring` is the version the dialog names), then puts
+ * its text into the draft, whose drawn page becomes the latest version.
  */
 export function useVersionActions(document: DocumentOut) {
   const queryClient = useQueryClient();
@@ -36,27 +34,10 @@ export function useVersionActions(document: DocumentOut) {
       toast.error(failureSentence(error));
     },
   });
-  const approve = useMutation({
-    mutationFn: (number: number) => approveVersion(document.id, number),
-    onSuccess: (_, number) => {
-      void queryClient.invalidateQueries({
-        queryKey: versionsKey(document.id),
-      });
-      if (document.posting_id !== null)
-        void queryClient.invalidateQueries({
-          queryKey: postingDocumentsKey(document.posting_id),
-        });
-      toast.success(`Version ${String(number)} is approved.`);
-    },
-    onError: (error) => {
-      toast.error(failureSentence(error));
-    },
-  });
   return {
     restoring,
     askRestore: setRestoring,
     restore,
-    approve,
-    busy: restore.isPending || approve.isPending,
+    busy: restore.isPending,
   };
 }

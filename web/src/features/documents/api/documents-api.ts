@@ -94,7 +94,6 @@ export const versionSummarySchema = z.object({
   has_pdf: z.boolean(),
   /** page1.png draws it: false for the command line's own PDF of an imported version. */
   has_preview: z.boolean(),
-  approved_at: z.string().nullable(),
   frozen_at: z.string().nullable(),
   frozen_reason: z
     .enum(["applied", "marked_sent", "apply", "legacy_applied"])
@@ -296,16 +295,6 @@ export const restoreVersion = (
     `${versionPath(documentId, number)}/restore`,
     "POST",
     documentSchema,
-  );
-
-export const approveVersion = (
-  documentId: string,
-  number: number,
-): Promise<VersionSummary> =>
-  sendJson(
-    `${versionPath(documentId, number)}/approve`,
-    "POST",
-    versionSummarySchema,
   );
 
 export const markSent = (
