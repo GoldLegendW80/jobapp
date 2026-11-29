@@ -103,7 +103,15 @@ DEEP_FOCUS_JS = """() => {
   }
   return e;
 }"""
-FOCUS_TAG_JS = "e => !e ? 'BODY' : (e === document.body || e === document.documentElement) ? 'BODY' : e.tagName"  # noqa: E501  one JS expression run in the page
+# Its tag in upper case (an XHTML page's are lower case), read through the prototypes (an
+# `<object id="body">` takes the document's `body`): BODY is the document's own focus alone.
+FOCUS_TAG_JS = """e => {
+  const read = (n, type, key) => Object.getOwnPropertyDescriptor(type.prototype, key).get.call(n);
+  const doc = key => read(document, Document, key);
+  if (!e || e === doc("body") || e === doc("documentElement")) return "BODY";
+  const tag = String(read(e, Element, "tagName")).toUpperCase();
+  return tag === "BODY" ? "OTHER BODY" : tag;
+}"""
 
 
 HOST_LOGGED = re.compile(r"[a-z0-9.-]{1,253}")

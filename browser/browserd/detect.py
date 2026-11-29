@@ -231,7 +231,7 @@ CODE_BOX_JS = """e => {
     e.getAttribute("placeholder"), ...labels];
   return {
     tag: e.tagName.toLowerCase(),
-    type: e.tagName === "INPUT" ? String(e.type).toLowerCase() : "",
+    type: String(e.tagName).toUpperCase() === "INPUT" ? String(e.type).toLowerCase() : "",
     autocomplete: tokens,
     names: said.filter(v => typeof v === "string" && v.trim()).map(v => v.slice(0, 200)),
     max: typeof e.maxLength === "number" ? e.maxLength : -1,
@@ -324,8 +324,8 @@ FACTS_JS = (
       call(n, "getAttribute", "aria-label"), call(n, "getAttribute", "placeholder"),
       ...Array.from(get(n, "labels") || []).map(l => l.textContent)].filter(Boolean).join(" ").toLowerCase();
     const fields = form ? Array.from(ofForm("elements")).slice(0, 300) : [];
-    // Conservative supported shapes only. The separate discovery context disables page
-    // JavaScript before loading; this DOM inspection is not proof that handlers cannot run.
+    // Conservative supported shapes only. The discovery context runs page JavaScript
+    // (Tab.begin_discovery): this DOM inspection is not proof that handlers cannot run.
     const all = [], walker = call(document, "createTreeWalker", document, NodeFilter.SHOW_ELEMENT);
     while (all.length <= 3000 && walker.nextNode()) all.push(walker.currentNode);
     const native = all.length <= 3000 && !all.some(n =>

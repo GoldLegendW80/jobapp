@@ -2,10 +2,10 @@
 browserd and sent in one call (`browser_type_code` with the box and the button that sends it),
 on the pages of tests/browser_pages/a25/: one box under six slots that show it (sent, kept with
 "That code is wrong", or a box hidden in place), six boxes of one character, a box the page sends
-by itself, and a GET form whose next page shows it again. The call answers `taken` or `kept`
-only; no answer of the lease holds the code (the tools close instead, `code_shown`); a kept box
-and its slots are empty; back, forward and a screenshot are refused. Needs an existing
-BROWSER_TEST_IMAGE; never builds or pulls one."""
+by itself, a GET form whose next page shows it again, and a box of an XHTML page. The call
+answers `taken` or `kept` only; no answer of the lease holds the code (the tools close instead,
+`code_shown`); a kept box and its slots are empty; back, forward and a screenshot are refused.
+Needs an existing BROWSER_TEST_IMAGE; never builds or pulls one."""
 
 import json
 import os
@@ -55,6 +55,7 @@ SHAPES = [
     ("six.html", "taken"),
     ("auto.html", "taken"),
     ("verify.html", "code_shown"),
+    ("code.xhtml", "taken"),  # A31: an XHTML page's box, whose tag name is in lower case
 ]
 
 
