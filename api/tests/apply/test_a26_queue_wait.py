@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -189,41 +190,49 @@ class Pool:
         return None
 
 
-def tick(factory: sessionmaker[Session], now: datetime) -> list[uuid.UUID]:
+def tick(factory: sessionmaker[Session], now: datetime, slots: int = 1) -> list[uuid.UUID]:
     pool = Pool()
-    asyncio.run(worker.apply_tick({"sessions": factory, "redis": pool, "clock": lambda: now}))
+    ctx = {
+        "sessions": factory,
+        "redis": pool,
+        "clock": lambda: now,
+        "settings": SimpleNamespace(browser_slots=slots),
+    }
+    asyncio.run(worker.apply_tick(ctx))
     return pool.fills
 
 
-# --- what the tick reads is what step 2 does --------------------------------------------------
+def last_wait(session: Session, app_id: uuid.UUID) -> dict[str, Any] | None:
+    session.flush()
+    return session.scalars(
+        sa.select(ApplicationEvent.data)
+        .where(ApplicationEvent.application_id == app_id, ApplicationEvent.kind == "waiting")
+        .order_by(ApplicationEvent.id.desc())
+        .limit(1)
+    ).first()
 
 
-def _scenario(
-    db: Session, person: Person, stub: str, name: str
-) -> tuple[uuid.UUID, datetime, tuple[str, str] | None, str]:
-    """An application in the documents state `name`, the time to read it at, the wait the
-    tick must read, and what step 2 answers."""
+# --- the tick and the fill decide the same ---------------------------------------------------
+
+
+def _scenario(db: Session, person: Person, stub: str, name: str) -> tuple[uuid.UUID, datetime]:
+    """An application in the documents state `name`, and the time to read it at."""
     url = form_url(stub)
     start = AT + timedelta(hours=1)
     if name == "written":
-        return (
-            queued_on(db, person, ready_posting(db, person, stub), start, url),
-            start,
-            None,
-            "plan",
-        )
+        return queued_on(db, person, ready_posting(db, person, stub), start, url), start
     if name == "none":
-        return queued_on(db, person, bare_posting(db, person), start, url), start, None, "blocked"
+        return queued_on(db, person, bare_posting(db, person), start, url), start
+    if name == "writing_failed":
+        posting = writing(db, person, status=GenerationStatus.failed)
+        return queued_on(db, person, posting, start, url, needs="documents:writing"), start
     if name == "writing":
-        posting = writing(db, person)
-        wait = ("documents:writing", "cv")
-        return queued_on(db, person, posting, start, url), start, wait, "waiting_documents"
+        return queued_on(db, person, writing(db, person), start, url), start
     if name == "credential":
         posting = writing(
             db, person, status=GenerationStatus.waiting, reason=GenerationWait.credential
         )
-        wait = ("documents:credential", "cv")
-        return queued_on(db, person, posting, start, url), start, wait, "waiting_documents"
+        return queued_on(db, person, posting, start, url), start
     if name in ("rendering", "rendering_past_bound"):
         posting = bare_posting(db, person)
         document = store.get_or_create(db, person.user_id, posting, Kind.cv, at=AT)
@@ -241,21 +250,14 @@ def _scenario(
         db.commit()
         app_id = queued_on(db, person, posting, start, url)
         if name == "rendering":
-            return app_id, start, ("documents:rendering", "cv"), "waiting_documents"
-        db.add(
-            ApplicationEvent(
-                application_id=app_id,
-                user_id=person.user_id,
-                at=start,
-                kind="waiting",
-                data={"needs": run.RENDERING, "document": "cv", "attempt": 0},
-            )
-        )
-        db.commit()
-        return app_id, start + timedelta(seconds=run.RENDER_WAIT_S), None, "failed"
-    # A letter the click asked for, after its CV's writing ended at `start` + 1 s.
+            return app_id, start
+        waited(db, person, app_id, start, {"needs": run.RENDERING, "document": "cv", "attempt": 0})
+        return app_id, start + timedelta(seconds=run.RENDER_WAIT_S)
+    # A letter the click asked for, after its CV's writing ended at `start` + 1 s, the CV's wait
+    # written by an earlier turn.
     posting = writing(db, person, at=start)
-    app_id = queued_on(db, person, posting, start, url)
+    app_id = queued_on(db, person, posting, start, url, needs="documents:writing")
+    waited(db, person, app_id, start, {"needs": "documents:writing", "document": "cv"})
     db.add(
         ApplicationEvent(
             application_id=app_id,
@@ -268,40 +270,62 @@ def _scenario(
     db.commit()
     written(db, person, posting, start + SECOND)
     if name == "letter_coming":
-        later = start + run.LETTER_START_GRACE
-        return app_id, later, ("documents:writing", "letter"), "waiting_documents"
-    return app_id, start + SECOND + run.LETTER_START_GRACE, None, "blocked"
+        return app_id, start + run.LETTER_START_GRACE
+    return app_id, start + SECOND + run.LETTER_START_GRACE
+
+
+def waited(
+    db: Session, person: Person, app_id: uuid.UUID, at: datetime, data: dict[str, Any]
+) -> None:
+    """A `waiting` event an earlier turn wrote."""
+    db.add(
+        ApplicationEvent(
+            application_id=app_id, user_id=person.user_id, at=at, kind="waiting", data=data
+        )
+    )
+    db.commit()
 
 
 @pytest.mark.parametrize(
-    "name",
+    ("name", "decided"),
     [
-        "written",
-        "none",
-        "writing",
-        "credential",
-        "rendering",
-        "rendering_past_bound",
-        "letter_coming",
-        "letter_never_began",
+        ("written", "plan"),
+        ("none", "blocked"),
+        ("writing_failed", "blocked"),
+        ("writing", "waiting_documents"),
+        ("credential", "waiting_documents"),
+        ("rendering", "waiting_documents"),
+        ("rendering_past_bound", "failed"),
+        ("letter_coming", "waiting_documents"),
+        ("letter_never_began", "blocked"),
     ],
 )
-def test_the_documents_the_tick_reads_are_those_step_2_waits_for(
-    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str, name: str
+def test_the_tick_and_the_fill_decide_the_same(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    stub: str,
+    name: str,
+    decided: str,
 ) -> None:
-    app_id, now, wait, answer = _scenario(db, person_a, stub, name)
-    with factory() as session:
+    """The tick calls step 2's own decision (`run.documents_step`): it asks a fill for every
+    application step 2 goes on with or ends, and writes the wait of every other one as step 2
+    writes it (its `needs` and its `waiting` event)."""
+    app_id, now = _scenario(db, person_a, stub, name)
+    with factory() as session:  # what the fill's steps 1 and 2 decide and write, rolled back
+        out = run.prepare(session, app_id, now)
         found = session.get(Application, app_id)
         assert found is not None
-        assert run.documents_wait(session, found, now) == wait
-        out = run.prepare(session, app_id, now)
-        assert (out if isinstance(out, str) else "plan") == answer
-        if wait is not None:
-            assert found.needs == wait[0]
+        by_the_fill = (found.needs, last_wait(session, app_id))
         session.rollback()
-    # Read only: nothing of the application moved.
-    assert application(db, app_id).needs is None
-    assert due(factory, now) == ([] if wait is not None else [app_id])
+    assert (out if isinstance(out, str) else "plan") == decided
+    asked = tick(factory, now)
+    assert asked == ([] if decided == "waiting_documents" else [app_id])
+    if decided == "waiting_documents":
+        with factory() as session:
+            assert (application(session, app_id).needs, last_wait(session, app_id)) == (by_the_fill)
+    else:
+        assert application(db, app_id).needs not in run.LINE_NEEDS
 
 
 # --- the turn goes to a ready one, oldest click first -----------------------------------------
@@ -403,7 +427,9 @@ def test_nine_applications_each_say_what_they_wait_for_within_one_tick(
     ]
     now = AT + timedelta(minutes=10)
     assert tick(factory, now) == [nine[1]]
-    # The one asked: its fill writes its wait (here behind the lease the ask holds).
+    # The one asked keeps no documents wait; its fill writes its own (here behind the lease the
+    # ask holds).
+    assert needs_of(db, nine[:2]) == ["documents:writing", None]
     fill(services(factory, run_ashby(), FakeLeases(waiting=1), stub_base=stub), nine[1])
     writes = "documents:writing"
     yours = run.BROWSER_YOURS
@@ -477,9 +503,10 @@ def test_one_application_whose_documents_cannot_be_read_fails_alone(
     monkeypatch.setattr(run.documents, "current", failing)
     with factory() as session:
         read = run.turns(session, AT + timedelta(minutes=1))
-    # The other one is still read; the broken one counts as ready, so its own turn meets it.
+    # The other one is still read; the broken one is asked without a slot, so its own fill
+    # meets the failure and the person's next ready one is not kept out.
     assert read.due == [ids[0]]
-    assert [seen.waits for seen in read.line] == [None, ("documents:writing", "cv")]
+    assert [seen.step for seen in read.line] == [None, run.DocumentsWait("documents:writing", "cv")]
 
 
 def test_an_open_apply_myself_session_holds_the_browser_and_an_email_application_needs_none(
@@ -506,3 +533,160 @@ def test_an_open_apply_myself_session_holds_the_browser_and_an_email_application
     assert tick(factory, AT + TICK) == []
     # The e-mail one is not told it waits for a browser; the others wait behind the session.
     assert needs_of(db, ids) == [run.BROWSER_YOURS, run.BROWSER_YOURS, None]
+
+
+# --- review round 1 (pull request #908) --------------------------------------------------------
+
+
+def test_the_letters_render_after_the_cvs_begins_its_own_hour_at_the_tick(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    """The CV's render wait wrote `documents:rendering`; the letter's render followed with no
+    tick in between. The tick begins the letter's hour, so a lost render ends the application."""
+    posting = bare_posting(db, person_a)
+    written(db, person_a, posting, AT)
+    letter = store.get_or_create(db, person_a.user_id, posting, Kind.letter, at=AT)
+    store.save_draft(
+        db,
+        person_a.user_id,
+        letter.id,
+        load("written/letter_typical.json"),
+        letter.draft_revision,
+        Author.user,
+        at=AT,
+    )
+    store.snapshot(db, person_a.user_id, letter.id, Origin.edited, at=AT)
+    letter.render_state = RenderState.queued
+    revision = letter.render_revision
+    db.commit()
+    app_id = queued_on(db, person_a, posting, AT, form_url(stub), needs=run.RENDERING)
+    waited(db, person_a, app_id, AT, {"needs": run.RENDERING, "document": "cv", "attempt": 0})
+    start = AT + timedelta(minutes=5)
+    assert tick(factory, start) == []
+    with factory() as session:
+        assert last_wait(session, app_id) == {
+            "needs": run.RENDERING,
+            "document": "letter",
+            "attempt": 0,
+            "revision": revision,
+        }
+    hour = start + timedelta(seconds=run.RENDER_WAIT_S)
+    assert tick(factory, hour - SECOND) == []
+    assert tick(factory, hour) == [app_id]
+    svc = services(factory, run_ashby(), leases := FakeLeases(), stub_base=stub)
+    svc.clock.now = hour  # type: ignore[attr-defined]
+    assert fill(svc, app_id) == "failed"
+    found = application(db, app_id)
+    assert (found.state, found.error_code) == (State.failed, run.RENDERING_CODE)
+    assert leases.acquired == []
+
+
+@pytest.mark.parametrize("posting_of", ["none", "writing_failed"])
+def test_an_application_whose_documents_will_not_come_is_asked_at_once_without_a_slot(
+    api: Api,
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    stub: str,
+    posting_of: str,
+) -> None:
+    url = form_url(stub)
+    # The person's only slot is taken by a fill that runs.
+    queued_on(
+        db, person_a, ready_posting(db, person_a, stub), AT - SECOND, url, state=State.filling
+    )
+    posting = (
+        bare_posting(db, person_a)
+        if posting_of == "none"
+        else writing(db, person_a, status=GenerationStatus.failed)
+    )
+    # A line left by an earlier tick, before its CV went.
+    ends = queued_on(db, person_a, posting, AT, url, needs=run.BROWSER_LINE)
+    later = queued_on(db, person_a, ready_posting(db, person_a, stub), AT + SECOND, url)
+    assert tick(factory, AT + TICK) == [ends]
+    assert needs_of(db, [ends, later]) == [None, run.BROWSER_LINE]
+    # Its fill ends it at step 2, before any lease: no turn of the browser.
+    leases = FakeLeases()
+    assert fill(services(factory, run_ashby(), leases, stub_base=stub), ends) == "blocked"
+    found = application(db, ends)
+    assert (found.state, found.error_code) == (State.blocked, "no_documents")
+    assert leases.acquired == []
+    items = api.get("/api/apply/queue", token=api.login_token(person_a.email)).json()["items"]
+    assert {uuid.UUID(item["id"]): item["place"] for item in items}[later] == 1
+
+
+def test_with_two_slots_the_line_waits_for_the_persons_own_sessions_only_when_they_take_both(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    url = form_url(stub)
+    queued_on(
+        db,
+        person_a,
+        ready_posting(db, person_a, stub),
+        AT - timedelta(minutes=5),
+        url,
+        state=State.needs_person,
+        needs="agent_waits",
+    )
+    ready = [
+        queued_on(db, person_a, ready_posting(db, person_a, stub), AT + i * SECOND, url)
+        for i in range(4)
+    ]
+    now = AT + timedelta(minutes=10)
+    assert tick(factory, now, slots=2) == ready[:2]
+    # The first begins filling in the second browser, the second waits behind the lease.
+    with factory() as other:
+        other.execute(
+            sa.update(Application).where(Application.id == ready[0]).values(state=State.filling)
+        )
+        other.commit()
+    fill(services(factory, run_ashby(), FakeLeases(waiting=1), stub_base=stub), ready[1])
+    assert tick(factory, now + TICK, slots=2) == [ready[1]]
+    # One session of their own waits for the person, the other browser still fills the line.
+    assert needs_of(db, ready[2:]) == [run.BROWSER_LINE, run.BROWSER_LINE]
+    # A second one waits for them too: both browsers are the person's own sessions.
+    with factory() as other:
+        other.execute(
+            sa.update(Application)
+            .where(Application.id == ready[0])
+            .values(state=State.needs_person, needs="agent_waits")
+        )
+        other.commit()
+    assert tick(factory, now + 2 * TICK, slots=2) == [ready[1], ready[2]]
+    assert needs_of(db, ready[3:]) == [run.BROWSER_YOURS]
+
+
+def test_an_email_application_whose_documents_are_ready_says_so_and_holds_its_place(
+    api: Api, db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    url = form_url(stub)
+    holder = queued_on(
+        db, person_a, ready_posting(db, person_a, stub), AT - SECOND, url, state=State.filling
+    )
+    posting = writing(db, person_a)
+    mail = queued_on(db, person_a, posting, AT, url)
+    with factory() as other:
+        other.execute(sa.update(Application).where(Application.id == mail).values(ats="email"))
+        other.commit()
+    later = queued_on(db, person_a, ready_posting(db, person_a, stub), AT + SECOND, url)
+    token = api.login_token(person_a.email)
+
+    def places() -> dict[uuid.UUID, int | None]:
+        items = api.get("/api/apply/queue", token=token).json()["items"]
+        return {uuid.UUID(item["id"]): item["place"] for item in items}
+
+    now = AT + TICK
+    assert tick(factory, now) == []
+    assert needs_of(db, [mail, later]) == ["documents:writing", run.BROWSER_LINE]
+    assert places()[later] == 1
+    written(db, person_a, posting, now + SECOND)
+    assert tick(factory, now + TICK) == []
+    # Its documents are ready: no documents wait any more, and it goes before the later one.
+    assert needs_of(db, [mail, later]) == [None, run.BROWSER_LINE]
+    assert places()[later] == 2
+    with factory() as other:
+        other.execute(
+            sa.update(Application).where(Application.id == holder).values(state=State.ready)
+        )
+        other.commit()
+    assert tick(factory, now + 2 * TICK) == [mail]

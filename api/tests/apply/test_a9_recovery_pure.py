@@ -126,7 +126,7 @@ def test_the_tick_writes_ended_manual_sessions_before_it_queues(
 
     def due(db, *args, **kwargs):
         order.append("due")
-        return run.Turns([], [])
+        return run.Turns([], [], {})
 
     monkeypatch.setattr(worker, "sessions_of", lambda ctx: Sessions)
     monkeypatch.setattr(manual, "ended_ids", lambda db: list(ended))

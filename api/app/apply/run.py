@@ -2062,16 +2062,20 @@ def _last_waits(
     """The data of each application's last `waiting` event, as `_wait` compares it."""
     if not applications:
         return {}
-    rows = db.execute(
-        sa.select(ApplicationEvent.application_id, ApplicationEvent.data)
+    last = (
+        sa.select(sa.func.max(ApplicationEvent.id))
         .where(
             ApplicationEvent.kind == "waiting",
             sa.tuple_(ApplicationEvent.application_id, ApplicationEvent.user_id).in_(
                 {(a.id, a.user_id) for a in applications}
             ),
         )
-        .order_by(ApplicationEvent.application_id, ApplicationEvent.id.desc())
-        .distinct(ApplicationEvent.application_id)
+        .group_by(ApplicationEvent.application_id)
+    )
+    rows = db.execute(
+        sa.select(ApplicationEvent.application_id, ApplicationEvent.data).where(
+            ApplicationEvent.id.in_(last)
+        )
     ).all()
     return {application_id: data for application_id, data in rows}
 
