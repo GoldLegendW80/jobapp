@@ -102,7 +102,6 @@ def _ratable(floor: int) -> sa.ColumnElement[bool]:
     digest = _text_digest()
     return sa.and_(
         Job.status.in_(criteria_badge.OPEN),
-        Job.list_url.is_(None),
         reader._readable(),
         sa.func.coalesce(sa.func.cardinality(Job.outside_criteria), 0) == 0,
         Job.fit >= floor,
