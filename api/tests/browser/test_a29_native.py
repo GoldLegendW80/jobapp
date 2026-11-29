@@ -19,7 +19,13 @@ tests/browser_pages/a29/, as an accept and refuse table.
 - One row per property the read takes from a form or a document, shadowed by a control named or
   with the id of it, or by an image of the page named so (named access): the form's boxes bound
   from outside by `form=` and inside it are typed, its consent box checked and the form clicked
-  without the capability, and Enter in a bound box still sends the form (a submit).
+  without the capability, and Enter in a bound box still sends the form (a submit). On a
+  website search's lease (the line), a click on its "OK" outside the form is refused: the line
+  reads the form's `method` and `form_kinds` whatever its controls' names.
+- A form told by its brand: Enter in a box of a form a page script moved in from a frame of
+  another realm (and in a box of a shadow root it holds), of a form of an XHTML page (lower case
+  tag names; its password box refused, its identity boxes typed), and of a form beside an image
+  named `activeElement` (the focus is read through the prototypes) sends the form.
 
 Needs an existing BROWSER_TEST_IMAGE; never builds or pulls one."""
 
@@ -237,6 +243,7 @@ IDENTITY_BOUND = ("Full name", "Cover note", "Login")
 READ_ALL_THE_SAME = {
     "Cover note": None,
     "Application": None,
+    "Consent": None,
     "Full name": None,
     "Enter": "submit_permit",
 }
@@ -260,8 +267,10 @@ def test_a_form_and_a_document_are_read_whatever_their_properties_names(a29, sha
             assert lease.tool("browser_snapshot").get("error") == "page_error"
             return
         page = opened(lease, f"bound.html?shadow={shadow}")
+        consent = ref(page["snapshot"], "checkbox", "I agree")
         if shadow in NO_INSIDE:
             assert 'textbox "Cover note"' not in page["snapshot"]
+            assert lease.tool("browser_check", ref=consent).get("error") is None
             box = ref(page["snapshot"], "textbox", "Full name")
             assert page["credentials"].get(box) is False
             assert lease.tool("browser_type", ref=box, text="e2e")["ok"]
@@ -276,6 +285,7 @@ def test_a_form_and_a_document_are_read_whatever_their_properties_names(a29, sha
         answers["Application"] = lease.tool(
             "browser_click", ref=ref(page["snapshot"], "form", "Application")
         )
+        answers["Consent"] = lease.tool("browser_check", ref=consent)
         answers["Full name"] = lease.tool("browser_type", ref=boxes["Full name"], text=text)
         # Enter goes to the focused element: the box typed last.
         answers["Enter"] = lease.tool("browser_press_key", key="Enter")
@@ -300,5 +310,83 @@ def test_enter_in_a_box_bound_from_outside_is_a_submit_on_the_fill_lease_too(
         box = ref(page["snapshot"], "textbox", "Full name")
         assert lease.tool("browser_type", ref=box, text="e2e")["ok"]
         assert lease.tool("browser_press_key", key="Enter").get("error") == "submit"
+    finally:
+        lease.end()
+
+
+@pytest.mark.parametrize("shadow", ["", "tagName", "elements", "method"])
+def test_a_website_searchs_click_on_the_outside_ok_is_refused(a29, shadow: str) -> None:
+    """The line (`line.control`) lets a search form's submit through, never this POST form's: it
+    reads the form's `method` and `form_kinds` (a text area) through the prototypes."""
+    start = f"{PAGES}/bound.html?shadow={shadow}"
+    sweep = Lease(a29, "sweep")
+    a29.redactions.append(sweep.token)
+    marker = {"_discovery": "native_get", "_discovery_scope": {"start": start}}
+    try:
+        assert sweep.tool("browser_navigate", url=start, **marker)["ok"]
+        shot = sweep.tool("browser_snapshot", **marker)
+        assert shot["ok"], shot
+        ok = ref(shot["snapshot"], "button", "OK")
+        assert sweep.tool("browser_click", ref=ok, **marker).get("error") == "submit"
+    finally:
+        sweep.end()
+
+
+# Enter in a box of a form browserd tells by its brand, whatever `instanceof` and the tag name
+# say: moved in from a frame of another realm (and a box of a shadow root it holds), of an XHTML
+# page, and beside an image named `activeElement`, which takes the document's focus (named access).
+TOLD_BY_BRAND = [
+    ("moved.html", "Full name"),
+    ("moved.html", "Phone"),
+    ("application.xhtml", "Full name"),
+    ("focus.html", "Full name"),
+]
+SENT = {"apply_agent": "submit_permit", "apply_fill": "submit"}
+
+
+@pytest.mark.parametrize("purpose", list(SENT))
+@pytest.mark.parametrize(("page", "box"), TOLD_BY_BRAND)
+def test_enter_in_a_form_told_by_its_brand_is_a_submit(
+    a29, page: str, box: str, purpose: str
+) -> None:
+    lease = Lease(a29, purpose)
+    a29.redactions += [lease.token, *([lease.capability] if lease.capability else [])]
+    try:
+        assert lease.tool("browser_navigate", url=f"{PAGES}/{page}")["ok"]
+        if page == "moved.html":
+            # The page says whether its own `instanceof` misses the moved form.
+            assert lease.tool("browser_wait_for", text="Form of the frame")["ok"]
+        shot = lease.tool("browser_snapshot")
+        assert shot["ok"], shot
+        typed = lease.tool("browser_type", ref=ref(shot["snapshot"], "textbox", box), text="e2e")
+        assert typed["ok"], typed
+        assert lease.tool("browser_press_key", key="Enter").get("error") == SENT[purpose]
+    finally:
+        lease.end()
+
+
+# An XHTML page's password box is one whatever the case of its tag name: refused, and the
+# application's identity boxes beside it typed (four text entries: no sign in form).
+XHTML_BOXES = {
+    "Full name": False,
+    "Email": False,
+    "Phone": False,
+    "Cover note": False,
+    "Account password": True,
+}
+
+
+def test_an_xhtml_pages_password_box_is_refused_on_the_agents_lease(a29) -> None:
+    lease = Lease(a29, "apply_agent")
+    a29.redactions += [lease.token, lease.capability]
+    try:
+        shot = opened(lease, "application.xhtml")
+        refs = {name: ref(shot["snapshot"], "textbox", name) for name in XHTML_BOXES}
+        assert {name: shot["credentials"].get(r) for name, r in refs.items()} == XHTML_BOXES
+        typed = {
+            name: lease.tool("browser_type", ref=box, text="e2e").get("error")
+            for name, box in refs.items()
+        }
+        assert typed == {name: "credential" if no else None for name, no in XHTML_BOXES.items()}
     finally:
         lease.end()

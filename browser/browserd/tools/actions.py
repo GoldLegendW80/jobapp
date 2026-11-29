@@ -91,11 +91,15 @@ FRAME_DEPTH = 10  # frames followed to the focused element, refused past it
 # A C0 or C1 control character, or DEL: typed key by key, a return presses Enter (and submits the
 # form), a tab moves the focus. Refused, but for a newline into a multi line field (inserted).
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-# The element keys go to: document.activeElement, followed down through open shadow roots.
+# The element keys go to: document.activeElement, followed down through open shadow roots, read
+# through the prototypes, as an image named `activeElement` takes the document's (named access).
 DEEP_FOCUS_JS = """() => {
-  let e = document.activeElement;
-  for (let i = 0; e && e.shadowRoot && e.shadowRoot.activeElement && i < 50; i++) {
-    e = e.shadowRoot.activeElement;
+  const read = (n, type, key) => Object.getOwnPropertyDescriptor(type.prototype, key).get.call(n);
+  let e = read(document, Document, "activeElement");
+  for (let i = 0, root; e && (root = read(e, Element, "shadowRoot")) && i < 50; i++) {
+    const inner = read(root, ShadowRoot, "activeElement");
+    if (!inner) break;
+    e = inner;
   }
   return e;
 }"""

@@ -46,7 +46,10 @@ be a form or a document (its `action`, `method`, `target`, `elements`, `tagName`
 document's (named access). Before A29 it left every element of its form unread, so every typing
 there was refused `credential` and every click passed only as a submit; a control named
 `tagName` left a field bound to the form from outside by `form=` out of the form, so Enter
-there sent it as no submit.
+there sent it as no submit. A form, a document and a shadow root are told by their brand
+(`Object.prototype.toString`), which no name takes: a form a page script moved in from a frame
+of another realm fails `instanceof`, and a tag name is compared in upper case, as an XHTML page
+writes it in lower case.
 
 Declared open points: a plain `<div>` whose script submits the form on click, with no submit word
 in any name and no selector of the lease, is not marked (the adapters pass their selectors for
@@ -66,7 +69,7 @@ box is refused). Read as a sign in, so refused: a short application whose accoun
 optional and not marked `new-password` (a name, an e-mail and a password: a sign up is the
 person's), and a one time code box not marked `one-time-code` in such a form (A25's `code_box`
 then refuses it: the person types the code in the live view). A page script that redefines a
-prototype the read uses is not seen. A glued
+prototype the read uses, or fakes a node's brand (its `Symbol.toStringTag`), is not seen. A glued
 verb and noun written in one case is one word, so the rules that need both do not see it
 (`contacterlerecruteur`, `confirmapplication`; `ContacterLeRecruteur` is read).
 """
@@ -150,8 +153,10 @@ NAME_MAX = 500
 # A property of a node, as its prototypes define it. A form's controls take the names of the
 # form's properties, and a document's named images, forms and frames the document's (named
 # access: `form.action` is a control named or with the id `action`); no other node's markup does.
+# A form and a document are told by their brand, which no name takes, whatever realm they are of.
 PROTO_GET_JS = """(n, key) => {
-  if (!(n instanceof HTMLFormElement || n instanceof Document)) return n[key];
+  if (!["[object HTMLFormElement]", "[object HTMLDocument]", "[object XMLDocument]",
+    "[object Document]"].includes(Object.prototype.toString.call(n))) return n[key];
   for (let p = Object.getPrototypeOf(n); p; p = Object.getPrototypeOf(p)) {
     const d = Object.getOwnPropertyDescriptor(p, key);
     if (d) return d.get ? d.get.call(n) : d.value;
@@ -172,7 +177,7 @@ CREDENTIAL_FN = (
   const call = (n, key, ...args) => get(n, key).call(n, ...args);
   const SECRET = ["current-password", "new-password", "one-time-code"];
   const TEXT = ["text", "email", "tel", "url", "search", "number"];
-  const tag = n => String(get(n, "tagName"));
+  const tag = n => String(get(n, "tagName")).toUpperCase();
   const attr = (n, a) => get(n, "getAttribute") ? call(n, "getAttribute", a) : null;
   const tokens = n => String(attr(n, "autocomplete") || "").toLowerCase().split(/\\s+/);
   const typed = n => tag(n) === "INPUT" ? String(n.type).toLowerCase() : "";
@@ -185,7 +190,8 @@ CREDENTIAL_FN = (
   const own = tokens(e);
   if (own.includes("webauthn")) return true;
   const owner = get(e, "form");
-  const form = owner instanceof HTMLFormElement ? owner : call(e, "closest", "form");
+  const form = Object.prototype.toString.call(owner) === "[object HTMLFormElement]" ? owner
+    : call(e, "closest", "form");
   const boxes = form ? Array.from(get(form, "elements"))
     .filter(n => ["INPUT", "TEXTAREA"].includes(tag(n))).slice(0, SCAN + 1) : [];
   if (form && entry(e)) {
@@ -209,7 +215,8 @@ SECRET_BOX_JS = """e => {
   const SECRET = ["current-password", "new-password", "one-time-code"];
   const tokens = String((get(e, "getAttribute") && get(e, "getAttribute").call(e, "autocomplete"))
     || "").toLowerCase().split(/\\s+/);
-  return (get(e, "tagName") === "INPUT" && String(e.type).toLowerCase() === "password")
+  return (String(get(e, "tagName")).toUpperCase() === "INPUT"
+    && String(e.type).toLowerCase() === "password")
     || tokens.some(t => SECRET.includes(t));
 }""".replace("/*get*/", PROTO_GET_JS)
 
@@ -258,9 +265,12 @@ FACTS_JS = (
   // Every property of a node that may be a form or a document is read through `get`.
   const get = /*get*/;
   const call = (n, key, ...args) => get(n, key).call(n, ...args);
-  const tag = n => String(get(n, "tagName"));
+  // A form, a document or a shadow root is told by its brand: `instanceof` misses a node of another realm.
+  const brand = n => Object.prototype.toString.call(n);
+  // An XHTML page's tag names are in lower case.
+  const tag = n => String(get(n, "tagName")).toUpperCase();
   const text = v => typeof v === "string" ? v : "";
-  const host = n => { const r = call(n, "getRootNode"); return r instanceof ShadowRoot ? r.host : null; };
+  const host = n => { const r = call(n, "getRootNode"); return brand(r) === "[object ShadowRoot]" ? r.host : null; };
   const up = n => get(n, "parentElement") || host(n);
   const closest = (n, sel) => {
     for (let at = n, i = 0; at && i < 50; at = host(at), i++) { const hit = call(at, "closest", sel); if (hit) return hit; }
@@ -293,7 +303,7 @@ FACTS_JS = (
       for (const l of Array.from(get(n, "labels") || []).slice(0, 5)) add(l.innerText || l.textContent || "");
     }
     // An element's `form` is its owner, bound from outside by `form=` or not; a custom element's may be a string.
-    const form = [get(control, "form"), closest(control, "form")].find(f => f instanceof Element && tag(f) === "FORM");
+    const form = [get(control, "form"), closest(control, "form")].find(f => brand(f) === "[object HTMLFormElement]");
     const ofForm = key => form ? get(form, key) : undefined;
     let selectorHit = false, selectorError = false, holdsSubmit = false;
     for (const s of sels) {

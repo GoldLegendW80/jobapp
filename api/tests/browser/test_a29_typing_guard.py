@@ -17,6 +17,7 @@ pytestmark = pytest.mark.skipif(
 sys.path.insert(0, str(ROOT / "browser"))
 
 from browserd import detect, pages  # noqa: E402
+from browserd.tools import actions  # noqa: E402
 
 from tests.browser.test_a19_agent_lease import tab  # noqa: E402
 
@@ -97,11 +98,28 @@ def test_a_sign_in_forms_box_is_refused_with_the_capability_too(purpose: str) ->
         "(control.href ||",
         "(control.name ||",
         "n.name.slice",
+        # A form, a document or a shadow root of another realm (a form a page script moved in
+        # from a frame) fails `instanceof`; its brand holds (round 2 of the review).
+        "instanceof HTMLFormElement",
+        "instanceof Document",
+        "instanceof ShadowRoot",
+        "instanceof Element",
+        'tag(f) === "FORM"',
+        # An XHTML page's tag names are in lower case: every comparison is in upper case.
+        'String(get(n, "tagName"));',
+        'get(e, "tagName") ===',
     ],
 )
 def test_the_facts_read_no_forms_property_by_its_name(read: str) -> None:
     assert read not in detect.FACTS_JS
     assert read not in pages.CREDENTIAL_JS
+
+
+def test_the_focus_is_read_through_the_prototypes() -> None:
+    """An image named `activeElement` takes the document's property of that name; its row on
+    Chromium is test_a29_native.py's `focus.html`."""
+    assert "document.activeElement" not in actions.DEEP_FOCUS_JS
+    assert ".shadowRoot" not in actions.DEEP_FOCUS_JS
 
 
 def test_every_read_takes_the_prototypes_get() -> None:
