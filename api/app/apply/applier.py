@@ -157,6 +157,8 @@ ACTING = PACED | {"browser_hover"}  # a hover moves the pointer only: not paced
 RECORDED = frozenset(
     {"browser_type", "browser_select_option", "browser_check", "browser_file_upload"}
 )
+# A30: the acts that may put something in a form, counted when sent whatever the page answered.
+FORM_ACTS = RECORDED | {"browser_press_key", "browser_evaluate", "browser_type_code"}
 CHOICE_ROLES = frozenset(
     {"radio", "checkbox", "switch", "option", "menuitemradio", "menuitemcheckbox"}
 )
@@ -594,6 +596,7 @@ class ApplySession:
     read_since_submit: set[str] = field(default_factory=set)
     last_act: float | None = None
     acts: int = 0
+    form_acts: int = 0  # FORM_ACTS sent and choosing clicks (`put_in_forms`, A30)
     # A25: the wait for the person (`ask_person`), and what a take over told the session.
     waits: Waits | None = None
     wait_s: int = 900
@@ -792,6 +795,8 @@ class ApplySession:
             if (halted := await self._halt()) is not None:
                 self.stopped = halted
                 return self._ended()
+            if name in FORM_ACTS:
+                self.form_acts += 1
             try:
                 result = await self.tools.call(name, args)
                 if self._code_shown(result):
@@ -904,7 +909,7 @@ class ApplySession:
             return self._ended()
         await self._code_gone("next_ask")  # browserd dropped it at the begin
         lease = str(getattr(self.tools, "lease_id", "") or "")
-        key = await self.waits.asked(str(kind), text, host, left, lease, ask)
+        key = await self.waits.asked(str(kind), text, host, left, lease, ask, self.put_in_forms())
         if key is None:
             self.stopped = "superseded"
             return self._ended()
@@ -912,6 +917,13 @@ class ApplySession:
         if _gave_code(text):
             self.code_waits = True
         return await self._told(text, error)
+
+    def put_in_forms(self) -> int:
+        """A30: what this run may have put in a form so far, 0 only when nothing: each act of
+        FORM_ACTS sent (whatever the page answered), each click `_record` took for a choice, and
+        the person's own use of the browser. `len(filled)` is not it: it keeps one entry per
+        field, and only for acts the page answered."""
+        return self.form_acts + int(self.used)
 
     def _wait_left(self) -> int:
         """APPLY_AGENT_WAIT_S, cut to the run's time left less ASK_MARGIN_S (at least 1 s)."""
@@ -971,6 +983,7 @@ class ApplySession:
             found = self._clicked(page, ref, role, label, step)
             if found is None:
                 return
+            self.form_acts += 1
             key, label, value, kind = found
         elif name == "browser_type":
             value, kind = clean(args.get("text"), VALUE_MAX), "text"
@@ -1386,10 +1399,12 @@ def asked(
     now: datetime,
     lease_id: str = "",
     ask_id: str = "",
+    filled: int | None = None,
 ) -> str | None:
     """The run asks: the question row, `needs_person` (or `submitting` kept) with WAITS. None
     when the application no longer runs (the person's Cancel). The row names the lease and the
-    ask browserd waits on, where a code the person gives goes (`answer_code`)."""
+    ask browserd waits on, where a code the person gives goes (`answer_code`). The event keeps
+    `filled`, the session's `put_in_forms` (None when the caller does not know it)."""
     from app.apply import run
 
     found = run._locked(db, application_id)
@@ -1414,7 +1429,7 @@ def asked(
     if application.state is State.filling:
         states.move(application, State.needs_person, now)
     application.needs = WAITS
-    run._event(db, application, "agent_asked", now, kind=kind)
+    run._event(db, application, "agent_asked", now, kind=kind, filled=filled)
     return key
 
 
@@ -1550,11 +1565,27 @@ class Waits:
     clock: Callable[[], datetime]
 
     async def asked(
-        self, kind: str, sentence: str, host: str, wait_s: int, lease: str = "", ask: str = ""
+        self,
+        kind: str,
+        sentence: str,
+        host: str,
+        wait_s: int,
+        lease: str = "",
+        ask: str = "",
+        filled: int | None = None,
     ) -> str | None:
         return await self.db(
             lambda s: asked(
-                s, self.application_id, kind, sentence, host, wait_s, self.clock(), lease, ask
+                s,
+                self.application_id,
+                kind,
+                sentence,
+                host,
+                wait_s,
+                self.clock(),
+                lease,
+                ask,
+                filled,
             )
         )
 

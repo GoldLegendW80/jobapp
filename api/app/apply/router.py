@@ -212,6 +212,7 @@ class ApplicationDetail(ApplicationOut):
     chosen: list[ChosenOut] = []
     summary: str | None = None  # the agent's own account, shown after a failed run
     send_case: str | None = None  # A30: a `submit_unknown`'s case (send_doubt)
+    send_case_arm: int | None = None  # the run it reads, which the one click sends back
 
 
 class ApplicationList(BaseModel):
@@ -320,13 +321,15 @@ def read_application(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NO_APPLICATION)
     timeline: list[ApplicationEvent] = service.events(db, user.id, application.id)
     held = application.state is State.held
+    doubt = send_doubt.doubt_of(db, application)
     return ApplicationDetail(
         **_out(application),
         events=[EventOut.model_validate(e) for e in timeline],
         question=_question(db, application),
         chat=[ChatOut.model_validate(line) for line in _chat(db, application)],
         agent=_agent(db, application),
-        send_case=send_doubt.case_of(db, application),
+        send_case=doubt.case,
+        send_case_arm=doubt.arm,
         hold_until=full_auto.hold_until(db, application) if held else None,
         now=deps.clock(request),
         **_filled(db, application, deps.clock(request)),

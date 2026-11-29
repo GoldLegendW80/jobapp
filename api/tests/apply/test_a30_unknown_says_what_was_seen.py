@@ -1,13 +1,15 @@
 """A `submit_unknown` application says what its run recorded, and offers the one click that fits
 (A30, issue #911), on a real Postgres. The case is read from the run's records (`send_doubt`):
 the agent's own report of its send click after the arm, or its one wait at a sign in or an
-account that nobody answered; anything else, a report missing included, keeps both actions. The
-first case's one click, "It was not sent, try again", is the person's Try again under the gate's
-locks once the duplicates a new Apply meets are read: the same state and events as Try again by
-hand, and a next run that looks on the site first. The fakes are A27's sites."""
+account that nobody answered, asked before the run put anything in a form; anything else, a
+report missing included, keeps both actions. The first case's one click, "It was not sent, try
+again", is the person's Try again under the gate's locks, for the run the page showed, once the
+duplicates a new Apply meets are read: the same state and events as Try again by hand, and a next
+run that looks on the site first. The fakes are A27's sites."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 
@@ -37,6 +39,7 @@ from tests.apply.test_a27_unknown_only_after_the_click import (
     svc,
 )
 from tests.conftest import make_settings
+from tests.documents.two_sessions import in_thread, wait_until_blocked
 from tests.identity.api_helpers import Api
 
 SAID, WAITED, MAY = send_doubt.SAID_NOT_SENT, send_doubt.WAITED_AT_WALL, send_doubt.MAY_HAVE_SENT
@@ -66,7 +69,13 @@ def button(sends: bool = False) -> Board:
 
 
 def case(db: Session, app_id: uuid.UUID) -> str | None:
-    return send_doubt.case_of(db, application(db, app_id))
+    return send_doubt.doubt_of(db, application(db, app_id)).case
+
+
+def arm(db: Session, app_id: uuid.UUID) -> int:
+    found = send_doubt.doubt_of(db, application(db, app_id)).arm
+    assert found is not None
+    return found
 
 
 def unknown(
@@ -134,6 +143,93 @@ def test_the_case_is_the_run_s_own_record(
     assert case(db, app_id) == expected
 
 
+FORM = "https://careers.example.com/jobs/42/apply"
+SIGN_IN = "https://careers.example.com/jobs/42/sign-in"
+FORM_THEN_SIGN_IN = {
+    FORM: '- heading "Apply: Robotics Engineer" [level=1]\n'
+    '- textbox "Email" [ref=e3]\n- radio "I may work in this country" [ref=e4]\n'
+    '- button "Submit application" [ref=e7]',
+    SIGN_IN: '- heading "Sign in to finish your application" [level=1]\n'
+    '- textbox "Email" [ref=e8]\n- button "Sign in" [ref=e9]',
+}
+TYPED = ("browser_type", {"ref": "e3", "text": "e2e-alex@example.org"})
+
+
+def form_site() -> Board:
+    """An employer's form whose own Submit (marked) sends it, then a sign in page."""
+    marked = frozenset({"e7", "e9"})
+    return Board(FORM_THEN_SIGN_IN, goes={"e7": SIGN_IN}, marked=marked, sends=frozenset({"e7"}))
+
+
+def before_the_wall(*acts: tuple[str, dict[str, Any]]) -> Any:
+    """The scripted agent: opens the form, makes `acts`, clicks the form's Submit, then asks the
+    person to sign in; nobody comes."""
+
+    async def agent(session: applier.ApplySession, message: str) -> applier.Ran:
+        await session.navigate(json.loads(message)["posting"]["url"])
+        await session.snapshot()
+        for name, args in acts:
+            await session.interact(name, args)
+        await session.interact("browser_click", {"ref": "e7"})
+        await session.ask_person("signin", "Sign in on careers.example.com, then give it back.")
+        return applier.Ran(10, 2)
+
+    return agent
+
+
+@pytest.mark.parametrize(
+    ("acts", "filled", "expected"),
+    [
+        ((), 0, WAITED),  # the shape of an Apply button, then a wall: the code cannot tell
+        ((TYPED,), 1, MAY),
+        ((TYPED, TYPED), 2, MAY),
+        ((("browser_press_key", {"key": "a"}),), 1, MAY),
+        ((("browser_click", {"ref": "e4"}),), 1, MAY),
+        ((("browser_file_upload", {"paths": ["cv.pdf"]}),), 1, MAY),
+    ],
+    ids=["nothing", "typed", "typed_twice", "key", "chose", "uploaded"],
+)
+def test_a_wall_met_after_the_run_put_something_in_a_form_keeps_the_doubt(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    acts: tuple[tuple[str, dict[str, Any]], ...],
+    filled: int,
+    expected: str,
+) -> None:
+    site = form_site()
+    app_id = unknown(db, factory, person_a, before_the_wall(*acts), site)
+    assert application(db, app_id).error_code == applier.PERSON_LATE
+    assert site.received == [FORM]
+    [asked] = [data for kind, data in said(db, app_id) if kind == "agent_asked"]
+    assert asked == {"kind": "signin", "filled": filled}
+    assert case(db, app_id) == expected
+
+
+def test_a_form_sent_before_a_sign_in_page_is_refused_the_one_click(
+    db: Session, factory: sessionmaker[Session], person_a: Person, api_app: FastAPI
+) -> None:
+    """The agent typed the e-mail and clicked the form's own Submit, which the site received,
+    then met a sign in page nobody came to: the same events as an Apply button then a wall, but
+    for the count. The case is the doubt, and the one click moves nothing."""
+    _password(factory, person_a)
+    app_id = unknown(db, factory, person_a, before_the_wall(TYPED), form_site())
+    with TestClient(api_app, follow_redirects=False) as client:
+        api = Api(client)
+        token = api.login_token(person_a.email)
+        page = api.get(f"/api/applications/{app_id}", token=token).json()
+        assert (page["send_case"], page["send_case_arm"]) == (MAY, arm(db, app_id))
+        refused = api.post(
+            f"/api/applications/{app_id}/not-sent-retry",
+            token=token,
+            json={"send_case_arm": page["send_case_arm"]},
+        )
+        assert (refused.status_code, refused.json()["code"]) == (409, "not_nothing_sent")
+    found = application(db, app_id)
+    assert (found.state, found.error_code) == (State.submit_unknown, applier.PERSON_LATE)
+    assert "retry" not in [kind for kind, _ in said(db, app_id)]
+
+
 def test_no_recorded_report_is_the_second_case(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:
@@ -194,10 +290,15 @@ def ev(name: str, /, **data: Any) -> tuple[str, dict[str, Any]]:
 ARM, RETRY = ev("agent_submit"), ev("retry", previous="submit_unknown")
 NO = ev("agent_done", outcome="failed", code=None, sent="no")
 LATE = [
-    ev("agent_asked", kind="account"),
+    ev("agent_asked", kind="account", filled=0),
     ev("person_late"),
     ev("agent_done", outcome=None, code="person_late", sent=None),
 ]
+
+
+def wall(kind: object = "signin", **data: Any) -> list[tuple[str, dict[str, Any]]]:
+    """The run's one ask after its arm, nobody came: `filled` 0 unless `data` says else."""
+    return [ARM, ev("agent_asked", kind=kind, **({"filled": 0} | data)), ev("person_late")]
 
 
 @pytest.mark.parametrize(
@@ -226,36 +327,27 @@ LATE = [
         ({"error_code": "send_clicked"}, [ARM, NO], MAY),
         ({"error_code": None}, [ARM, NO], MAY),
         ({"error_code": "person_late"}, [ARM, *LATE], WAITED),
-        (
-            {"error_code": "person_late"},
-            [ARM, ev("agent_asked", kind="signin"), ev("person_late")],
-            WAITED,
-        ),
-        (
-            {"error_code": "person_late"},
-            [ARM, ev("agent_asked", kind="code"), ev("person_late")],
-            MAY,
-        ),
-        (
-            {"error_code": "person_late"},
-            [ARM, ev("agent_asked", kind="captcha"), ev("person_late")],
-            MAY,
-        ),
-        (
-            {"error_code": "person_late"},
-            [ARM, ev("agent_asked", kind="confirmation_link"), ev("person_late")],
-            MAY,
-        ),
-        (
-            {"error_code": "person_late"},
-            [ARM, ev("agent_asked", kind="Account"), ev("person_late")],
-            MAY,
-        ),
-        ({"error_code": "person_late"}, [ARM, ev("agent_asked"), ev("person_late")], MAY),
+        ({"error_code": "person_late"}, wall("signin"), WAITED),
+        ({"error_code": "person_late"}, wall("account"), WAITED),
+        # The run put something in a form before it asked: the form may have left.
+        ({"error_code": "person_late"}, wall("signin", filled=1), MAY),
+        ({"error_code": "person_late"}, wall("account", filled=7), MAY),
+        # Asked before the count was recorded (an older row), or a count that is not 0.
+        ({"error_code": "person_late"}, [ARM, ev("agent_asked", kind="signin"), LATE[1]], MAY),
+        ({"error_code": "person_late"}, wall("signin", filled=None), MAY),
+        ({"error_code": "person_late"}, wall("signin", filled=False), MAY),
+        ({"error_code": "person_late"}, wall("signin", filled="0"), MAY),
+        ({"error_code": "person_late"}, wall("signin", filled=0.0), MAY),
+        ({"error_code": "person_late"}, wall("code"), MAY),
+        ({"error_code": "person_late"}, wall("captcha"), MAY),
+        ({"error_code": "person_late"}, wall("confirmation_link"), MAY),
+        ({"error_code": "person_late"}, wall("other"), MAY),
+        ({"error_code": "person_late"}, wall("Account"), MAY),
+        ({"error_code": "person_late"}, wall(None), MAY),
         # The wall came before the arm: the arm's own run never asked.
         (
             {"error_code": "person_late"},
-            [ev("agent_asked", kind="account"), ev("person_late"), ARM],
+            [ev("agent_asked", kind="account", filled=0), ev("person_late"), ARM],
             MAY,
         ),
         # Answered once, the run went on: the agent may have filled and sent since.
@@ -263,9 +355,9 @@ LATE = [
             {"error_code": "person_late"},
             [
                 ARM,
-                ev("agent_asked", kind="account"),
+                ev("agent_asked", kind="account", filled=0),
                 ev("agent_goes_on", how="answer"),
-                ev("agent_asked", kind="account"),
+                ev("agent_asked", kind="account", filled=0),
                 ev("person_late"),
             ],
             MAY,
@@ -274,13 +366,13 @@ LATE = [
             {"error_code": "person_late"},
             [
                 ARM,
-                ev("agent_asked", kind="signin"),
-                ev("agent_asked", kind="account"),
+                ev("agent_asked", kind="signin", filled=0),
+                ev("agent_asked", kind="account", filled=0),
                 ev("person_late"),
             ],
             MAY,
         ),
-        ({"error_code": "person_late"}, [ARM, ev("agent_asked", kind="account")], MAY),
+        ({"error_code": "person_late"}, [ARM, ev("agent_asked", kind="account", filled=0)], MAY),
         ({"error_code": "person_late"}, [ARM, *LATE, RETRY], MAY),
         ({"error_code": "person_late"}, [ARM, NO], MAY),
         ({"error_code": "no_confirmation"}, [ARM, *LATE], MAY),
@@ -325,13 +417,21 @@ def test_the_one_click_ends_as_try_again_by_hand_and_the_next_run_looks_first(
     with TestClient(api_app, follow_redirects=False) as client:
         api = Api(client)
         token_a, token_b = api.login_token(person_a.email), api.login_token(person_b.email)
-        assert api.get(f"/api/applications/{a}", token=token_a).json()["send_case"] == SAID
+        page = api.get(f"/api/applications/{a}", token=token_a).json()
+        assert (page["send_case"], page["send_case_arm"]) == (SAID, arm(db, a))
         queue = api.get("/api/apply/queue", token=token_a).json()["items"]
-        assert [(i["id"], i["send_case"]) for i in queue] == [(str(a), SAID)]
-        one_click = api.post(f"/api/applications/{a}/not-sent-retry", token=token_a)
+        assert [(i["id"], i["send_case"], i["send_case_arm"]) for i in queue] == [
+            (str(a), SAID, arm(db, a))
+        ]
+        one_click = api.post(
+            f"/api/applications/{a}/not-sent-retry",
+            token=token_a,
+            json={"send_case_arm": page["send_case_arm"]},
+        )
         by_hand = api.post(f"/api/applications/{b}/retry", token=token_b)
         assert (one_click.status_code, by_hand.status_code) == (200, 200)
-        assert api.get(f"/api/applications/{a}", token=token_a).json()["send_case"] is None
+        after = api.get(f"/api/applications/{a}", token=token_a).json()
+        assert (after["send_case"], after["send_case_arm"]) == (None, None)
     shown = ("state", "mode", "needs", "error_code", "attempt", "submitted_at")
     assert {k: v for k, v in one_click.json().items() if k in shown} == {
         k: v for k, v in by_hand.json().items() if k in shown
@@ -359,7 +459,11 @@ def test_the_one_click_on_a_wait_at_an_account_wall_tries_again(
     with TestClient(api_app, follow_redirects=False) as client:
         api = Api(client)
         token = api.login_token(person_a.email)
-        answer = api.post(f"/api/applications/{app_id}/not-sent-retry", token=token)
+        answer = api.post(
+            f"/api/applications/{app_id}/not-sent-retry",
+            token=token,
+            json={"send_case_arm": arm(db, app_id)},
+        )
         assert (answer.status_code, answer.json()["state"]) == (200, "queued")
     again = clicks("e2", ask="account")
     go(
@@ -380,22 +484,27 @@ def test_the_one_click_refuses_what_the_two_clicks_refuse(
     _password(factory, person_a, person_b)
     maybe = unknown(db, factory, person_a, clicks("e2", sent="yes", why="I clicked Apply."))
     assert case(db, maybe) == MAY
-    path = f"/api/applications/{maybe}/not-sent-retry"
+    path, shown = f"/api/applications/{maybe}/not-sent-retry", {"send_case_arm": arm(db, maybe)}
     with TestClient(api_app, follow_redirects=False) as client:
         api = Api(client)
         token, token_b = api.login_token(person_a.email), api.login_token(person_b.email)
-        assert api.post(path, token=token_b).status_code == 404
-        assert api.post("/api/applications/not-an-id/not-sent-retry", token=token).status_code == (
-            404
+        assert api.post(path, token=token_b, json=shown).status_code == 404
+        assert (
+            api.post(
+                "/api/applications/not-an-id/not-sent-retry", token=token, json=shown
+            ).status_code
+            == 404
         )
+        # Without the run the page showed, nothing is read.
+        assert api.post(path, token=token).status_code == 422
         # The second case keeps both actions: the one click is refused, nothing moves.
-        refused = api.post(path, token=token)
+        refused = api.post(path, token=token, json=shown)
         assert (refused.status_code, refused.json()["code"]) == (409, "not_nothing_sent")
         assert refused.json()["detail"] == send_doubt.SENTENCES["not_nothing_sent"]
         assert application(db, maybe).state is State.submit_unknown
         assert api.post(f"/api/applications/{maybe}/not-sent", token=token).status_code == 200
         # Ended: as the not sent route, the one click finds nothing to clear.
-        ended = api.post(path, token=token)
+        ended = api.post(path, token=token, json=shown)
         assert (ended.status_code, ended.json()["code"]) == (409, "not_unknown")
         assert application(db, maybe).state is State.cancelled
         # Why the not sent route cannot come first: Try again refuses what it ended.
@@ -403,13 +512,16 @@ def test_the_one_click_refuses_what_the_two_clicks_refuse(
         assert (after.status_code, after.json()["code"]) == (409, "not_retryable")
 
         app_id = unknown(db, factory, person_a, clicks("e2", sent="no", why=WHY))
-        path = f"/api/applications/{app_id}/not-sent-retry"
+        path, shown = (
+            f"/api/applications/{app_id}/not-sent-retry",
+            {"send_case_arm": arm(db, app_id)},
+        )
         # A duplicate a new Apply would meet: the posting closed meanwhile.
         db.execute(
             sa.update(Job).where(Job.id == person_a.posting_id).values(status=JobStatus.closed)
         )
         db.commit()
-        closed = api.post(path, token=token)
+        closed = api.post(path, token=token, json=shown)
         assert (closed.status_code, closed.json()["code"]) == (409, "posting_closed")
         assert closed.json()["detail"] == gate.SENTENCES["posting_closed"]
         found = application(db, app_id)
@@ -419,9 +531,9 @@ def test_the_one_click_refuses_what_the_two_clicks_refuse(
             sa.update(Job).where(Job.id == person_a.posting_id).values(status=JobStatus.found)
         )
         db.commit()
-        assert api.post(path, token=token).status_code == 200
+        assert api.post(path, token=token, json=shown).status_code == 200
         # Done once: a second click finds it queued, as Try again's second click does.
-        twice = api.post(path, token=token)
+        twice = api.post(path, token=token, json=shown)
         by_hand = api.post(f"/api/applications/{app_id}/retry", token=token)
         assert (twice.status_code, twice.json()["code"]) == (409, "not_unknown")
         assert (by_hand.status_code, by_hand.json()["code"]) == (409, "not_retryable")
@@ -436,12 +548,94 @@ def test_the_run_after_the_one_click_meets_every_guard_of_a_run(
     site = button(sends=True)
     app_id = unknown(db, factory, person_a, clicks("e2", sent="no", why=WHY), site)
     with factory() as s:
-        send_doubt.not_sent_retry(s, person_a.user_id, app_id, AT)
+        send_doubt.not_sent_retry(s, person_a.user_id, app_id, arm(db, app_id), AT)
         s.commit()
     stopped = svc(factory, site, clicks("e2"))
     stopped.stop = Stop("submit_disabled")
     assert go(stopped, app_id) == "blocked"
     found = application(db, app_id)
     assert (found.state, found.error_code) == (State.blocked, "submit_disabled")
+    assert site.received == [OFFER]
+    assert site.sent_with_the_capability() == 1
+
+
+def test_the_one_click_acts_only_on_the_run_the_page_showed(
+    db: Session, factory: sessionmaker[Session], person_a: Person, api_app: FastAPI
+) -> None:
+    """The page read the first run; a Try again by hand ran a second one, which says nothing
+    was sent too. The page's one click names the first run: refused, nothing moves, until the
+    page reads the second."""
+    _password(factory, person_a)
+    app_id = unknown(db, factory, person_a, clicks("e2", sent="no", why=WHY))
+    first = arm(db, app_id)
+    with factory() as s:
+        gate.retry(s, person_a.user_id, app_id, AT)
+        s.commit()
+    assert go(svc(factory, button(), clicks("e2", sent="no", why=WHY)), app_id) == (
+        "submit_unknown"
+    )
+    assert case(db, app_id) == SAID
+    second = arm(db, app_id)
+    assert second > first
+    path = f"/api/applications/{app_id}/not-sent-retry"
+    with TestClient(api_app, follow_redirects=False) as client:
+        api = Api(client)
+        token = api.login_token(person_a.email)
+        stale = api.post(path, token=token, json={"send_case_arm": first})
+        assert (stale.status_code, stale.json()["code"]) == (409, "case_changed")
+        assert stale.json()["detail"] == send_doubt.SENTENCES["case_changed"]
+        assert application(db, app_id).state is State.submit_unknown
+        assert [kind for kind, _ in said(db, app_id)].count("retry") == 1
+        assert api.get(f"/api/applications/{app_id}", token=token).json()["send_case_arm"] == (
+            second
+        )
+        assert api.post(path, token=token, json={"send_case_arm": second}).status_code == 200
+    assert [kind for kind, _ in said(db, app_id)].count("retry") == 2
+
+
+@pytest.mark.parametrize(
+    ("other", "refused"),
+    [("one_click", "not_unknown"), ("by_hand", "not_retryable")],
+    ids=["two_one_clicks", "one_click_and_try_again"],
+)
+def test_two_clicks_at_once_give_one_retry_and_one_run(
+    db: Session,
+    factory: sessionmaker[Session],
+    engine: sa.Engine,
+    person_a: Person,
+    other: str,
+    refused: str,
+) -> None:
+    """The first click holds the gate's locks, uncommitted; the other waits on them (Postgres
+    says so), then reads the application again under them and finds it `queued`."""
+    site = button(sends=True)
+    app_id = unknown(db, factory, person_a, clicks("e2", sent="no", why=WHY), site)
+    shown = arm(db, app_id)
+    db.rollback()
+
+    def click() -> Application:
+        with factory() as s:
+            if other == "one_click":
+                found = send_doubt.not_sent_retry(s, person_a.user_id, app_id, shown, AT)
+            else:
+                found = gate.retry(s, person_a.user_id, app_id, AT)
+            s.commit()
+            return found
+
+    outcome: dict[str, Any] = {}
+    with factory() as first:
+        send_doubt.not_sent_retry(first, person_a.user_id, app_id, shown, AT)
+        thread = in_thread(click, outcome)
+        wait_until_blocked(engine, [thread], 1)
+        assert thread.is_alive()  # it waits on the first click's locks
+        first.commit()
+    thread.join()
+    error = outcome.get("error")
+    assert isinstance(error, gate.RefusedError), outcome
+    assert error.code == refused
+    assert [kind for kind, _ in said(db, app_id)].count("retry") == 1
+    assert application(db, app_id).state is State.queued
+    assert go(svc(factory, site, clicks("e2")), app_id) == "submitted"
+    assert go(svc(factory, site, clicks("e2")), app_id) == "not_queued"
     assert site.received == [OFFER]
     assert site.sent_with_the_capability() == 1

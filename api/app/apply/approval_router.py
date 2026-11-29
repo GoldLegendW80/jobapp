@@ -28,10 +28,12 @@
 - POST /api/applications/{id}/not-sent: "It was not sent" on `submit_unknown` (A24): `cancelled`.
 - POST /api/applications/{id}/retry: "Try again" after `submit_unknown` or `refused_by_site`:
   back to `ready`, where a new approval is needed.
-- POST /api/applications/{id}/not-sent-retry: "It was not sent, try again" (A30,
-  `send_doubt.not_sent_retry`) on a `submit_unknown` whose run recorded that nothing was sent:
-  the duplicates a new Apply meets, then Try again's own path; 409 `not_nothing_sent` for any
-  other case, `not_unknown`, or the duplicate's code, the application left as it was.
+- POST /api/applications/{id}/not-sent-retry `{send_case_arm}`: "It was not sent, try again"
+  (A30, `send_doubt.not_sent_retry`) on a `submit_unknown` whose run the assistant reported as
+  sending nothing, or that waited at a sign in or account page before it filled anything, bound
+  to the run the page showed (`send_case_arm`): the duplicates a new Apply meets, then Try
+  again's own path; 409 `case_changed` for another run, `not_nothing_sent` for any other case,
+  `not_unknown`, or the duplicate's code, the application left as it was.
 
 The user always comes from the session (default deny, CSRF on every write); another person's
 application answers 404, as a missing one. Every answer is `Cache-Control: no-store`. A lock
@@ -103,6 +105,14 @@ class ConfirmIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     fields_hash: str = Field(min_length=gate.HASH_HEX, max_length=gate.HASH_HEX)
+
+
+class NotSentRetryIn(BaseModel):
+    """A30: the run the page showed, as the arm's event id the api served (`send_case_arm`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    send_case_arm: int = Field(ge=1, le=2**63 - 1)
 
 
 class ApproveIn(BaseModel):
@@ -862,13 +872,16 @@ def retry(
     responses={**_404, **_409},
 )
 def not_sent_retry(
-    application_id: str, request: Request, user: CurrentUser, db: Db
+    application_id: str, body: NotSentRetryIn, request: Request, user: CurrentUser, db: Db
 ) -> ApplicationOut | JSONResponse:
-    """It was not sent, try again: the one click of an application whose run recorded that
-    nothing was sent (A30)."""
+    """It was not sent, try again: the one click of an application whose run the assistant
+    reported as sending nothing, or that waited before it filled anything, for the run the page
+    showed (A30)."""
     wanted = _uuid_or_404(application_id)
     try:
-        application = send_doubt.not_sent_retry(db, user.id, wanted, deps.clock(request))
+        application = send_doubt.not_sent_retry(
+            db, user.id, wanted, body.send_case_arm, deps.clock(request)
+        )
         db.commit()
     except gate.NotFoundError:
         db.rollback()
