@@ -45,6 +45,7 @@ PAGE = "".join(
         card("4100000023", "Cyber Security GenAI Engineer"),
     ]
 )
+DAY = datetime(2026, 10, 30, tzinfo=UTC)  # scope day and store clock
 OWNERS_RULE = "No cybersecurity roles: cyber, security, pentest, threat"
 
 
@@ -66,12 +67,12 @@ def run_sweep(
     scope = sweep.freeze_scope(
         SimpleNamespace(sections={"search": search.model_dump(mode="json")}, revision=1),
         SweepTrigger.manual,
-        datetime(2026, 10, 30, tzinfo=UTC),
+        DAY,
     )
     stats = sweep.Stats(sources=sweep.initial_sources(scope))
     plan = sweep.Plan(sweep_id=sweep_id, user_id=user, rules=sweep.never_apply_rules(search),
                       skills=None, known=known, search=search, search_scope=scope)  # fmt: skip
-    plan.commits = sweep.Commits(sessions, plan, stats, lambda: datetime.now(UTC))
+    plan.commits = sweep.Commits(sessions, plan, stats, lambda: DAY)
     now = [0.0]
     fake = LinkedInFake(now, pages={0: page})
 
