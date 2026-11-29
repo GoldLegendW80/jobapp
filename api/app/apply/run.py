@@ -2015,7 +2015,9 @@ def waiting_for_fill(
 def in_line(now: datetime | None) -> sa.ColumnElement[bool]:
     """The person's line for the browser as the tick last wrote it: waiting for a fill, `needs`
     not a documents wait. `turns` ranks the same line read fresh (the documents step goes on),
-    and `refresh` writes every application it read so that its `needs` says which it is."""
+    and `refresh` gives a documents wait to those whose documents are coming and takes it off
+    those whose documents are ready. One whose documents will not come keeps what it said until
+    its fill, asked at once, ends it."""
     return sa.and_(
         waiting_for_fill(now), ~sa.func.coalesce(Application.needs, "").like("documents:%")
     )

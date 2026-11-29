@@ -535,7 +535,7 @@ def test_an_open_apply_myself_session_holds_the_browser_and_an_email_application
     assert needs_of(db, ids) == [run.BROWSER_YOURS, run.BROWSER_YOURS, None]
 
 
-# --- review round 1 (pull request #908) --------------------------------------------------------
+# --- the render's own hour, an end, two slots, an e-mail application --------------------------
 
 
 def test_the_letters_render_after_the_cvs_begins_its_own_hour_at_the_tick(
