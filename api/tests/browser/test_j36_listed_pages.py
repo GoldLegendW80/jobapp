@@ -812,6 +812,7 @@ def phase(
         return await agent(session)
 
     listed = functools.partial(listed_pages.read, site=site, runner=runner, plan=plan)
+    asked["site"] = site
     asked["code"] = asyncio.run(
         interactive._search(run, pages, scope, "e2e-person", site, None, listed, closes_max)
     )

@@ -127,6 +127,7 @@ def test_the_website_keeps_the_result_of_its_agents_run(monkeypatch) -> None:
     assert (done["ended"], done["read"]) == ("memory", 1)
     assert [p.job_id.int for p in commits.saved] == [1]
     assert asked["session"].stopped == ""
+    assert asked["site"].tab_closed["memory"] == 3
 
 
 def test_a_close_between_held_pages_neither_stores_nor_breaks_their_run(monkeypatch) -> None:

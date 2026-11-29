@@ -273,11 +273,11 @@ async def _pages(
         if stop in PERMISSIONS:
             return "permission"
         bound = stop == finder.BROWSER_MEMORY  # FinderSession._closed: memory_closes_max reached
-        closed = session.tab_closed["memory"] > memory
+        shut = session.tab_closed["memory"] > memory
         if not opened.tried:  # no page was opened: nothing is the posting's
             return "memory" if bound else "browser_lost" if stop else "no_tab"
         # A close or a stop before the page landed: it answered nothing, so nothing is kept or held.
-        if opened.landed or not (closed or stop):
+        if opened.landed or not (shut or stop):
             page = session.pages_read.get(opened.landed) if opened.read else None
             found, closed = await asyncio.to_thread(
                 verdict, opened, url, page, session.pages.last_text, posting.title, platform,
