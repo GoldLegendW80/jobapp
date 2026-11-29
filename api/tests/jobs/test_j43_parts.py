@@ -4,14 +4,18 @@ longest text shown, holding every character JSON escapes and characters outside 
 and for the rating a profile at its bounds: each part within reader.PART_MAX as JavaScript counts
 it, each posting in exactly one part and whole, the last part says so, a part that does not exist
 answers an error. The reading of the languages only; seeded random batches; the scripted runs
-(`fake_streams/*_parts.json`) read every part; the turn bounds and the run's token limit.
+(`fake_streams/*_parts.json`) read every part; each read tool keeps the split of the run's first
+read, when the texts change and when two calls are in flight; the turn bounds and the run's token
+limit.
 Postings and profiles are invented."""
 
+import asyncio
 import dataclasses
 import json
 import random
 import secrets
 import uuid
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -21,10 +25,16 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents import runner
+from app.agents import tools as app_tools
 from app.agents.crypto import Keyring
 from app.agents.models import AgentEvent, AgentRun, RunStatus
 from app.agents.runner import RunContext, frozen
-from app.jobs import match, reader
+from app.jobs import (
+    match,
+    match_tools,  # noqa: F401, registers read_rating_batch
+    reader,
+    reader_tools,  # noqa: F401, registers read_postings
+)
 from app.jobs.models import ContractType, Job, JobStatus
 from app.profile.models import Profile
 from tests.agents.conftest import new_key
@@ -309,6 +319,78 @@ def test_a_scripted_rating_reads_every_part_and_rates_each_posting(
     results = reads(factory, run_id, "toolu_match_parts_read_")
     assert len(results) == 3
     assert all(not one["is_error"] and 0 < one["size"] <= reader.PART_MAX for one in results)
+
+
+# --- the split of the run's first read is kept for the run ------------------------------------
+
+# Three postings of this text fit one part.
+SHORT = "Example Robotics, Lyon. " * 20
+TOOLS = [pytest.param(reader.READ, id="reader"), pytest.param(match.READ, id="rating")]
+
+
+@dataclasses.dataclass(frozen=True)
+class ReadTool:
+    read: app_tools.Handler
+    ids: list[uuid.UUID]
+    split_again: Callable[[], list[str]]
+
+
+def read_tool(factory: sessionmaker[Session], tool: str) -> ReadTool:
+    """The read tool of a fresh run, as the run builds it, over three postings that each fill a
+    part alone."""
+    user = person(factory, f"kept-{secrets.token_hex(2)}")
+    if tool == reader.READ:
+        ids = [add(factory, user, posting_text=ALONE) for _ in range(3)]
+        binding = bound(factory, user, ids)
+        make = reader.postings
+    else:
+        helpers.set_profile(factory, user, helpers.search())
+        ids = [add(factory, user, posting_text=ALONE, read_at=NOW) for _ in range(3)]
+        with factory() as db:
+            rated = match.bind_ratings(db, AgentRun(user_id=user, input={"job_ids": ids}))
+        binding = frozen(dict(rated or {}))
+        make = match.batch
+    built = app_tools.build(factory, user, (tool,), binding=binding)
+    return ReadTool(
+        built.by_name[app_tools.full_name(tool)].handler,
+        ids,
+        lambda: make(factory, user, binding, as_is),
+    )
+
+
+def part_read(answer: dict[str, Any]) -> tuple[str, list[int]]:
+    assert not answer.get("is_error")
+    body = json.loads(answer["content"][0]["text"])
+    return body["part"], [posting["index"] for posting in body["postings"]]
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_the_split_of_the_first_read_is_kept_when_the_texts_change(
+    factory: sessionmaker[Session], tool: str
+) -> None:
+    made = read_tool(factory, tool)
+    first = asyncio.run(made.read({}))
+    with factory() as db, db.begin():
+        db.execute(sa.update(Job).where(Job.id.in_(made.ids)).values(posting_text=SHORT))
+    assert len(made.split_again()) == 1
+    later = [asyncio.run(made.read({"part": part})) for part in (2, 3)]
+    parts = [part_read(answer) for answer in (first, *later)]
+    assert [indexes for _, indexes in parts] == [[0], [1], [2]]
+    assert all(line.startswith(f"Part {at} of 3") for at, (line, _) in enumerate(parts, start=1))
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_two_reads_in_flight_make_one_split(factory: sessionmaker[Session], tool: str) -> None:
+    made = read_tool(factory, tool)
+
+    async def both() -> list[dict[str, Any]]:
+        return await asyncio.gather(made.read({}), made.read({"part": 2}))
+
+    first, second = asyncio.run(both())
+    assert [part_read(first)[1], part_read(second)[1]] == [[0], [1]]
+    past = asyncio.run(made.read({"part": 4}))
+    assert past.get("is_error") is True
+    assert past["content"][0]["text"] == reader.NO_PART.format(parts=3, tool=tool)
 
 
 # --- the bounds -------------------------------------------------------------------------------

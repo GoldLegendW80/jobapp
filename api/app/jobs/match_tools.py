@@ -35,11 +35,12 @@ def _read_rating_batch(scope: app_tools.Scope) -> SdkMcpTool[Any]:
     )
     async def read_rating_batch(args: dict[str, Any]) -> dict[str, Any]:
         if not answers:
-            answers.extend(
-                await asyncio.to_thread(
-                    match.batch, scope.sessions, scope.user_id, scope.binding, scope.redact
-                )
+            made = await asyncio.to_thread(
+                match.batch, scope.sessions, scope.user_id, scope.binding, scope.redact
             )
+            # Another call may have filled it while this one read: the first split stays.
+            if not answers:
+                answers.extend(made)
         text, error = reader.pick(answers, args, match.READ)
         return app_tools.text_result(text, error=error)
 

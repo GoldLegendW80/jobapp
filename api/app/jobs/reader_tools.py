@@ -32,11 +32,12 @@ def _read_postings(scope: app_tools.Scope) -> SdkMcpTool[Any]:
     )
     async def read_postings(args: dict[str, Any]) -> dict[str, Any]:
         if not answers:
-            answers.extend(
-                await asyncio.to_thread(
-                    reader.postings, scope.sessions, scope.user_id, scope.binding, scope.redact
-                )
+            made = await asyncio.to_thread(
+                reader.postings, scope.sessions, scope.user_id, scope.binding, scope.redact
             )
+            # Another call may have filled it while this one read: the first split stays.
+            if not answers:
+                answers.extend(made)
         text, error = reader.pick(answers, args, reader.READ)
         return app_tools.text_result(text, error=error)
 
