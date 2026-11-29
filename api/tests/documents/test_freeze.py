@@ -555,7 +555,7 @@ def test_current_says_why_a_document_is_not_there_yet(
             two["alex_id"],
             cv.id,
             GenerationMode.posting,
-            GenerationTrigger.auto,
+            GenerationTrigger.click,
             at=clock(),
             estimate={},
             token_ceiling=1000,
