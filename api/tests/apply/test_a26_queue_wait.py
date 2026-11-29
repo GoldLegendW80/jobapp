@@ -480,3 +480,29 @@ def test_one_application_whose_documents_cannot_be_read_fails_alone(
     # The other one is still read; the broken one counts as ready, so its own turn meets it.
     assert read.due == [ids[0]]
     assert [seen.waits for seen in read.line] == [None, ("documents:writing", "cv")]
+
+
+def test_an_open_apply_myself_session_holds_the_browser_and_an_email_application_needs_none(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    url = form_url(stub)
+    queued_on(
+        db,
+        person_a,
+        ready_posting(db, person_a, stub),
+        AT - SECOND,
+        url,
+        mode=Mode.manual,
+        state=State.filling,
+    )
+    ids = [
+        queued_on(db, person_a, ready_posting(db, person_a, stub), AT + i * SECOND, url)
+        for i in range(3)
+    ]
+    with factory() as other:
+        other.execute(sa.update(Application).where(Application.id == ids[2]).values(ats="email"))
+        other.commit()
+    # The session counts as a fill of the person's: no turn while it is open.
+    assert tick(factory, AT + TICK) == []
+    # The e-mail one is not told it waits for a browser; the others wait behind the session.
+    assert needs_of(db, ids) == [run.BROWSER_YOURS, run.BROWSER_YOURS, None]
