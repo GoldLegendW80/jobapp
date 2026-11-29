@@ -63,6 +63,54 @@ describe("phaseOf and what each phase reads", () => {
   });
 
   it.each([
+    [
+      "browser_line",
+      1,
+      "Your documents are ready. It goes to the browser next.",
+    ],
+    [
+      "browser_line",
+      2,
+      "Your documents are ready. Waiting for the browser: another of your applications goes first.",
+    ],
+    [
+      "browser_line",
+      5,
+      "Your documents are ready. Waiting for the browser: 4 of your applications go first.",
+    ],
+    [
+      "browser_line",
+      null,
+      "Your documents are ready. Waiting for its turn of the browser.",
+    ],
+    [
+      "browser_yours",
+      3,
+      "Your documents are ready. The browser is with another of your applications, which waits for you: this one goes on after it.",
+    ],
+  ])(
+    "says a queued application's turn as the api wrote it (%s, place %s)",
+    (needs, place, line) => {
+      const said = statusLine({
+        ...fakeApplication("queued", { needs }),
+        place,
+      });
+      expect(said).toBe(line);
+      expect(said).not.toMatch(SEPARATOR);
+    },
+  );
+
+  it("says documents still written while the api says so, whatever its place", () => {
+    const said = statusLine({
+      ...fakeApplication("queued", { needs: "documents:writing" }),
+      place: null,
+    });
+    expect(said).toBe(
+      "Waiting for your CV and letter to be written. The form is filled once they are ready.",
+    );
+  });
+
+  it.each([
     ["submit_not_designated", "could not identify the form's Submit button"],
     [
       "submit_not_highlighted",

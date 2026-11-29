@@ -185,3 +185,43 @@ describe("the apply agent's wait on the Applications page (A25)", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("what a queued application waits for on the Applications page (A26)", () => {
+  it("shows each card's wait and place in line as the api says them", async () => {
+    fakeQueue([
+      queueItem(1, "queued", {
+        title: "Robot Arm Engineer",
+        mode: "direct",
+        needs: "documents:writing",
+      }),
+      queueItem(2, "queued", {
+        title: "Drone Pilot",
+        needs: "browser_line",
+        place: 3,
+      }),
+      queueItem(3, "queued", {
+        title: "Warehouse Planner",
+        needs: "browser_yours",
+        place: 2,
+      }),
+    ]);
+    renderApp("/applications");
+    expect(
+      await (
+        await card(/Robot Arm Engineer/)
+      ).findByText(
+        "Writing your CV and letter, then sending. The form is filled and sent once they are ready.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      (await card(/Drone Pilot/)).getByText(
+        "Your documents are ready. Waiting for the browser: 2 of your applications go first.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      (await card(/Warehouse Planner/)).getByText(
+        "Your documents are ready. The browser is with another of your applications, which waits for you: this one goes on after it.",
+      ),
+    ).toBeInTheDocument();
+  });
+});

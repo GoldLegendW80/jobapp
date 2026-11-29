@@ -125,11 +125,34 @@ const BLOCKED: Record<string, string> = {
 };
 
 /**
- * What a queued application waits for: the api names it in `needs` while it waits. Apply on a
- * posting without documents asks them first (owner, 2026-11-05: "Apply with no documents writes
- * them and then sends"); nothing is written before a credential is saved.
+ * A26: what the line of the person's own applications for the browser says, by its place, which
+ * only the queue serves: the job page says the turn without it.
  */
-function waitingLine(needs: string | null, mode?: string): string {
+function lineSentence(place: number | null | undefined): string {
+  if (!place)
+    return "Your documents are ready. Waiting for its turn of the browser.";
+  if (place === 1)
+    return "Your documents are ready. It goes to the browser next.";
+  if (place === 2)
+    return "Your documents are ready. Waiting for the browser: another of your applications goes first.";
+  return `Your documents are ready. Waiting for the browser: ${place - 1} of your applications go first.`;
+}
+
+/**
+ * What a queued application waits for: the api names it in `needs` while it waits, and the tick
+ * keeps it true for every queued application (A26), with its `place` in line on the queue. Apply
+ * on a posting without documents asks them first (owner, 2026-11-05: "Apply with no documents
+ * writes them and then sends"); nothing is written before a credential is saved.
+ */
+function waitingLine(
+  needs: string | null,
+  mode?: string,
+  place?: number | null,
+): string {
+  if (needs === "browser_line") return lineSentence(place);
+  if (needs === "browser_yours") {
+    return "Your documents are ready. The browser is with another of your applications, which waits for you: this one goes on after it.";
+  }
   if (needs === "documents:credential") {
     return "Waiting for your CV and letter to be written. Add a model credential in your account first.";
   }
@@ -179,7 +202,7 @@ const SENT_BEFORE_CANCEL = "sent_before_cancel";
  * agent, whose one approval is Confirm and send (A20), so its line says confirm, not approve.
  */
 export function statusLine(
-  application: Application | null | undefined,
+  application: (Application & { place?: number | null }) | null | undefined,
   reviewAgent = false,
 ) {
   if (!application) return "No application yet.";
@@ -202,7 +225,11 @@ export function statusLine(
     return DIRECT_LINES[application.state];
   switch (application.state) {
     case "queued":
-      return waitingLine(application.needs, application.mode);
+      return waitingLine(
+        application.needs,
+        application.mode,
+        application.place,
+      );
     case "filling":
       return "Filling the form. You can leave this page: the fill goes on, and you will find the result here.";
     case "needs_person": {

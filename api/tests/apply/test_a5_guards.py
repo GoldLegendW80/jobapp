@@ -830,17 +830,18 @@ def test_a_person_an_admin_set_to_one_browser_has_one_fill_at_a_time(
         assert run.due(other, slots=1) == [a_ids[0], b_ids[0]]  # the ceiling holds
 
 
-def test_a_persons_application_waiting_for_documents_lets_their_next_one_go(
+def test_a_documents_wait_left_by_an_earlier_turn_keeps_no_application_out(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:
-    first, second, third = backlog(db, person_a, 3, timedelta(0))
+    """A26: the tick reads the documents themselves, not the `needs` of an earlier turn (the
+    documents' own waits: test_a26_queue_wait)."""
+    first, second, _ = backlog(db, person_a, 3, timedelta(0))
     _set(factory, first, needs="documents:writing", updated_at=AT + timedelta(seconds=50))
     with factory() as other:
+        assert run.due(other) == [first]
+    _set(factory, first, state=State.ready)
+    with factory() as other:
         assert run.due(other) == [second]
-    _set(factory, second, state=State.ready)
-    _set(factory, third, needs="documents:writing", updated_at=AT + timedelta(seconds=40))
-    with factory() as other:  # both wait: the one asked longest ago
-        assert run.due(other) == [third]
 
 
 # --- A3's free text route holds the topic anchor too (issue #317) ----------------------------
