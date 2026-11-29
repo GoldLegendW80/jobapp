@@ -538,3 +538,18 @@ After the deploy, the backlog reads them at the bounds it has: the reader's post
 Acceptance: the issue's items 1 to 6 (`api/tests/jobs/test_j43_parts.py`, `test_j43_migration_0056.py`, `tests/agents/test_runner.py`, the whole `api/tests/jobs` and `api/tests/agents`). Journeys: none drives these agents; no journey group was run and no image built (the build laptop has about 9 GiB free). Measure after the deploy: the next 100 reader runs and 20 rating runs, none answered the note, and the postings given against those saved or rated (before: 301 given and 209 saved by the runs that read their batch, 534 given and 12 saved by the others); the count of open postings never read, before the deploy and one day after.
 
 Left: a run that saved or rated nothing still ends done (a task of its own); the other agents' tools have no bound of their own; a posting whose text is in a script of few characters a token is shown whole but makes a long context over its 10 parts.
+
+
+### J44: the posting reader leaves a posting seen only in a list until its page is read
+
+Found on 2026-11-29 measuring the first search on 0ad4fcda (plan [#856](https://github.com/GoldLegendW80/jobapp/issues/856), follow up 6 on #834): a posting kept from a card (jobs J31, `Job.list_url` set) holds its card's line as `posting_text`, and `reader._readable` asked only for a text that is not blank, so the search's reading, the backlog and the languages' second reading gave it to the posting reader, which had a title to read. In one account, 79 of 116 new postings were seen only in a list; the reader's 16 runs were given 149 postings, most of them a title alone, and each of the 79 got a `read_at` and its languages from a title. Spec: [SPEC-jobs, Posting reader](../../SPEC-jobs.md#posting-reader-owner-2026-11-09-764). Branch `jobs/J44-reader-leaves-listed`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J44 | #896 | `reader._readable` also needs `list_url` null, so `_unread`, `_stale`, `bind_postings` and `swept` leave a posting seen only in a list; the rating's condition (`match._ratable`) reads the rule from there, no second copy | S | none | none | 1 |
+
+Owns: `reader._readable` (and through it `_unread`, `_stale`, `bind_postings`, `swept`), the module docstring's line about what is read, the line of `match._ratable` that repeated the rule, `api/tests/jobs/test_j44_reader_leaves_listed.py`, the Posting reader lines of SPEC-jobs.md.
+
+Decided by the build: no migration, the postings already read as a title keep their `read_at` and languages until `service.page_text` (a page read or the pasted text) resets the reading and the attempts; `match._ratable` keeps its meaning (it already left them out) and `match.bind` now gets the rule from `_readable` alone.
+
+Acceptance: the issue's items (`test_j44_reader_leaves_listed.py`, the whole `api/tests/jobs`). Measure after the deploy: on the next search, the reader's runs are given no posting whose text is its card's line.
