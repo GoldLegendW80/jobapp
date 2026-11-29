@@ -9,6 +9,9 @@ that ended done counted on a posting it did not save comes back, once, with nobo
   with `languages_only`) stored none (`read_attempts`, which both readings count);
 - an open posting whose rating was tried and not stored for its current text (`match.attempts`,
   the rating's runs).
+On a posting whose attempts were reset since (a card's page read, a new text to rate), the done
+runs before the reset count too, so it may get back more than it lost, never below 0, a failed
+run's attempt included.
 A posting no longer open, a reading or a rating stored, and a posting a run holds (`read_run_id`,
 `match.run`) are left as they are. Data only: no column, no index, so the release before this one
 runs on it unchanged, and `downgrade()` gives nothing back again. `CONCERNED` counts the postings
