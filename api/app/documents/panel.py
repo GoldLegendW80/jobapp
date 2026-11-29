@@ -16,6 +16,18 @@ panel's job finds it held and ends, the panel waiting its turn (`running`, `star
 The end of a panel queues the next one (`next_turn`), and so does the documents tick for a turn
 whose job was lost (`turns`).
 
+**The person's runs** (D34). A run of the panel (a reviewer, the merge, the rebuild's writer, the
+screen after) that cannot be created because the person's runs are all active
+(`runs.ActiveRunsError`) waits for a free one and tries again (`RunWait`), for a try that starts
+within A13's bound (`waits_s` after the job's start); past it, it is recorded as before (a
+reviewer missing `busy`, the rebuild `rebuild_busy`). The job's runs wait one at a time, in the
+order they asked: only the first reads the person's count, every `cancel_poll_s`. A job
+cancelled while a run waits has created nothing, and fails a run created as it is cancelled
+(`_release`). While a panel of the person is to run (started, or waiting its turn), the
+documents tick starts a click's writer only when no other run of the person is active beside the
+panel's (`tick_may_start`): the runs that free up go to the panel, the writers keep the person's
+fourth run, and a posting's letter still starts at its CV's panel's end, before the next panel.
+
 **The job** (`run`), outside any transaction but its own short ones:
 1. The document's text in reading order (`document_text`: the content's printed fields, the
    fixed facts the template prints under each employer, whether contact details are printed,
@@ -27,8 +39,8 @@ whose job was lost (`turns`).
    (`Review`, checked per role by `check_review`), on the person's own credential, Sonnet by
    default. Each gets ONLY the document, the brief and its own role in escaped data blocks: the
    five readers never see each other's answers, the recruiter gets the top third only. A
-   reviewer that fails, times out, finds the person's runs busy or never reports is recorded
-   missing with its code, and the panel goes on with the others.
+   reviewer that fails, times out, finds the person's runs all active past the bound (above) or
+   never reports is recorded missing with its code, and the panel goes on with the others.
 3. The merge (`documents_panel_merge`, the skill's section 5): one numbered list of mistakes,
    worst first, each with the quoted line, why it is rejected, who flagged it and the fix, and
    the questions for facts the profile lacks. Code then merges duplicates the model left (the
@@ -590,6 +602,75 @@ def _writer_run(db: Session, panel_id: uuid.UUID | None) -> uuid.UUID | None:
     return db.scalar(sa.select(DocumentPanel.source_run_id).where(DocumentPanel.id == panel_id))
 
 
+async def _pause(seconds: float) -> None:
+    await asyncio.sleep(seconds)
+
+
+def _has_room(sessions: sessionmaker[Session], user_id: uuid.UUID) -> bool:
+    with sessions() as db:
+        return runs.count_active(db, user_id) < runs.ACTIVE_PER_USER
+
+
+@dataclass
+class RunWait:
+    """The person's runs (module docstring, D34): `take` creates a run of the panel, and while
+    the person's runs are all active waits for a free one and tries again, for a try that starts
+    before `until`. One run of the job waits at a time (`_turn`, first come first served)."""
+
+    sessions: sessionmaker[Session]
+    clock: Callable[[], datetime]
+    until: datetime
+    poll_s: float
+    panel_id: uuid.UUID | None = None
+    _turn: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def take[T](self, user_id: uuid.UUID, attempt: Callable[[], Awaitable[T]]) -> T:
+        """`attempt()`, again after each free run seen; raises its runs.ActiveRunsError once a
+        try finds the runs all active past the bound."""
+        async with self._turn:
+            waited = False
+            while True:
+                try:
+                    made = await attempt()
+                except runs.ActiveRunsError:
+                    waited = True
+                    if await self._freed(user_id):
+                        continue
+                    logger.info("documents.panel.no_free_run", extra=self._log())
+                    raise
+                if waited:
+                    logger.info("documents.panel.run_freed", extra=self._log())
+                return made
+
+    async def _freed(self, user_id: uuid.UUID) -> bool:
+        """True once the person has a free run before the bound, False past it."""
+        while self.clock() < self.until:
+            await _pause(self.poll_s)
+            if await asyncio.to_thread(_has_room, self.sessions, user_id):
+                break
+        return self.clock() < self.until
+
+    def _log(self) -> dict[str, str]:
+        return {"panel_id": str(self.panel_id)}
+
+
+async def _create[T](
+    sessions: sessionmaker[Session], clock: Callable[[], datetime], step: Callable[[Session], T]
+) -> T:
+    """`step` in a transaction of its own, which a cancelled job waits for: a run it wrote then
+    is failed at once (`_release`), so no queued run holds a slot of ACTIVE_PER_USER
+    (apply/model_check.py). A step that raises (runs.ActiveRunsError) writes nothing."""
+    creating = asyncio.ensure_future(asyncio.to_thread(_in_db, sessions, step))
+    try:
+        return await asyncio.shield(creating)
+    except asyncio.CancelledError:
+        with contextlib.suppress(Exception):
+            made = await asyncio.shield(creating)
+            if isinstance(made, uuid.UUID):
+                await _release(sessions, clock, made)
+        raise
+
+
 @dataclass
 class RuntimeCall:
     """`Call` on the agents runtime: one run of the named agent, executed in this process (the
@@ -604,6 +685,8 @@ class RuntimeCall:
     panel_id: uuid.UUID | None = None
     # Agents A13: a run refused as busy waits for a try by this time only (`job`, `waits_s`).
     waits_until: datetime | None = None
+    # D34: a run the person's runs leave no room for waits here; None, it is missing at once.
+    room: RunWait | None = None
 
     def _script(self, agent: str) -> str | None:
         found = self.scripts.get(agent)
@@ -624,33 +707,27 @@ class RuntimeCall:
         def create(db: Session) -> uuid.UUID | str:
             if credentials.get(db, user_id) is None:
                 return "no_credential"
-            try:
-                made = runs.create_run(
-                    db,
-                    user_id,
-                    agent,
-                    None,
-                    data.model_dump(exclude_none=True),
-                    MODEL,
-                    context.clock(),
-                    flow=runs.joining(db, _writer_run(db, self.panel_id)),
-                )
-            except runs.ActiveRunsError:
-                return "busy"
-            return made.id
+            return runs.create_run(
+                db,
+                user_id,
+                agent,
+                None,
+                data.model_dump(exclude_none=True),
+                MODEL,
+                context.clock(),
+                flow=runs.joining(db, _writer_run(db, self.panel_id)),
+            ).id
+
+        async def attempt() -> uuid.UUID | str:
+            return await _create(context.sessions, context.clock, create)
 
         try:
-            creating = asyncio.ensure_future(asyncio.to_thread(_in_db, context.sessions, create))
             try:
-                created = await asyncio.shield(creating)
-            except asyncio.CancelledError:
-                # The row may be written while the job is cancelled: wait for it, then fail it,
-                # so no queued run holds a slot of ACTIVE_PER_USER (apply/model_check.py).
-                with contextlib.suppress(Exception):
-                    made = await asyncio.shield(creating)
-                    if isinstance(made, uuid.UUID):
-                        await _release(context, made)
-                raise
+                created = await (
+                    self.room.take(user_id, attempt) if self.room is not None else attempt()
+                )
+            except runs.ActiveRunsError:
+                created = "busy"
             if isinstance(created, str):
                 return Reply(None, None, created)
             _EXPECTS[created] = expects
@@ -670,15 +747,17 @@ class RuntimeCall:
         return Reply(reported, created, stopped)
 
 
-async def _release(context: Any, run_id: uuid.UUID) -> None:
+async def _release(
+    sessions: sessionmaker[Session], clock: Callable[[], datetime], run_id: uuid.UUID
+) -> None:
     """A run still queued when the panel is cancelled: failed, shielded from the cancellation
     (apply/agents.py `_release`). A run the runner claimed is left to the runner."""
 
     def fail(db: Session) -> bool:
-        return runs.fail_queued(db, run_id, runs.STOPPED, context.clock())
+        return runs.fail_queued(db, run_id, runs.STOPPED, clock())
 
     with contextlib.suppress(Exception):
-        await asyncio.shield(asyncio.to_thread(_in_db, context.sessions, fail))
+        await asyncio.shield(asyncio.to_thread(_in_db, sessions, fail))
 
 
 # --- the record ------------------------------------------------------------------------------
@@ -875,6 +954,39 @@ def turns(sessions: sessionmaker[Session], at: datetime) -> list[uuid.UUID]:
     return found
 
 
+def tick_may_start(db: Session, user_id: uuid.UUID) -> bool:
+    """For the documents tick, before it starts a click's writer (module docstring, "The
+    person's runs"): False while a panel of the person is to run and another of the person's runs
+    is active beside the panel's own, whose AT_ONCE runs are then left to free up for it. Read
+    under the person's run lock (`runs.lock_user`), held until the caller's commit."""
+    to_run = db.scalar(
+        sa.select(
+            sa.exists().where(
+                DocumentPanel.user_id == user_id,
+                DocumentPanel.status == PanelStatus.running.value,
+                DocumentPanel.pending.is_(None),
+            )
+        )
+    )
+    if not to_run:
+        return True
+    runs.lock_user(db, user_id)
+    rebuild = sa.exists().where(
+        DocumentGeneration.run_id == AgentRun.id, DocumentGeneration.mode == GenerationMode.panel
+    )
+    others = db.scalar(
+        sa.select(sa.func.count())
+        .select_from(AgentRun)
+        .where(
+            AgentRun.user_id == user_id,
+            AgentRun.status.in_((RunStatus.queued, RunStatus.running)),
+            AgentRun.agent.not_in(AGENT_NAMES),
+            ~rebuild,
+        )
+    )
+    return (others or 0) < runs.ACTIVE_PER_USER - AT_ONCE
+
+
 def _contact_present(db: Session, user_id: uuid.UUID) -> bool:
     sections: Any = db.scalar(sa.select(Profile.sections).where(Profile.user_id == user_id)) or {}
     identity = sections.get("identity") or {}
@@ -1040,10 +1152,10 @@ def _start_rebuild(
     db: Session, loaded: Loaded, key: str, at: datetime, settings: Any, script: str | None
 ) -> uuid.UUID | str:
     """The rebuild's generation (mode `panel`) and its writer run, started; a code when it
-    cannot start: `rebuild_busy` (a generation of the document is open, or the person's runs are
-    all busy), `posting_applied` (the posting moved on meanwhile: version 1 is what was sent),
-    `capture` (an upload's design capture is open on the base CV: the rebuild waits for it).
-    The caller commits."""
+    cannot start: `rebuild_busy` (a generation of the document is open), `posting_applied` (the
+    posting moved on meanwhile: version 1 is what was sent), `capture` (an upload's design
+    capture is open on the base CV: the rebuild waits for it). The caller commits; it rolls back
+    on runs.ActiveRunsError (the person's runs all active), so a try writes nothing (D34)."""
     from app.documents import generate, writer_base  # both import this module's callers
 
     if loaded.posting_id is not None:
@@ -1078,19 +1190,14 @@ def _start_rebuild(
         return "rebuild_busy"
     base = document.scope == Scope.base
     flow = flows.panel_flow(db, base, loaded.source_run_id)
-    try:
-        if base:
-            run = writer_base.start(
-                db, generation, at=at, script=script, settings=settings, panel=key, flow=flow
-            )
-        else:
-            run = generate.start(
-                db, generation, at=at, script=script, settings=settings, panel=key, flow=flow
-            )
-    except runs.ActiveRunsError:
-        generation.status = GenerationStatus.cancelled
-        generation.finished_at = at
-        return "rebuild_busy"
+    if base:
+        run = writer_base.start(
+            db, generation, at=at, script=script, settings=settings, panel=key, flow=flow
+        )
+    else:
+        run = generate.start(
+            db, generation, at=at, script=script, settings=settings, panel=key, flow=flow
+        )
     return run.id
 
 
@@ -1123,6 +1230,8 @@ class Steps:
     after: Callable[[uuid.UUID | None, str], Awaitable[None]] | None = None
     # Queue the person's next panel (its turn) once this one gives the slot away.
     handover: Callable[[uuid.UUID], Awaitable[None]] | None = None
+    # D34: the rebuild's writer waits here for a free run; None, it is `rebuild_busy` at once.
+    room: RunWait | None = None
 
 
 async def _reviews(steps: Steps, loaded: Loaded) -> tuple[dict[str, Any], list[uuid.UUID]]:
@@ -1311,14 +1420,23 @@ async def _rebuild(steps: Steps, loaded: Loaded, mistakes: list[dict[str, Any]])
     key = panel_hold.hold(
         rebuild_instructions(loaded.kind, loaded.reviewed, mistakes, loaded.content)
     )
-    try:
-        started = await asyncio.to_thread(
-            _in_db,
+
+    async def attempt() -> uuid.UUID | str:
+        return await _create(
             steps.sessions,
+            steps.clock,
             lambda db: _start_rebuild(
                 db, loaded, key, steps.clock(), steps.settings, steps.rebuild_script
             ),
         )
+
+    try:
+        try:
+            started = await (
+                steps.room.take(loaded.user_id, attempt) if steps.room is not None else attempt()
+            )
+        except runs.ActiveRunsError:
+            started = "rebuild_busy"
         if started == "capture":
             # The upload's design capture holds the base CV: the slot is given away, and the
             # tick queues the panel again once the capture's generation has ended (`turns`).
@@ -1531,11 +1649,13 @@ async def job(
 ) -> str:
     """The arq job `documents_panel` (app/worker.py): the panel on the agents runtime of this
     process, then the letter of a CV, whatever the panel's outcome. A run Anthropic refuses as
-    busy before it did anything waits in the job for a try within `waits_s` of its start."""
+    busy before it did anything, and one the person's runs leave no room for (D34), waits in the
+    job for a try within `waits_s` of its start."""
     from app.agents import runner
     from app.documents import generate
 
     until = context.clock() + timedelta(seconds=waits_s(context.settings))
+    room = RunWait(context.sessions, context.clock, until, context.cancel_poll_s, panel_id)
 
     async def execute(run_id: uuid.UUID) -> None:
         await runner.execute_waiting(context, run_id, until)
@@ -1551,7 +1671,9 @@ async def job(
         await generate._send(context, send, "documents.panel.not_queued", panel_id=str(turn))
 
     steps = Steps(
-        call=RuntimeCall(context, dict(scripts or {}), panel_id=panel_id, waits_until=until),
+        call=RuntimeCall(
+            context, dict(scripts or {}), panel_id=panel_id, waits_until=until, room=room
+        ),
         execute=execute,
         sessions=context.sessions,
         clock=context.clock,
@@ -1559,6 +1681,7 @@ async def job(
         rebuild_script=_one((scripts or {}).get("rebuild")),
         after=after,
         handover=handover,
+        room=room,
     )
     return await run(steps, panel_id)
 
