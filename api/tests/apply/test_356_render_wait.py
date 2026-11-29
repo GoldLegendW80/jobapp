@@ -47,6 +47,7 @@ from tests.apply.a5_support import FakeAgent, FakeLeases, run_ashby
 from tests.apply.conftest import AT, Person
 from tests.apply.test_a5_run import application, events, fill, services, started, why_answer
 from tests.apply.test_a6_gate import _password, approve, frozen, ready
+from tests.apply.test_a13_full_auto import HOUR, filled, job, reviewed, turn_on
 from tests.apply.test_a24_cancel import api_app  # noqa: F401  (api_app: the fixture)
 from tests.documents.conftest import load
 from tests.documents.test_panel import FIXED_HEADLINE, Fakes, written_cv
@@ -514,6 +515,23 @@ def test_an_approve_given_while_a_newer_version_is_drawn_is_refused(
         "documents_changed",
         State.ready,
     )
+    assert frozen(db, person_a.cv_version_id, person_a.letter_version_id) == [None, None]
+
+
+@pytest.mark.parametrize("state", [RenderState.queued, RenderState.rendering])
+def test_a_full_auto_decision_taken_while_a_newer_version_is_drawn_goes_to_the_queue(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    forms_base_url: str,
+    state: RenderState,
+) -> None:
+    turn_on(db, person_a)
+    app_id = filled(db, factory, person_a, forms_base_url)
+    second_version(db, person_a, Kind.letter, state)
+    written, form = job(factory, forms_base_url, app_id, AT + HOUR)
+    assert (written, form.gate_clicks) == ("documents_changed", [])
+    reviewed(db, app_id, "documents_changed")
     assert frozen(db, person_a.cv_version_id, person_a.letter_version_id) == [None, None]
 
 
