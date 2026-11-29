@@ -40,5 +40,10 @@ new-password marks and at most two other text entries), one form each, invented.
   <p><label for="off-password">Plain password</label> <input id="off-password" type="password" autocomplete="off"></p>
   <p><label for="off-notes">Plain sign in notes</label> <textarea id="off-notes"></textarea></p>
 </form>
+<h2>Sign in, password box outside the form</h2>
+<form id="bound" action="/a29/boundaries.html" method="post">
+  <p><label for="bound-email">Bound sign in email</label> <input id="bound-email" type="email" autocomplete="email"></p>
+</form>
+<p><label for="bound-password">Bound password</label> <input id="bound-password" type="password" form="bound"></p>
 </body>
 </html>

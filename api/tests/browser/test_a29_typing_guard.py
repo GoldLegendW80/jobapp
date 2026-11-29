@@ -76,6 +76,23 @@ def test_a_sign_in_forms_box_is_refused_with_the_capability_too(purpose: str) ->
         # A form in the walk of the page: a control named `attributes` or `tagName` likewise.
         "Array.from(n.attributes)",
         "n.tagName.includes",
+        # The form an element belongs to, and the walks up through it (B1 of round 1).
+        "f.tagName",
+        "at.tagName",
+        "n.parentElement",
+        "at.closest(",
+        "control.tagName",
+        "control.form,",
+        "n.getRootNode()",
+        # A document's named image takes the document's property of that name likewise.
+        "r && r.host",
+        "doc.defaultView",
+        "doc.elementFromPoint",
+        "document.createTreeWalker",
+        "root.getElementById",
+        "scope.querySelectorAll",
+        # A box bound from outside by `form=` is one of its form's `elements`, no descendant.
+        'form.querySelectorAll("input, textarea")',
         # A text read before `.slice` is a string: an SVG link's `href` is an object.
         "(control.href ||",
         "(control.name ||",
@@ -84,6 +101,15 @@ def test_a_sign_in_forms_box_is_refused_with_the_capability_too(purpose: str) ->
 )
 def test_the_facts_read_no_forms_property_by_its_name(read: str) -> None:
     assert read not in detect.FACTS_JS
+    assert read not in pages.CREDENTIAL_JS
+
+
+def test_every_read_takes_the_prototypes_get() -> None:
+    """The one read of a form's or a document's property; its table on Chromium is
+    test_a29_native.py's `BOUND`."""
+    for js in (detect.FACTS_JS, detect.CREDENTIAL_FN, detect.SECRET_BOX_JS):
+        assert detect.PROTO_GET_JS in js
+        assert "/*get*/" not in js
 
 
 def test_the_sign_in_rule_is_one_read_for_the_facts_the_snapshot_and_the_code_box() -> None:
