@@ -1,31 +1,37 @@
-"""Issue #356 (from the review of PR #346) and documents D33: the apply run waits for a CV or a
-letter whose first version is still rendering, and that wait has a bound (`run.RENDER_WAIT_S`).
-A document that has a rendered version sends its latest one: a newer version still rendering is
-not waited for, and a version an older release approved gives no precedence (owner, 2026-11-29:
-no approval of a version).
+"""Issue #356 (from the review of PR #346) and documents D33: a document sends its latest
+rendered version, and a version an older release approved gives no precedence (owner,
+2026-11-29: no approval of a version). While a render of a CV or a letter is queued or running,
+for its first version or a newer one (a save, a restore, the hiring panel's rebuild), the apply
+run waits for it rather than fill the older one, the gate refuses an approval meanwhile, and
+that wait has a bound (`run.RENDER_WAIT_S`).
 
 On a real Postgres with person A's posting (tests/apply/conftest.py): its CV and letter have a
 rendered version 1. A test writes version 2 without its PDF, or a CV and a letter of another
 posting whose first version has none, marks a version approved the way an older release did
 (`approved_at` set by hand, nothing writes it now), and moves the document's render state by
 hand the way the render job does: `queued`, `rendering`, then `idle` with the PDF stored, or
-`idle` with an error code. Each ask is `run.prepare` in its own transaction at a time the test
-gives, as the tick's `apply_fill` runs it. No renderer, no browser, no model.
+`idle` with an error code. Two tests start from the real writers instead: the hiring panel's
+run (tests/documents/test_panel.py, fake model calls) and a save through the documents' route.
+Each ask is `run.prepare` (or, in One click Apply, `applier.prepare`) in its own transaction at
+a time the test gives, as the tick's `apply_fill` runs it. No renderer, no browser, no model.
 """
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.apply import gate, run, service
+from app.apply import applier, gate, run, service
 from app.apply.models import Application, Mode, State
 from app.documents import freeze as documents
-from app.documents import render_job, store
+from app.documents import panel, render_job, store
 from app.documents.models import (
     Author,
     Document,
@@ -35,16 +41,24 @@ from app.documents.models import (
     Origin,
     RenderState,
 )
+from app.jobs.models import Job
 from tests.apply import a1_support
 from tests.apply.a5_support import FakeAgent, FakeLeases, run_ashby
 from tests.apply.conftest import AT, Person
 from tests.apply.test_a5_run import application, events, fill, services, started, why_answer
+from tests.apply.test_a6_gate import _password, approve, frozen, ready
+from tests.apply.test_a24_cancel import api_app  # noqa: F401  (api_app: the fixture)
 from tests.documents.conftest import load
+from tests.documents.test_panel import FIXED_HEADLINE, Fakes, written_cv
+from tests.documents.test_tick import World
+from tests.identity.api_helpers import Api
 
 PDF_2 = b"%PDF-1.7\n" + bytes(reversed(range(256))) + b"\n%%EOF\n"
 RENDERING = {"needs": "documents:rendering", "attempt": 0}
 SECOND = timedelta(seconds=1)
 CONTENT = {Kind.cv: "written/cv_typical.json", Kind.letter: "written/letter_typical.json"}
+NAMES = {Kind.cv: run.CV_NAME, Kind.letter: run.LETTER_NAME}
+EDITED = "Agents for warehouse operations, edited just before Apply"
 
 
 def ask(
@@ -53,12 +67,23 @@ def ask(
     now: datetime,
     *,
     manual: bool = False,
+    mode: Mode = Mode.review,
 ) -> object:
-    """One ask of the tick: steps 1 and 2 of the fill in their own transaction."""
+    """One ask of the tick: steps 1 and 2 of the fill in their own transaction; in One click
+    Apply (`direct`), the apply agent's own steps before its lease (`applier.prepare`)."""
     with factory() as session:
-        out = run.prepare(session, application_id, now, manual=manual)
+        if mode is Mode.direct:
+            out: object = applier.prepare(session, application_id, now)
+        else:
+            out = run.prepare(session, application_id, now, manual=manual)
         session.commit()
     return out
+
+
+def sent_cv(out: object) -> bytes:
+    """The CV's PDF a ready ask hands on: the fill's plan, or the apply agent's brief."""
+    assert isinstance(out, run.Plan | applier.Brief), out
+    return out.pdfs[run.CV_NAME]
 
 
 def document_of(db: Session, person: Person, kind: Kind) -> Document:
@@ -196,14 +221,40 @@ def test_current_answers_the_latest_rendered_version_whatever_was_approved(
         approved_before(db, document_id, approved)
     now = documents.current(db, person_a.user_id, person_a.posting_id)
     assert now.cv.version is not None
-    assert (now.cv.version.number, now.cv.coming) == (1, documents.RENDERING)
+    assert (now.cv.version.number, now.cv.coming, now.cv.awaits_render) == (
+        1,
+        documents.RENDERING,
+        True,
+    )
     land(db, person_a, document_id)
     after = documents.current(db, person_a.user_id, person_a.posting_id)
     assert after.cv.version is not None
-    assert (after.cv.version.number, after.cv.coming) == (2, None)
+    assert (after.cv.version.number, after.cv.coming, after.cv.awaits_render) == (2, None, False)
 
 
-# --- a newer version still rendering is not waited for -------------------------------------------
+def test_current_says_when_a_newer_version_is_being_drawn(
+    db: Session, person_a: Person, other_url: str
+) -> None:
+    """`Slot.awaits_render`: a render queued or running while an older version is drawn. A render
+    that fails ends it; a first version being drawn is a plain wait (no version yet)."""
+    document_id = second_version(db, person_a, Kind.cv, RenderState.rendering)
+    now = documents.current(db, person_a.user_id, person_a.posting_id)
+    assert (now.cv.awaits_render, now.letter.awaits_render) == (True, False)
+    set_render(db, document_id, RenderState.idle, "render_failed")
+    after = documents.current(db, person_a.user_id, person_a.posting_id)
+    assert after.cv.awaits_render is False
+    assert after.cv.version is not None
+    assert (after.cv.version.number, after.cv.coming) == (1, None)
+    _, _, posting = bare_application(db, person_a, other_url, RenderState.queued)
+    first = documents.current(db, person_a.user_id, posting)
+    assert (first.cv.version, first.cv.coming, first.cv.awaits_render) == (
+        None,
+        documents.RENDERING,
+        False,
+    )
+
+
+# --- a newer version being drawn is waited for ---------------------------------------------------
 
 
 @pytest.mark.parametrize("state", list(RenderState))
@@ -216,19 +267,154 @@ def test_which_version_the_run_takes(
     approved: int | None,
 ) -> None:
     """The rule as a table: version 1 rendered, version 2 without its PDF, the CV's render state
-    and which version an older release approved. Every row sends version 1, the latest one
-    rendered, at once."""
+    and which version an older release approved. A render queued or running makes the run wait,
+    whatever was approved; idle (no render in flight, or one that failed), the run sends
+    version 1, the latest one rendered, at once."""
     app_id = started(db, person_a)
     document_id = second_version(db, person_a, Kind.cv, state)
     if approved is not None:
         approved_before(db, document_id, approved)
     out = ask(factory, app_id, AT)
+    if state is not RenderState.idle:
+        assert out == "waiting_documents"
+        found = application(db, app_id)
+        assert (found.state, found.needs, found.document_versions) == (
+            State.queued,
+            "documents:rendering",
+            {},
+        )
+        assert waits(db, app_id) == [({**RENDERING, "document": "cv"}, AT)]
+        return
     assert isinstance(out, run.Plan)
     assert out.pdfs[run.CV_NAME] == a1_support.PDF
     sent = application(db, app_id).document_versions["cv"]
     assert sent["number"] == 1
     assert "approved" not in sent
     assert waits(db, app_id) == []
+
+
+@pytest.mark.parametrize("mode", [Mode.review, Mode.direct])
+@pytest.mark.parametrize("kind", [Kind.cv, Kind.letter])
+@pytest.mark.parametrize("state", [RenderState.queued, RenderState.rendering])
+def test_the_run_waits_while_a_newer_version_is_drawn_then_fills_it(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    mode: Mode,
+    kind: Kind,
+    state: RenderState,
+) -> None:
+    app_id = started(db, person_a, mode)
+    document_id = second_version(db, person_a, kind, state)
+    for later in (0, 30):  # the tick asks twice: one event, not two
+        assert ask(factory, app_id, AT + timedelta(seconds=later), mode=mode) == (
+            "waiting_documents"
+        )
+    found = application(db, app_id)
+    assert (found.state, found.needs) == (State.queued, "documents:rendering")
+    assert found.document_versions == {}
+    assert waits(db, app_id) == [({**RENDERING, "document": kind.value}, AT)]
+
+    land(db, person_a, document_id)
+    out = ask(factory, app_id, AT + timedelta(seconds=60), mode=mode)
+    assert isinstance(out, run.Plan | applier.Brief)
+    assert out.pdfs[NAMES[kind]] == PDF_2
+    assert application(db, app_id).document_versions[kind.value]["number"] == 2
+
+
+@pytest.mark.parametrize("mode", [Mode.review, Mode.direct])
+def test_the_fill_waits_for_the_hiring_panels_rebuilt_version_then_sends_it(
+    factory: sessionmaker[Session],
+    migrated_url: str,
+    forms_base_url: str,
+    mode: Mode,
+) -> None:
+    """The panel stores its rebuilt version 2 without a PDF and closes `done` while that version's
+    render is still queued: the fill waits for it, never sends version 1, then sends version 2."""
+    world = World(factory, migrated_url, "e2e-apply-panel@example.org")
+    posting = world.posting(70)
+    document, panel_id, _ = written_cv(world, posting)
+    url = forms_base_url + "/ashby/example-corp/platform-engineer/application"
+    with world.factory() as db:
+        db.execute(
+            sa.update(Job).where(Job.id == posting).values(url=url, location="Paris, France")
+        )
+        store.attach_pdf(
+            db, world.user, document, 1, a1_support.PDF, fit=FitResult.one_page, fit_step=0, pages=1
+        )
+        db.execute(sa.update(Document).where(Document.id == document).values(render_state="idle"))
+        db.commit()
+        app_id = service.start(db, world.user, posting, mode, False, now=AT).application.id
+    assert ask(factory, app_id, AT, mode=mode) == "waiting_documents"  # the panel runs
+    assert asyncio.run(panel.run(Fakes(world).steps(), panel_id)) == "done"
+    with world.factory() as db:
+        rebuilt = db.scalar(
+            sa.select(DocumentVersion).where(
+                DocumentVersion.document_id == document, DocumentVersion.number == 2
+            )
+        )
+        assert rebuilt is not None
+        assert (rebuilt.origin, rebuilt.pdf_sha256) == (Origin.panel, None)
+        assert db.get(Document, document).render_state is RenderState.queued
+
+    assert ask(factory, app_id, AT + timedelta(seconds=30), mode=mode) == "waiting_documents"
+    with world.factory() as db:
+        found = db.get(Application, app_id)
+        assert found is not None
+        assert (found.needs, found.document_versions) == ("documents:rendering", {})
+        store.attach_pdf(
+            db, world.user, document, 2, PDF_2, fit=FitResult.one_page, fit_step=0, pages=1
+        )
+        db.execute(sa.update(Document).where(Document.id == document).values(render_state="idle"))
+        db.commit()
+    assert sent_cv(ask(factory, app_id, AT + timedelta(seconds=60), mode=mode)) == PDF_2
+    with world.factory() as db:
+        found = db.get(Application, app_id)
+        assert found is not None
+        assert found.document_versions["cv"]["number"] == 2
+        assert db.get(DocumentVersion, rebuilt.id).content["headline"] == FIXED_HEADLINE
+
+
+@pytest.mark.parametrize("mode", [Mode.review, Mode.direct])
+def test_an_edit_then_apply_at_once_waits_for_the_edit_then_sends_it(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    api_app: FastAPI,  # noqa: F811
+    mode: Mode,
+) -> None:
+    """The person saves the CV through the documents' route and clicks Apply before its page is
+    drawn: the fill waits through the render's `queued` and `rendering` (the version snapshotted),
+    then sends the edit, never the version before it."""
+    _password(factory, person_a)
+    document = document_of(db, person_a, Kind.cv)
+    with TestClient(api_app, follow_redirects=False) as client:
+        api = Api(client)
+        token = api.login_token(person_a.email)
+        shown = api.get(f"/api/documents/{document.id}", token=token).json()
+        saved = api.request(
+            "PUT",
+            f"/api/documents/{document.id}/draft",
+            token=token,
+            json={**load(CONTENT[Kind.cv]), "headline": EDITED},
+            headers={"If-Match": str(shown["draft_revision"])},
+        )
+        assert saved.status_code == 200, saved.text
+    db.expire_all()
+    assert document_of(db, person_a, Kind.cv).render_state is RenderState.queued
+    app_id = started(db, person_a, mode)
+    assert ask(factory, app_id, AT, mode=mode) == "waiting_documents"
+
+    made, _ = store.snapshot(db, person_a.user_id, document.id, Origin.edited, at=AT)
+    assert (made.number, made.content["headline"]) == (2, EDITED)
+    db.commit()
+    set_render(db, document.id, RenderState.rendering)
+    assert ask(factory, app_id, AT + timedelta(seconds=30), mode=mode) == "waiting_documents"
+    assert application(db, app_id).document_versions == {}
+
+    land(db, person_a, document.id)
+    assert sent_cv(ask(factory, app_id, AT + timedelta(seconds=60), mode=mode)) == PDF_2
+    assert application(db, app_id).document_versions["cv"]["number"] == 2
 
 
 @pytest.mark.parametrize("kind", [Kind.cv, Kind.letter])
@@ -245,34 +431,78 @@ def test_the_run_sends_the_newer_rendered_version_over_one_approved_before(
     assert application(db, app_id).document_versions[kind.value]["number"] == 2
 
 
-def test_the_fill_places_the_latest_rendered_version_while_a_newer_one_renders(
+def test_the_fill_never_places_the_older_version_while_a_newer_one_is_drawn(
     db: Session, factory: sessionmaker[Session], person_a: Person, forms_base_url: str
 ) -> None:
     app_id = started(db, person_a)
-    second_version(db, person_a, Kind.cv)
+    document_id = second_version(db, person_a, Kind.cv)
     leases, form = FakeLeases(), run_ashby()
     svc = services(factory, form, leases, FakeAgent(why_answer), stub_base=forms_base_url)
+    assert fill(svc, app_id) == "waiting_documents"
+    assert (leases.acquired, form.placed) == ([], {})
+
+    land(db, person_a, document_id)
     assert fill(svc, app_id) == "ready"
-    assert form.placed[run.CV_NAME] == a1_support.PDF
-    assert application(db, app_id).document_versions["cv"]["number"] == 1
+    assert form.placed[run.CV_NAME] == PDF_2
+    assert application(db, app_id).document_versions["cv"]["number"] == 2
 
 
-def test_the_gate_refuses_a_fill_once_a_newer_version_is_rendered(
-    db: Session, factory: sessionmaker[Session], person_a: Person
+@pytest.mark.parametrize("state", [RenderState.queued, RenderState.rendering])
+def test_the_gate_refuses_a_fill_while_a_newer_version_is_drawn_and_once_it_is(
+    db: Session, factory: sessionmaker[Session], person_a: Person, state: RenderState
 ) -> None:
-    """The fill took version 1. While version 2 renders, version 1 is still what the documents
-    send and the gate lets it go; once version 2 is rendered the filled one is stale, whichever
-    an older release approved."""
+    """The fill took version 1. While version 2's render is queued or running the filled one may
+    be stale, whichever an older release approved: refused. A render that fails leaves version 1
+    the latest drawn, so the gate lets it go; a render that lands makes it stale for good."""
     app_id = started(db, person_a)
     assert isinstance(ask(factory, app_id, AT), run.Plan)
-    document_id = second_version(db, person_a, Kind.cv)
+    document_id = second_version(db, person_a, Kind.cv, state)
     approved_before(db, document_id, 1)
+    assert gate.documents_code(db, application(db, app_id)) == "documents_changed"
+    set_render(db, document_id, RenderState.idle, "render_failed")
     assert gate.documents_code(db, application(db, app_id)) is None
+    set_render(db, document_id, state)
+    assert gate.documents_code(db, application(db, app_id)) == "documents_changed"
     land(db, person_a, document_id)
     assert gate.documents_code(db, application(db, app_id)) == "documents_changed"
 
 
+@pytest.mark.parametrize("state", [RenderState.queued, RenderState.rendering])
+def test_an_approve_given_while_a_newer_version_is_drawn_is_refused(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    forms_base_url: str,
+    state: RenderState,
+) -> None:
+    app_id = ready(db, factory, person_a, forms_base_url)
+    second_version(db, person_a, Kind.cv, state)
+    decision = approve(factory, person_a, app_id)
+    assert (decision.passed, decision.code, decision.state) == (
+        False,
+        "documents_changed",
+        State.ready,
+    )
+    assert frozen(db, person_a.cv_version_id, person_a.letter_version_id) == [None, None]
+
+
 # --- a render that fails ends the wait ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("error", render_job.ERRORS)
+def test_a_render_that_fails_lets_the_run_send_the_latest_rendered_version(
+    db: Session, factory: sessionmaker[Session], person_a: Person, error: str
+) -> None:
+    """The render job puts a failed render back to `idle` with its code: version 2 has no PDF and
+    nothing is coming, so `documents.current` answers the latest rendered one."""
+    app_id = started(db, person_a)
+    document_id = second_version(db, person_a, Kind.cv)
+    assert ask(factory, app_id, AT) == "waiting_documents"
+    set_render(db, document_id, RenderState.idle, error)
+    plan = ask(factory, app_id, AT + timedelta(seconds=30))
+    assert isinstance(plan, run.Plan)
+    assert plan.pdfs[run.CV_NAME] == a1_support.PDF
+    assert application(db, app_id).document_versions["cv"]["number"] == 1
 
 
 @pytest.mark.parametrize("error", render_job.ERRORS)
@@ -304,6 +534,33 @@ def test_a_first_render_that_lands_is_sent(
 
 def test_the_bound_outlasts_two_render_jobs_at_their_ceiling() -> None:
     assert run.RENDER_WAIT_S >= 2 * render_job.JOB_TIMEOUT_S
+
+
+@pytest.mark.parametrize("state", [RenderState.queued, RenderState.rendering])
+@pytest.mark.parametrize("mode", [Mode.review, Mode.manual])
+def test_a_newer_render_that_never_ends_fails_the_application_at_the_bound(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    state: RenderState,
+    mode: Mode,
+    bound: timedelta,
+) -> None:
+    """Version 1 is drawn all along: at the bound the application ends `failed`, version 1 not
+    sent in its place."""
+    app_id = started(db, person_a)
+    db.execute(sa.update(Application).where(Application.id == app_id).values(mode=mode))
+    second_version(db, person_a, Kind.cv, state)
+    is_manual = mode is Mode.manual
+    assert ask(factory, app_id, AT, manual=is_manual) == "waiting_documents"
+    assert ask(factory, app_id, AT + bound - SECOND, manual=is_manual) == "waiting_documents"
+    assert application(db, app_id).state is State.queued
+    assert waits(db, app_id) == [({**RENDERING, "document": "cv"}, AT)]
+
+    assert ask(factory, app_id, AT + bound, manual=is_manual) == "failed"
+    ended(db, app_id)
+    assert ask(factory, app_id, AT + bound + SECOND, manual=is_manual) == "not_queued"
+    assert app_id not in run.due(db)
 
 
 @pytest.mark.parametrize("state", [RenderState.queued, RenderState.rendering])

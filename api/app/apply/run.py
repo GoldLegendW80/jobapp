@@ -16,16 +16,18 @@ BROWSER_SLOTS, two browsers at once, owner 2026-11-06), each on a lease naming i
    a letter the click asked for that ends without a version is `documents_not_written` too, so
    nothing is sent without it (owner, 2026-11-05: Apply writes them and then sends);
    a CV or a letter still being written keeps the application `queued` with
-   `needs` = `documents:<reason>`, and the tick asks again; a first version still being rendered
-   is waited for the same way (`documents:rendering`). A document that has a rendered version
-   sends its latest one, and a newer version still being rendered is not waited for: no version
-   is approved (documents D33, test_which_version_the_run_takes). A wait on a render ends
+   `needs` = `documents:<reason>`, and the tick asks again. A document sends its latest rendered
+   version, no version being approved (documents D33); while a render of it is queued or
+   running, whether a first version or a newer one (a save, a restore, the hiring panel's
+   rebuild: `Slot.awaits_render`), the run waits for it the same way (`documents:rendering`)
+   rather than fill the older one (test_which_version_the_run_takes). A wait on a render ends
    with the render: its PDF stored, or the render failed (back to idle with its code), after
    which `documents.current` answers as for any document (the latest rendered version, else
    none); a render still queued or running RENDER_WAIT_S after the wait began ends the
-   application `failed` with `documents_rendering`, before any lease. Nothing is refused on
-   content: the versions sent, their fit and their corrections are stored on the application
-   (`document_versions`) for the run report.
+   application `failed` with `documents_rendering`, before any lease. `documents_step` decides
+   this without writing; `documents_of` writes it. Nothing is refused on content: the versions
+   sent, their fit and their corrections are stored on the application (`document_versions`)
+   for the run report.
 3. The lease (purpose `apply_fill`, the adapter's hosts and the form's host only). Behind another
    person's lease the application stays `queued` with `needs` = `browser_queue` and an event with
    its place (written when the place changes); the tick asks again within the ticket's 60 s. A
@@ -355,11 +357,11 @@ RENDERING = f"documents:{documents.RENDERING}"
 RENDERING_CODE = "documents_rendering"
 
 
-def _render_wait_began(db: Session, application: Application, kind: str, now: datetime) -> datetime:
-    """When the application began to wait on the render of its `kind` document: the time of
-    that wait's `waiting` event, else `now`. Only a new fill attempt gets a new bound; polling,
-    a changed `needs` or releasing a dead browser lease does not restart the same wait."""
-    wanted = {"needs": RENDERING, "document": kind, "attempt": application.attempt}
+def _render_wait_start(db: Session, application: Application, kind: str) -> datetime | None:
+    """When this fill attempt began to wait on the render of its `kind` document: the time of
+    that wait's `waiting` event, None before it began. Only a new fill attempt gets a new bound;
+    polling, a changed `needs` or releasing a dead browser lease does not restart the same wait.
+    Reads only (`documents_of` writes the event)."""
     last = db.execute(
         sa.select(ApplicationEvent.at, ApplicationEvent.data)
         .where(
@@ -375,10 +377,7 @@ def _render_wait_began(db: Session, application: Application, kind: str, now: da
     # Legacy waits have no attempt marker: retain their original deadline conservatively.
     if last is not None and last.data.get("attempt", application.attempt) == application.attempt:
         return last.at
-    _event(db, application, "waiting", now, **wanted)
-    # `_wait` reads the last event next, and the sessions do not autoflush.
-    db.flush()
-    return now
+    return None
 
 
 def _wait(db: Session, application: Application, needs: str, now: datetime, **data: Any) -> None:
@@ -474,41 +473,93 @@ def _end(db: Session, application: Application, to: State, code: str, now: datet
     _event(db, application, "refused" if to is State.blocked else "ended", now, code=code)
 
 
+@dataclass(frozen=True)
+class DocumentsGo:
+    """Step 2 goes on with these documents."""
+
+    current: documents.Current
+
+
+@dataclass(frozen=True)
+class DocumentsWait:
+    """Step 2 keeps the application `queued` with `needs` (`documents:<reason>`) for its `kind`
+    document. A render wait (`needs` RENDERING) has its bound: `began`, when this attempt began
+    it, None until it has (the first ask begins it at its `now`)."""
+
+    needs: str
+    kind: str
+    began: datetime | None = None
+
+
+@dataclass(frozen=True)
+class DocumentsEnd:
+    """Step 2 ends the application: `state` (`blocked` or `failed`) with `code`."""
+
+    state: State
+    code: str
+
+
+def documents_step(
+    db: Session, application: Application, now: datetime, *, manual: bool = False
+) -> DocumentsGo | DocumentsWait | DocumentsEnd:
+    """Step 2's decision at `now`, read only: go on, wait, or end (the module text's step 2).
+    Writes nothing, so a caller that only looks (the tick) reads the same rule; `documents_of`
+    writes what it decides."""
+    current = documents.current(db, application.user_id, application.posting_id)
+    asked = frozenset() if manual else _asked(db, application)
+    if current.cv.version is None and current.cv.coming is None and not manual:
+        return DocumentsEnd(State.blocked, NOT_WRITTEN if "cv" in asked else "no_documents")
+    for kind, slot in (("cv", current.cv), ("letter", current.letter)):
+        if slot.coming is None or (slot.version is not None and not slot.awaits_render):
+            continue
+        needs = f"documents:{slot.coming}"
+        if needs != RENDERING:
+            return DocumentsWait(needs, kind)
+        began = _render_wait_start(db, application, kind)
+        if began is not None and (now - began).total_seconds() >= RENDER_WAIT_S:
+            return DocumentsEnd(State.failed, RENDERING_CODE)
+        return DocumentsWait(needs, kind, began)
+    if "letter" in asked and current.letter.version is None and current.letter.coming is None:
+        if _letter_gone(db, application, now):
+            return DocumentsEnd(State.blocked, NOT_WRITTEN)
+        return DocumentsWait(f"documents:{documents.WRITING}", "letter")
+    return DocumentsGo(current)
+
+
 def documents_of(
     db: Session, application: Application, now: datetime, *, manual: bool = False
 ) -> tuple[dict[str, bytes], str] | str:
     """Step 2: the PDFs to send by file name and the letter's text, with the versions recorded
     on the application (`document_versions`), or the code of why not yet or not at all
-    (`blocked`, `failed`, `waiting_documents`; the application is written as the code says).
-    Shared with One click Apply's agent (A19, applier.py)."""
+    (`blocked`, `failed`, `waiting_documents`; the application is written as `documents_step`
+    decided). Shared with One click Apply's agent (A19, applier.py)."""
+    step = documents_step(db, application, now, manual=manual)
+    if isinstance(step, DocumentsEnd):
+        _end(db, application, step.state, step.code, now)
+        return step.state.value
+    if isinstance(step, DocumentsWait):
+        if step.needs != RENDERING:
+            _wait(db, application, step.needs, now, document=step.kind)
+            return "waiting_documents"
+        if step.began is None:
+            _event(
+                db,
+                application,
+                "waiting",
+                now,
+                needs=RENDERING,
+                document=step.kind,
+                attempt=application.attempt,
+            )
+            # `_wait` reads the last event next, and the sessions do not autoflush.
+            db.flush()
+        # The bound's event is this wait's single event. A second one here would move its
+        # deadline when another waiting reason briefly took `needs`.
+        application.needs = step.needs
+        application.updated_at = now
+        return "waiting_documents"
     user_id = application.user_id
-    current = documents.current(db, user_id, application.posting_id)
-    asked = frozenset() if manual else _asked(db, application)
-    if current.cv.version is None and current.cv.coming is None and not manual:
-        _end(db, application, State.blocked, NOT_WRITTEN if "cv" in asked else "no_documents", now)
-        return "blocked"
-    for kind, slot in (("cv", current.cv), ("letter", current.letter)):
-        if slot.version is not None or slot.coming is None:
-            continue
-        needs = f"documents:{slot.coming}"
-        if needs == RENDERING:
-            began = _render_wait_began(db, application, kind, now)
-            if (now - began).total_seconds() >= RENDER_WAIT_S:
-                _end(db, application, State.failed, RENDERING_CODE, now)
-                return "failed"
-            # The clock helper owns this wait's single event. A second event here would
-            # move its deadline when another waiting reason briefly took `needs`.
-            application.needs = needs
-            application.updated_at = now
-        else:
-            _wait(db, application, needs, now, document=kind)
-        return "waiting_documents"
-    if "letter" in asked and current.letter.version is None and current.letter.coming is None:
-        if _letter_gone(db, application, now):
-            _end(db, application, State.blocked, NOT_WRITTEN, now)
-            return "blocked"
-        _wait(db, application, f"documents:{documents.WRITING}", now, document="letter")
-        return "waiting_documents"
+    current = step.current
     versions: dict[str, Any] = {}
     pdfs: dict[str, bytes] = {}
     letter_text = ""

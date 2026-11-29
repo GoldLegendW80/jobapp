@@ -3,20 +3,22 @@
 A version that went to a company is what the company received: it is never edited, rendered
 again, re-templated or deleted on its own (the trigger of 0015 refuses it below the code). No
 version is approved (D33, owner 2026-11-29): what is sent and frozen is the latest version whose
-page is drawn, whatever an older release wrote in `approved_at`. This module is the one place
-that decides which version that is, and what the apply module reads:
+page is drawn, whatever an older release wrote in `approved_at`, and an application waits for
+the page of a newer version while it is being drawn. This module is the one place that decides
+which version that is, and what the apply module reads:
 
 - `on_status`: registered with the jobs service when this module is imported, and called inside
   `set_status`, under the posting's row lock, after the event is written. A posting reaching
   `applied` by any path (the job page, a bulk change, the undo of a later status, a mail's
   status change, the apply module) freezes, per document, the latest rendered version, with the
-  reason `applied`; a newer version still being rendered then is not waited for. A document that
-  already has a frozen version keeps it: the sent version is the fact, and a status that goes
-  back to `applied` after an `interview` or an undo freezes nothing more, so a later edit never
-  becomes "what was sent". Leaving `applied` freezes and unfreezes nothing. The freeze commits or
-  rolls back with the status.
+  reason `applied`; a newer version still being rendered then is not waited for (a status
+  change does not wait). A document that already has a frozen version keeps it: the sent
+  version is the fact, and a status that goes back to `applied` after an `interview` or an undo
+  freezes nothing more, so a later edit never becomes "what was sent". Leaving `applied`
+  freezes and unfreezes nothing. The freeze commits or rolls back with the status.
 - `current`: what the apply module sends, the latest rendered version of the posting's CV and
-  letter, with the reason a document is not there yet.
+  letter, with the reason a document is not there yet, and whether a render in flight may draw
+  a newer one (`Slot.awaits_render`: the apply module waits for it, then sends that one).
 - `freeze`: the apply module attaches a version to a submission. It never refuses on content
   (an overflowing version, one with corrections, one with notes), and returns the version's fit
   and corrections for the run report. Freezing a frozen version changes nothing.
@@ -91,10 +93,18 @@ class Slot:
     """One document of the posting. `version` is the latest rendered version, else None.
     `coming` says a document is still on its way (a `GenerationWait` value, `WRITING` or
     `RENDERING`), whether or not an older version is there: the apply module waits on
-    `version is None and coming is not None`, ends `no_documents` on both None."""
+    `version is None and coming is not None` and on `awaits_render`, ends `no_documents` on
+    both None."""
 
     version: SentVersion | None
     coming: str | None
+
+    @property
+    def awaits_render(self) -> bool:
+        """A render of the document is queued or running while `version` is drawn: it may draw
+        a newer version (a save, a restore, the hiring panel's rebuild), so the apply module
+        waits for it rather than send `version`. A render that fails ends it (`coming` None)."""
+        return self.version is not None and self.coming == RENDERING
 
 
 @dataclass(frozen=True)

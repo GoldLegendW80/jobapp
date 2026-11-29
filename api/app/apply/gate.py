@@ -20,9 +20,9 @@ person's apply lock and the application's row lock, the checks of the spec in or
 5. `caps.check`: the person's pause, company caps, and Full auto's one per company rule and
    safety ceiling (A11; each refusal leaves the application `ready`);
 6. documents: `documents.current` returns the versions the hash covers, else `documents_changed`
-   (a newer version written since the fill: nothing frozen, nothing refused on content, in any
-   mode: the person's Like in Full auto or Apply click is the approval of the documents as they
-   are, owner 2026-11-09);
+   (a newer version written since the fill, or being drawn: nothing frozen, nothing refused on
+   content, in any mode: the person's Like in Full auto or Apply click is the approval of the
+   documents as they are, owner 2026-11-09);
 7. Full auto only: `full_auto.checks` (A13a: the fit threshold, a supported source, nothing left,
    no captcha, never apply in the posting's text; A13c: the check by model passed on the agent's
    free text, `model_check.code`).
@@ -437,8 +437,12 @@ def _version_ids(versions: dict[str, Any]) -> dict[str, str]:
 
 def documents_code(db: Session, application: Application) -> str | None:
     """`documents_changed` when `documents.current` no longer returns the versions filled (and
-    covered by the hash), else None. Nothing is refused on content."""
+    covered by the hash), or while a render that may draw a newer version of one is queued or
+    running (`Slot.awaits_render`: the one filled may be older), else None. Nothing is refused
+    on content."""
     found = documents.current(db, application.user_id, application.posting_id)
+    if found.cv.awaits_render or found.letter.awaits_render:
+        return "documents_changed"
     now_ids = {
         kind: str(slot.version.version_id)
         for kind, slot in (("cv", found.cv), ("letter", found.letter))
