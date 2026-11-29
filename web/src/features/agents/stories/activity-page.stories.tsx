@@ -6,6 +6,7 @@ import { AppAt } from "@/design-system/app-at";
 import {
   ASSESS_RUN_ID,
   FAILED_RUN_ID,
+  PARTIAL_RUN_ID,
   PRIVATE_RUN_ID,
   PRIVATE_STEPS,
   RUN_UNDER_WAY_ID,
@@ -97,6 +98,15 @@ export const AFailedRun: Story = {
     });
   },
   render: () => <AppAt path={`/activity/runs/${FAILED_RUN_ID}`} />,
+};
+
+/** As a job seeker, I want a run that did its work with a problem told from one that failed, with why on the run and on its steps, so that I know what is kept and what to do again. */
+export const ARunDoneWithAProblem: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeActivityApi();
+  },
+  render: () => <AppAt path={`/activity/runs/${PARTIAL_RUN_ID}`} />,
 };
 
 /** As a job seeker, I want to open a step's log, unfold a tool call and filter the lines, so that I see exactly what the agent read and did. */

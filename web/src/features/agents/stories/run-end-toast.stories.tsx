@@ -3,7 +3,11 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { Toaster } from "@/components/ui/sonner";
-import { FAILED_RUN, SWEEP_RUN } from "@/design-system/fixtures/activity";
+import {
+  FAILED_RUN,
+  PARTIAL_RUN,
+  SWEEP_RUN,
+} from "@/design-system/fixtures/activity";
 import { withApp } from "@/design-system/with-app";
 import type { WorkflowRunDetail } from "@/features/agents/api/activity-api";
 import { showRunEnd } from "@/features/agents/components/show-run-end";
@@ -29,7 +33,8 @@ const CANCELLED: WorkflowRunDetail = {
   status: "cancelled",
   reason: null,
 };
-const RUNS = [SEARCH, NOTHING_NEW, FAILED, CANCELLED];
+const PARTIAL: WorkflowRunDetail = { ...PARTIAL_RUN, id: "story-partial" };
+const RUNS = [SEARCH, PARTIAL, NOTHING_NEW, FAILED, CANCELLED];
 
 // Pinned in a Toaster of their own, so the Toaster of preview.tsx does not show them twice.
 function PinnedToasts({ runs }: { runs: WorkflowRunDetail[] }) {
@@ -46,7 +51,7 @@ function PinnedToasts({ runs }: { runs: WorkflowRunDetail[] }) {
       id="run-ends"
       containerAriaLabel="Run end toasts pinned for review"
       expand
-      visibleToasts={4}
+      visibleToasts={5}
     />
   );
 }
@@ -59,7 +64,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "On every page of the signed in app, a toast when one of the person's workflow runs ends: its workflow and status, what it was about, why it failed, how many postings a search added, and links to the run on Activity and to the new postings. The shell learns of the end from the Activity tab's count, read every 15 seconds while the page is visible. One toast per run: a run that ended before the page opened, or that another tab of this browser announced, shows none.",
+          "On every page of the signed in app, a toast when one of the person's workflow runs ends: its workflow and status, what it was about, why it failed or ended with a problem, how many postings a search added, and links to the run on Activity and to the new postings. The shell learns of the end from the Activity tab's count, read every 15 seconds while the page is visible. One toast per run: a run that ended before the page opened, or that another tab of this browser announced, shows none.",
       },
     },
   },

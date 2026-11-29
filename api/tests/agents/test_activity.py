@@ -864,7 +864,12 @@ def test_a_failed_run_says_why_in_its_first_failed_steps_words(
         refused = application(db, me, posting, state=State.refused_by_site).id
         db.commit()
     _run(factory, me, "apply_agent", 5, flow=runs.WorkflowRef("application", refused, "apply"))
-    assert _ending(api, alice, refused) == ("failure", "Application: Refused by the site", None)
+    assert _ending(api, alice, refused) == (
+        "failure",
+        "Application: The site showed errors after the click, so it did not accept the "
+        "application. Check the screenshot, then try again.",
+        None,
+    )
 
 
 def test_a_job_search_says_how_many_postings_it_added_and_why_it_stopped(
@@ -917,8 +922,9 @@ def test_a_job_search_says_how_many_postings_it_added_and_why_it_stopped(
             .values(status=SweepStatus.done, finished_at=T0 + timedelta(hours=2, minutes=30))
         )
         db.commit()
+    # It did its work with a problem: the sweep ended and stored what the others found.
     assert _ending(api, alice, partial) == (
-        "failure",
+        "partial",
         "Website search: The run took longer than its limit of 20 minutes and was stopped.",
         None,
     )

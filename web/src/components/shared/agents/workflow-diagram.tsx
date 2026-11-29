@@ -1,6 +1,7 @@
 import {
   Bot,
   ChevronDown,
+  CircleAlert,
   CircleCheck,
   CircleDashed,
   CircleSlash,
@@ -60,6 +61,7 @@ export type NodeStatus =
   | "queued"
   | "running"
   | "success"
+  | "partial"
   | "failure"
   | "skipped"
   | "cancelled";
@@ -116,6 +118,11 @@ const STATUSES: Record<
   },
   running: { icon: CircleDashed, className: "text-warning", words: "Running" },
   success: { icon: CircleCheck, className: "text-success", words: "Succeeded" },
+  partial: {
+    icon: CircleAlert,
+    className: "text-warning",
+    words: "Done with a problem",
+  },
   failure: { icon: CircleX, className: "text-destructive", words: "Failed" },
   skipped: {
     icon: CircleSlash,
@@ -135,6 +142,7 @@ const WORST: NodeStatus[] = [
   "running",
   "queued",
   "waiting",
+  "partial",
   "cancelled",
   "skipped",
   "success",

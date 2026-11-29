@@ -536,6 +536,71 @@ export const SWEEP_RUN: WorkflowRunDetail = {
   new_postings: 12,
 };
 
+export const PARTIAL_RUN_ID = "e3a7c1d9-2f4b-4a86-9c05-7b1d3e8f2a64";
+const SLOWED =
+  "LinkedIn asked the app to slow down, so its search stopped for this time. Postings saved before are kept.";
+
+/** A job search done with a problem (agents A14): one website stopped early, its postings kept,
+ * and the reader saved 3 of the 4 postings it was given. */
+export const PARTIAL_RUN: WorkflowRunDetail = {
+  ...SWEEP_RUN,
+  ...run(PARTIAL_RUN_ID, SEARCH, {
+    trigger: { kind: "recorded", words: "The schedule", node: "schedule" },
+    subject: { words: "Platform engineer in Lyon", job_id: null },
+    status: "partial",
+    created_at: ago(300),
+    started_at: ago(300),
+    finished_at: ago(290),
+    duration_s: 600,
+    agent_runs: 1,
+  }),
+  steps: [
+    {
+      id: "sweep-partial",
+      kind: "system",
+      node: "sweep",
+      name: "Sweep",
+      agent: null,
+      status: "success",
+      started_at: ago(300),
+      finished_at: ago(290),
+      duration_s: 600,
+      private: false,
+      note: "4 postings read, 0 left",
+    },
+    {
+      ...agentStep(
+        "5e1a9c3f",
+        "posting_reader",
+        "Posting reader",
+        "partial",
+        296,
+        220,
+      ),
+      note: "3 of 4 postings saved.",
+      reason: "3 of 4 postings saved.",
+    },
+    {
+      id: "source-linkedin",
+      kind: "system",
+      node: "sweep",
+      name: "www.linkedin.com",
+      agent: null,
+      status: "partial",
+      started_at: null,
+      finished_at: null,
+      duration_s: null,
+      private: false,
+      note: "47 found",
+      reason: SLOWED,
+    },
+  ],
+  input_tokens: 18200,
+  output_tokens: 2150,
+  reason: `www.linkedin.com: ${SLOWED}`,
+  new_postings: 47,
+};
+
 /** A week of activity, newest first. */
 export const WORKFLOW_RUNS: WorkflowRun[] = [
   RUN_UNDER_WAY,
@@ -554,6 +619,7 @@ export const WORKFLOW_RUNS: WorkflowRun[] = [
   ASSESS_RUN,
   FAILED_RUN,
   SWEEP_RUN,
+  PARTIAL_RUN,
   PRIVATE_RUN,
 ];
 
@@ -562,6 +628,7 @@ const RUN_STATUS: Record<FlowStatus, Run["status"]> = {
   queued: "queued",
   running: "running",
   success: "done",
+  partial: "done",
   failure: "failed",
   skipped: "cancelled",
   cancelled: "cancelled",
@@ -679,6 +746,7 @@ export function fakeActivityApi(
     ASSESS_RUN,
     FAILED_RUN,
     SWEEP_RUN,
+    PARTIAL_RUN,
     PRIVATE_RUN,
     ...(options.detail ? [options.detail] : []),
   ];
