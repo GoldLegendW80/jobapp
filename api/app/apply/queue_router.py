@@ -18,9 +18,10 @@
   true); a `held` item carries the end of its hold (`hold_until`); `now` is the server's
   time, so a countdown never reads the page's clock. A `queued` item says what it waits for in
   `needs`, which the tick keeps true for each one (apply A26, `run.refresh`): its documents
-  (`documents:<reason>`), its turn of the browser (`browser_line`), or the person's own session
-  there (`browser_yours`); in line, `place` is its place among the person's applications whose
-  documents are ready, oldest click first (1: the next), read with the items.
+  (`documents:<reason>`), its turn of the browser (`browser_line`), or the person's own sessions
+  there, which take every slot of theirs (`browser_yours`); in line, `place` is its place in
+  the person's line (`run.in_line`, the one the tick ranks), oldest click first (1: the next),
+  read with the items.
 - GET /api/apply/queue/count: how many wait for the person, for the app shell, and how many of
   them need the person before the form can go on (`needs_you`: `needs_person`, apply A10a's dot).
 - POST /api/apply/queue/{application_id}/reject `{skip_posting}`: Reject (A6's `gate.cancel`,

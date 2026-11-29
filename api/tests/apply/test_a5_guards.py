@@ -774,6 +774,16 @@ def _set(factory: sessionmaker[Session], application_id: uuid.UUID, **values: An
         other.commit()
 
 
+@pytest.fixture
+def documents_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The backlog's postings have no documents, which step 2 ends at once without a turn (A26);
+    the turns are what these tests read, so step 2 goes on for each of them."""
+    empty = run.documents.Slot(None, None)
+    go = run.DocumentsGo(run.documents.Current(empty, empty))
+    monkeypatch.setattr(run, "documents_step", lambda *args, **kwargs: go)
+
+
+@pytest.mark.usefixtures("documents_ready")
 def test_one_persons_backlog_never_keeps_another_out_and_people_alternate(
     db: Session, factory: sessionmaker[Session], person_a: Person, person_b: Person
 ) -> None:
@@ -797,6 +807,7 @@ def test_one_persons_backlog_never_keeps_another_out_and_people_alternate(
         assert run.due(other) == [a_ids[1]]
 
 
+@pytest.mark.usefixtures("documents_ready")
 def test_with_two_browser_slots_a_person_has_two_fills_and_another_still_has_theirs(
     db: Session, factory: sessionmaker[Session], person_a: Person, person_b: Person
 ) -> None:
@@ -813,6 +824,7 @@ def test_with_two_browser_slots_a_person_has_two_fills_and_another_still_has_the
         assert run.due(other) == [b_ids[0]]
 
 
+@pytest.mark.usefixtures("documents_ready")
 def test_a_person_an_admin_set_to_one_browser_has_one_fill_at_a_time(
     db: Session, factory: sessionmaker[Session], person_a: Person, person_b: Person
 ) -> None:
@@ -830,6 +842,7 @@ def test_a_person_an_admin_set_to_one_browser_has_one_fill_at_a_time(
         assert run.due(other, slots=1) == [a_ids[0], b_ids[0]]  # the ceiling holds
 
 
+@pytest.mark.usefixtures("documents_ready")
 def test_a_documents_wait_left_by_an_earlier_turn_keeps_no_application_out(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:

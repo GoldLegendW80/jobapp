@@ -19,14 +19,16 @@ BROWSER_SLOTS, two browsers at once, owner 2026-11-06), each on a lease naming i
    D33), once nothing newer is coming for it (`Slot.coming`): while a writing (the hiring panel
    included), a writing waiting on the person or a render of a CV or a letter is under way, over
    a rendered version or before the first, the application stays `queued` with `needs` =
-   `documents:<what is coming>` and the tick asks again (test_one_rule_for_one_document). So
+   `documents:<what is coming>`, and the tick asks its fill again once nothing is coming
+   (test_one_rule_for_one_document; until then the tick writes the wait itself, A26). So
    does a letter that follows its CV's writing until it is created (`_letter_follows`). Each
    wait lasts as long as what it waits for: a writing until its run ends, a writing waiting on
-   the person until the person acts; a render RENDER_WAIT_S from the first ask that saw THIS
-   render (`_render_wait_start`), then the application ends `failed` with
+   the person until the person acts; a render RENDER_WAIT_S from the first ask or tick that saw
+   THIS render (`_render_wait_start`), then the application ends `failed` with
    `documents_rendering`, before any lease. When what was coming ends without a newer version
    (a failed writing or render, a writing the person stopped), the latest rendered version is
-   sent. `documents_step` decides this without writing; `documents_of` writes it. Nothing is
+   sent. `documents_step` decides this without writing; `documents_of` writes it, and the tick
+   for an application it does not ask (`refresh`, through `_documents_wait`). Nothing is
    refused on content: the versions
    sent, their fit and their corrections are stored on the application (`document_versions`)
    for the run report.
