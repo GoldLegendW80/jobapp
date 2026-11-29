@@ -1,4 +1,4 @@
-"""Documents approved after the submission decision cannot be sent under the old approval."""
+"""A version drawn after the submission decision cannot be sent under the old approval."""
 
 from datetime import timedelta
 
@@ -17,7 +17,8 @@ from tests.apply.test_a6_recheck import at_the_dwell
 
 
 @pytest.mark.parametrize("kind", [Kind.cv, Kind.letter])
-@pytest.mark.parametrize("render", [RenderState.queued, RenderState.rendering, RenderState.idle])
+# A newer version still being drawn is not waited for: test_356_render_wait.py.
+@pytest.mark.parametrize("render", [RenderState.idle])
 @pytest.mark.parametrize("when", ["before_lease", "after_pacing", "during_dwell"])
 def test_review_approval_rechecks_current_documents(
     db: Session,
