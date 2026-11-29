@@ -66,10 +66,12 @@ class Pauses:
         self.clock, self.hold = clock, hold
         self.count = self.inside = self.most = 0
         self.at: list[datetime] = []
+        self.seconds: set[float] = set()
         self.waiting: asyncio.Queue[asyncio.Event] = asyncio.Queue()
 
     async def __call__(self, seconds: float) -> None:
         self.count += 1
+        self.seconds.add(seconds)
         self.inside += 1
         self.most = max(self.most, self.inside)
         if self.clock is not None:
@@ -366,6 +368,7 @@ def test_a_panel_finding_the_runs_all_active_waits_and_the_tick_leaves_it_the_fr
     assert (found.screen_before, found.screen_after, found.rebuilt_version) == ("REJECT", "PASS", 2)
     assert waited >= 1
     assert pauses.most == 1  # one run of the job waits at a time, the others in the process
+    assert pauses.seconds == {who.context().cancel_poll_s}
     assert ticks
     assert all(started == [] for started in ticks)
     [queued] = _generations(who, id=click)
@@ -475,6 +478,42 @@ def test_a_job_cancelled_as_a_waiting_reviewer_s_run_is_written_fails_that_run(
     [written] = _panel_runs(who)
     assert (written.status, written.error) == (RunStatus.failed, runs.STOPPED)
     assert _active(who) == runs.ACTIVE_PER_USER - 1
+
+
+def test_the_merge_and_the_screen_after_wait_for_a_free_run_too(
+    factory: sessionmaker[Session], migrated_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The person's runs are all taken when the merge is due, and again when the screen after
+    is due: each waits for a free run and runs, and the panel ends whole."""
+    who = _who(factory, migrated_url, "e2e-d34-merge@example.org")
+    _, _, panel_id = _written(who)
+    screen = panel.ROLE_OF["screen"].agent
+    hold_at = {panel.MERGE_AGENT: 1, screen: 2}  # the merge's first try, the screen after's
+    tries: dict[str, int] = {}
+    holders: deque[uuid.UUID] = deque()
+    create_run = runs.create_run
+
+    def taken_first(db: Session, user_id: uuid.UUID, agent: str, *args: Any, **kwargs: Any) -> Any:
+        tries[agent] = tries.get(agent, 0) + 1
+        if hold_at.get(agent) == tries[agent]:
+            holders.extend(_hold(who, runs.ACTIVE_PER_USER - runs.count_active(db, user_id)))
+        return create_run(db, user_id, agent, *args, **kwargs)
+
+    monkeypatch.setattr(runs, "create_run", taken_first)
+    clock = Clock(AT + timedelta(minutes=5))
+    pauses = Pauses(hold=True)
+    monkeypatch.setattr(panel, "_pause", pauses)
+
+    async def scenario() -> tuple[str, int]:
+        job = asyncio.create_task(panel.job(_on(who, clock), panel_id, scripts=SCREEN_TWICE))
+        return await _drive(job, pauses, lambda: _end(who, holders.popleft()))
+
+    assert asyncio.run(scenario()) == ("done", 2)
+    found = _panel(who, panel_id)
+    assert (found.screen_after, found.failed, found.rebuilt_version) == ("PASS", [], 2)
+    ended = {(one.agent, one.status) for one in _panel_runs(who)}
+    assert {(panel.MERGE_AGENT, RunStatus.done), (screen, RunStatus.done)} <= ended
+    assert len(_panel_runs(who)) == len(panel.ROLES) + 2
 
 
 # --- the rebuild's writer -----------------------------------------------------------------

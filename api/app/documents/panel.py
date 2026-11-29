@@ -20,13 +20,13 @@ whose job was lost (`turns`).
 screen after) that cannot be created because the person's runs are all active
 (`runs.ActiveRunsError`) waits for a free one and tries again (`RunWait`), for a try that starts
 within A13's bound (`waits_s` after the job's start); past it, it is recorded as before (a
-reviewer missing `busy`, the rebuild `rebuild_busy`). The job's runs wait one at a time, in the
-order they asked: only the first reads the person's count, every `cancel_poll_s`. A job
+reviewer missing `busy`, the rebuild `rebuild_busy`). The job's runs wait one at a time: only
+one reads the person's count, every `cancel_poll_s`, the others wait in this process. A job
 cancelled while a run waits has created nothing, and fails a run created as it is cancelled
 (`_release`). While a panel of the person is to run (started, or waiting its turn), the
 documents tick starts a click's writer only when no other run of the person is active beside the
 panel's (`tick_may_start`): the runs that free up go to the panel, the writers keep the person's
-fourth run, and a posting's letter still starts at its CV's panel's end, before the next panel.
+fourth run, and a posting's letter still starts at its CV's panel's end.
 
 **The job** (`run`), outside any transaction but its own short ones:
 1. The document's text in reading order (`document_text`: the content's printed fields, the
@@ -615,7 +615,7 @@ def _has_room(sessions: sessionmaker[Session], user_id: uuid.UUID) -> bool:
 class RunWait:
     """The person's runs (module docstring, D34): `take` creates a run of the panel, and while
     the person's runs are all active waits for a free one and tries again, for a try that starts
-    before `until`. One run of the job waits at a time (`_turn`, first come first served)."""
+    before `until`. One run of the job waits at a time (`_turn`)."""
 
     sessions: sessionmaker[Session]
     clock: Callable[[], datetime]
@@ -685,7 +685,7 @@ class RuntimeCall:
     panel_id: uuid.UUID | None = None
     # Agents A13: a run refused as busy waits for a try by this time only (`job`, `waits_s`).
     waits_until: datetime | None = None
-    # D34: a run the person's runs leave no room for waits here; None, it is missing at once.
+    # D34: a run the person's runs leave no room for waits here (`job`); None: no wait.
     room: RunWait | None = None
 
     def _script(self, agent: str) -> str | None:
@@ -1230,7 +1230,7 @@ class Steps:
     after: Callable[[uuid.UUID | None, str], Awaitable[None]] | None = None
     # Queue the person's next panel (its turn) once this one gives the slot away.
     handover: Callable[[uuid.UUID], Awaitable[None]] | None = None
-    # D34: the rebuild's writer waits here for a free run; None, it is `rebuild_busy` at once.
+    # D34: the rebuild's writer waits here for a free run (`job`); None: no wait.
     room: RunWait | None = None
 
 
