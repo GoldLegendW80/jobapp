@@ -16,9 +16,10 @@ BROWSER_SLOTS, two browsers at once, owner 2026-11-06), each on a lease naming i
    a letter the click asked for that ends without a version is `documents_not_written` too, so
    nothing is sent without it (owner, 2026-11-05: Apply writes them and then sends);
    a CV or a letter still being written keeps the application `queued` with
-   `needs` = `documents:<reason>`, and the tick asks again. An approved version whose render is
-   queued or running is waited for the same way (`documents:rendering`), and the older rendered
-   one is not filled in its place (test_which_version_the_run_takes). A wait on a render ends
+   `needs` = `documents:<reason>`, and the tick asks again; a first version still being rendered
+   is waited for the same way (`documents:rendering`). A document that has a rendered version
+   sends its latest one, and a newer version still being rendered is not waited for: no version
+   is approved (documents D33, test_which_version_the_run_takes). A wait on a render ends
    with the render: its PDF stored, or the render failed (back to idle with its code), after
    which `documents.current` answers as for any document (the latest rendered version, else
    none); a render still queued or running RENDER_WAIT_S after the wait began ends the
@@ -301,7 +302,6 @@ def _version_record(version: documents.SentVersion) -> dict[str, Any]:
         "version_id": str(version.version_id),
         "document_id": str(version.document_id),
         "number": version.number,
-        "approved": version.approved,
         "fit": version.fit.value if version.fit is not None else None,
         "fit_step": version.fit_step,
         "pages": version.pages,
@@ -488,12 +488,9 @@ def documents_of(
         _end(db, application, State.blocked, NOT_WRITTEN if "cv" in asked else "no_documents", now)
         return "blocked"
     for kind, slot in (("cv", current.cv), ("letter", current.letter)):
-        if slot.version is None and slot.coming is not None:
-            needs = f"documents:{slot.coming}"
-        elif slot.awaits_render:
-            needs = RENDERING
-        else:
+        if slot.version is not None or slot.coming is None:
             continue
+        needs = f"documents:{slot.coming}"
         if needs == RENDERING:
             began = _render_wait_began(db, application, kind, now)
             if (now - began).total_seconds() >= RENDER_WAIT_S:
