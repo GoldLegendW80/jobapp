@@ -26,6 +26,8 @@ const itemSchema = postingSchema.extend({
   email: z.boolean(),
   seen: z.string(),
   notices: noticesSchema.optional(),
+  /** A28: the person's other applications to the same company, this click's other postings too. */
+  same_company: z.array(z.string()).optional(),
 });
 export type BulkItem = z.infer<typeof itemSchema>;
 

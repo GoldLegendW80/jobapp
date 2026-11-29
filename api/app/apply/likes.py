@@ -45,7 +45,9 @@ asked, which the application keeps (`documents_asked`), in the same transaction.
 for them as for a Like; an asked document that ends without a version (its writer failed, or the
 person stopped it) ends the application `blocked` with `documents_not_written` before anything is
 filled (apply/run.py, `prepare`). The click stays the approval of a `direct` item (CLAUDE.md rule
-4), and a Review first item still waits for the person's Approve once filled.
+4), and a Review first item still waits for the person's Approve once filled. The click says the
+person's other applications to the same company and is never refused for it (apply A28,
+`same_company.py`).
 """
 
 import logging
@@ -266,5 +268,5 @@ def on_apply(
     asked = ask_documents(db, user_id, posting.id, now)
     return service.start(
         db, user_id, posting.id, mode, dry_run, now=now, stub_base=stub_base, documents=asked,
-        agent_review=agent_review,
+        agent_review=agent_review, say_same_company=True,
     )  # fmt: skip

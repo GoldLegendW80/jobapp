@@ -39,7 +39,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.apply import failures, full_auto, gate, likes, service
+from app.apply import failures, full_auto, gate, likes, same_company, service
 from app.apply.models import (
     AnswerSource,
     Application,
@@ -112,6 +112,7 @@ class QueueItem(ApplicationOut):
     documents: dict[str, DocumentCheckOut]
     documents_review: bool
     reason: ReasonOut | None
+    same_company: tuple[str, ...] = ()  # A28: the person's other applications to the company
     rehearsal: bool
     hold_until: datetime | None
     # A20: Review first's apply agent: the person confirms the list on the job page.
@@ -342,6 +343,7 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
     ).all()
     ids = [application.id for application, _, _ in rows]
     shots = _shots(db, user.id, ids)
+    said = same_company.of_queue(db, user.id, rows, deps.clock(request))
     left = _left(db, user.id, ids)
     refused = _refused_decisions(db, user.id, ids)
     from app.apply import confirm
@@ -373,6 +375,7 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
                 and bool(versions)
                 and gate.documents_need_review(versions),
                 reason=_reason(application, refused),
+                same_company=tuple(said.get(application.id, ())),
                 rehearsal=application.state is S.rehearsed,
                 hold_until=(
                     full_auto.hold_until(db, application) if application.state is S.held else None

@@ -220,6 +220,57 @@ describe("starting", () => {
     expect(api.started).toBe(0);
   });
 
+  it("says the person's other application to the same company with the click's answer, and goes on (A28)", async () => {
+    const api = fakeApply({ application: null });
+    api.startWarnings = [
+      {
+        code: "same_company",
+        sentence:
+          "You also apply to Example Robotics SA with Ingénieur Robotique.",
+      },
+      { code: "never_apply_role", sentence: "Your rules exclude this role." },
+    ];
+    const { user, section } = await openSection();
+    await user.click(
+      await within(section).findByRole("button", { name: "Apply" }),
+    );
+    const said = await within(section).findByRole("list", {
+      name: "Your other applications to this company",
+    });
+    expect(
+      within(said)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
+      "You also apply to Example Robotics SA with Ingénieur Robotique.",
+    ]);
+    // A sentence, never a stop: the application started and nothing asks for a confirmation.
+    expect(api.started).toBe(1);
+    expect(
+      await within(section).findByText(/Waiting for a browser/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(section).not.toHaveTextContent("Your rules exclude this role.");
+    expect(said.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("says nothing of other applications when the click's answer names none", async () => {
+    const api = fakeApply({ application: null });
+    const { user, section } = await openSection();
+    await user.click(
+      await within(section).findByRole("button", { name: "Apply" }),
+    );
+    expect(
+      await within(section).findByText(/Waiting for a browser/),
+    ).toBeInTheDocument();
+    expect(api.started).toBe(1);
+    expect(
+      within(section).queryByRole("list", {
+        name: "Your other applications to this company",
+      }),
+    ).toBeNull();
+  });
+
   it("comes back to a fill in progress and follows it to the review", async () => {
     const api = fakeApply({
       application: fakeApplication("filling"),
