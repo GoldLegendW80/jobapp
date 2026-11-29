@@ -17,7 +17,8 @@ What it holds, on the pinned SDK and CLI:
 - the document is assembled from what the model stored, through the real tool calls;
 - a `read_document` result of 30,000 French characters, and one of 40,000 UTF-8 bytes of
   Chinese, arrive whole and inline (A6): not cut, not replaced by a file reference;
-- MAX_MCP_OUTPUT_TOKENS is absent from the environment the CLI inherits.
+- the CLI runs with the limit `runner.build_env` sets (150,000 tokens since jobs J43, above its
+  default of 25,000), and a page's image still arrives whole.
 
     cd api && JOBAPP_REAL_CLI_STUB=1 TEST_DATABASE_URL=... uv run --native-tls pytest \
         tests/ingestion/test_transcribe_real_cli.py -p no:cacheprovider -s
