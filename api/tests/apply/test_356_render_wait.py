@@ -97,10 +97,14 @@ def document_of(db: Session, person: Person, kind: Kind) -> Document:
 def set_render(
     db: Session, document_id: uuid.UUID, state: RenderState, error: str | None = None
 ) -> None:
+    # A render asked for is of the draft's revision, as `render_job.mark_queued` writes it.
+    revision = (
+        Document.draft_revision if state is not RenderState.idle else Document.render_revision
+    )
     db.execute(
         sa.update(Document)
         .where(Document.id == document_id)
-        .values(render_state=state, render_error=error)
+        .values(render_state=state, render_error=error, render_revision=revision)
     )
     db.commit()
     db.expire_all()
@@ -187,7 +191,37 @@ def bare_application(
 
 
 def waits(db: Session, application_id: uuid.UUID) -> list[tuple[dict[str, object], object]]:
-    return [(e.data, e.at) for e in events(db, application_id) if e.kind == "waiting"]
+    """The waits, without the render's revision (`revisions` reads it)."""
+    return [
+        ({k: v for k, v in e.data.items() if k != "revision"}, e.at)
+        for e in events(db, application_id)
+        if e.kind == "waiting"
+    ]
+
+
+def revisions(db: Session, application_id: uuid.UUID) -> list[object]:
+    """The render revision of each render wait, in order."""
+    return [
+        e.data.get("revision")
+        for e in events(db, application_id)
+        if e.kind == "waiting" and e.data.get("needs") == run.RENDERING
+    ]
+
+
+def edit_and_queue(db: Session, person: Person, kind: Kind, number: int) -> uuid.UUID:
+    """The person saves an edit: version `number` without its PDF and its render queued at the
+    new draft revision, as the documents' route does (`render_job.mark_edited`)."""
+    document = document_of(db, person, kind)
+    draft = {**document.draft, "headline": f"Headline of version {number}"}
+    store.save_draft(
+        db, person.user_id, document.id, draft, document.draft_revision, Author.user, at=AT
+    )
+    made, _ = store.snapshot(db, person.user_id, document.id, Origin.edited, at=AT)
+    assert made.number == number
+    render_job.mark_edited(db, person.user_id, document.id)
+    db.commit()
+    db.expire_all()
+    return document.id
 
 
 def ended(db: Session, application_id: uuid.UUID) -> Application:
@@ -222,37 +256,28 @@ def test_current_answers_the_latest_rendered_version_whatever_was_approved(
         approved_before(db, document_id, approved)
     now = documents.current(db, person_a.user_id, person_a.posting_id)
     assert now.cv.version is not None
-    assert (now.cv.version.number, now.cv.coming, now.cv.awaits_render) == (
-        1,
-        documents.RENDERING,
-        True,
-    )
+    assert (now.cv.version.number, now.cv.coming) == (1, documents.RENDERING)
     land(db, person_a, document_id)
     after = documents.current(db, person_a.user_id, person_a.posting_id)
     assert after.cv.version is not None
-    assert (after.cv.version.number, after.cv.coming, after.cv.awaits_render) == (2, None, False)
+    assert (after.cv.version.number, after.cv.coming) == (2, None)
 
 
 def test_current_says_when_a_newer_version_is_being_drawn(
     db: Session, person_a: Person, other_url: str
 ) -> None:
-    """`Slot.awaits_render`: a render queued or running while an older version is drawn. A render
-    that fails ends it; a first version being drawn is a plain wait (no version yet)."""
+    """`Slot.coming` is `rendering` while a render is queued or running over a drawn version, or
+    before the first; a render that fails ends it."""
     document_id = second_version(db, person_a, Kind.cv, RenderState.rendering)
     now = documents.current(db, person_a.user_id, person_a.posting_id)
-    assert (now.cv.awaits_render, now.letter.awaits_render) == (True, False)
+    assert (now.cv.coming, now.letter.coming) == (documents.RENDERING, None)
     set_render(db, document_id, RenderState.idle, "render_failed")
     after = documents.current(db, person_a.user_id, person_a.posting_id)
-    assert after.cv.awaits_render is False
     assert after.cv.version is not None
     assert (after.cv.version.number, after.cv.coming) == (1, None)
     _, _, posting = bare_application(db, person_a, other_url, RenderState.queued)
     first = documents.current(db, person_a.user_id, posting)
-    assert (first.cv.version, first.cv.coming, first.cv.awaits_render) == (
-        None,
-        documents.RENDERING,
-        False,
-    )
+    assert (first.cv.version, first.cv.coming) == (None, documents.RENDERING)
 
 
 # --- a newer version being drawn is waited for ---------------------------------------------------
@@ -331,10 +356,14 @@ def test_the_step_decides_without_writing_and_documents_of_writes_it(
     it writes nothing, and the application stays queued until `documents_of` acts."""
     app_id = started(db, person_a)
     second_version(db, person_a, Kind.cv, RenderState.rendering)
+    revision = document_of(db, person_a, Kind.cv).render_revision
+    assert revision is not None
     with factory() as session:
         found = session.get(Application, app_id)
         assert found is not None
-        assert run.documents_step(session, found, AT) == run.DocumentsWait(run.RENDERING, "cv")
+        assert run.documents_step(session, found, AT) == run.DocumentsWait(
+            run.RENDERING, "cv", None, revision
+        )
         assert (list(session.new), list(session.dirty)) == ([], [])
     assert waits(db, app_id) == []
 
@@ -344,7 +373,7 @@ def test_the_step_decides_without_writing_and_documents_of_writes_it(
         assert found is not None
         later = AT + SECOND + bound
         assert run.documents_step(session, found, later - SECOND) == run.DocumentsWait(
-            run.RENDERING, "cv", AT + SECOND
+            run.RENDERING, "cv", AT + SECOND, revision
         )
         assert run.documents_step(session, found, later) == run.DocumentsEnd(
             State.failed, run.RENDERING_CODE
@@ -352,6 +381,7 @@ def test_the_step_decides_without_writing_and_documents_of_writes_it(
         assert (list(session.new), list(session.dirty)) == ([], [])
     assert application(db, app_id).state is State.queued
     assert waits(db, app_id) == [({**RENDERING, "document": "cv"}, AT + SECOND)]
+    assert revisions(db, app_id) == [revision]
 
 
 @pytest.mark.parametrize("mode", [Mode.review, Mode.direct])
@@ -691,4 +721,87 @@ def test_a_genuinely_new_attempt_starts_a_new_bound(
     ]
     assert ask(factory, app_id, again + bound - SECOND) == "waiting_documents"
     assert ask(factory, app_id, again + bound) == "failed"
+    ended(db, app_id)
+
+
+# --- each render's hour starts with that render (review of #909, round 2) -----------------------
+
+
+def went_on(factory: sessionmaker[Session], application_id: uuid.UUID, now: datetime) -> None:
+    """Step 2 went on and the fill now waits for the browser, as `fill` writes it."""
+    with factory() as session:
+        run._wait(session, application(session, application_id), "browser_queue", now, position=2)
+        session.commit()
+
+
+@pytest.mark.parametrize("mode", [Mode.review, Mode.direct])
+def test_a_render_asked_after_step_2_went_on_has_its_own_hour(
+    db: Session, factory: sessionmaker[Session], person_a: Person, mode: Mode, bound: timedelta
+) -> None:
+    """Version 2's render is waited for at AT, lands, and the run goes on; two hours later the
+    person saves an edit while the application still waits for the browser. That render (a new
+    revision) is waited for from its own first ask, not failed for the hour of the first one."""
+    app_id = started(db, person_a, mode)
+    document_id = second_version(db, person_a, Kind.cv, RenderState.queued)
+    assert ask(factory, app_id, AT, mode=mode) == "waiting_documents"
+    land(db, person_a, document_id)
+    assert sent_cv(ask(factory, app_id, AT + 30 * SECOND, mode=mode)) == PDF_2
+
+    later = AT + 2 * bound
+    edit_and_queue(db, person_a, Kind.cv, 3)
+    assert ask(factory, app_id, later, mode=mode) == "waiting_documents"
+    assert ask(factory, app_id, later + bound - SECOND, mode=mode) == "waiting_documents"
+    assert application(db, app_id).state is State.queued
+    assert waits(db, app_id) == [
+        ({**RENDERING, "document": "cv"}, AT),
+        ({**RENDERING, "document": "cv"}, later),
+    ]
+    first, second = revisions(db, app_id)
+    assert first != second
+    assert ask(factory, app_id, later + bound, mode=mode) == "failed"
+    ended(db, app_id)
+
+
+def test_a_render_of_the_same_draft_after_step_2_went_on_has_its_own_hour(
+    db: Session, factory: sessionmaker[Session], person_a: Person, bound: timedelta
+) -> None:
+    """A render that failed, then the run went on to wait for the browser; hours later a Render
+    click asks again for the same draft revision. Step 2 went on in between, so it is another
+    render, with its own hour."""
+    app_id = started(db, person_a)
+    document_id = second_version(db, person_a, Kind.cv, RenderState.queued)
+    assert ask(factory, app_id, AT) == "waiting_documents"
+    set_render(db, document_id, RenderState.idle, "render_failed")
+    assert isinstance(ask(factory, app_id, AT + SECOND), run.Plan)
+    went_on(factory, app_id, AT + 2 * SECOND)
+
+    later = AT + 2 * bound
+    render_job.mark_queued(db, person_a.user_id, document_id, bounded=False)
+    db.commit()
+    assert ask(factory, app_id, later) == "waiting_documents"
+    assert ask(factory, app_id, later + bound - SECOND) == "waiting_documents"
+    first, second = revisions(db, app_id)
+    assert first == second
+    assert ask(factory, app_id, later + bound) == "failed"
+    ended(db, app_id)
+
+
+def test_a_lost_render_sent_again_keeps_its_hour(
+    db: Session, factory: sessionmaker[Session], person_a: Person, bound: timedelta
+) -> None:
+    """The render's job is lost and `resend_queued` sends the same revision again (the row only
+    stays `queued`), a Render click asks for it again, and the letter's needs come and go: the
+    hour that began at the first ask is kept."""
+    app_id = started(db, person_a)
+    document_id = second_version(db, person_a, Kind.cv, RenderState.queued)
+    assert ask(factory, app_id, AT) == "waiting_documents"
+    _, fresh = render_job.mark_queued(db, person_a.user_id, document_id, bounded=False)
+    db.commit()
+    assert fresh is False
+    with factory() as session:
+        run._wait(session, application(session, app_id), "documents:writing", AT + SECOND)
+        session.commit()
+    assert ask(factory, app_id, AT + bound - SECOND) == "waiting_documents"
+    assert ask(factory, app_id, AT + bound) == "failed"
+    assert len(revisions(db, app_id)) == 1
     ended(db, app_id)

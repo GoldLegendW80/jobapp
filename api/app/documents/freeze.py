@@ -3,9 +3,9 @@
 A version that went to a company is what the company received: it is never edited, rendered
 again, re-templated or deleted on its own (the trigger of 0015 refuses it below the code). No
 version is approved (D33, owner 2026-11-29): what is sent and frozen is the latest version whose
-page is drawn, whatever an older release wrote in `approved_at`, and an application waits for
-the page of a newer version while it is being drawn. This module is the one place that decides
-which version that is, and what the apply module reads:
+page is drawn, whatever an older release wrote in `approved_at`, and an application waits while
+anything newer is coming (SPEC-apply, step 2). This module is the one place that decides which
+version that is, and what the apply module reads:
 
 - `on_status`: registered with the jobs service when this module is imported, and called inside
   `set_status`, under the posting's row lock, after the event is written. A posting reaching
@@ -17,8 +17,8 @@ which version that is, and what the apply module reads:
   freezes nothing more, so a later edit never becomes "what was sent". Leaving `applied`
   freezes and unfreezes nothing. The freeze commits or rolls back with the status.
 - `current`: what the apply module sends, the latest rendered version of the posting's CV and
-  letter, with the reason a document is not there yet, and whether a render in flight may draw
-  a newer one (`Slot.awaits_render`: the apply module waits for it, then sends that one).
+  letter, and what is still coming for each, over that version or with none yet (`Slot.coming`:
+  the apply module waits for it, then sends the latest rendered version).
 - `freeze`: the apply module attaches a version to a submission. It never refuses on content
   (an overflowing version, one with corrections, one with notes), and returns the version's fit
   and corrections for the run report. Freezing a frozen version changes nothing.
@@ -49,6 +49,7 @@ from app.documents.models import (
     FitResult,
     FreezeReason,
     GenerationStatus,
+    GenerationTrigger,
     Kind,
     PanelStatus,
     RenderState,
@@ -59,11 +60,13 @@ from app.jobs.models import Job, JobFile, JobStatus
 
 logger = logging.getLogger("app.documents")
 
-# Why a document is not there yet (`Slot.coming`): a generation waiting has its own
+# What is still coming for a document (`Slot.coming`): a generation waiting has its own
 # `GenerationWait` value (credential, base_cv, or one stored before D29 or D30); these two are the
 # others.
-WRITING = "writing"  # a generation is queued or running
+WRITING = "writing"  # a generation is queued or running, or the hiring panel runs
 RENDERING = "rendering"  # the draft is queued or being rendered
+# An `auto` generation not started never starts (D29) and the documents tick cancels it.
+_NEVER_STARTS = (GenerationStatus.waiting, GenerationStatus.queued)
 
 
 @dataclass(frozen=True)
@@ -91,20 +94,13 @@ class SentVersion:
 @dataclass(frozen=True)
 class Slot:
     """One document of the posting. `version` is the latest rendered version, else None.
-    `coming` says a document is still on its way (a `GenerationWait` value, `WRITING` or
-    `RENDERING`), whether or not an older version is there: the apply module waits on
-    `version is None and coming is not None` and on `awaits_render`, ends `no_documents` on
-    both None."""
+    `coming` is what may still make a newer one, over `version` or with none yet: a writing
+    (`WRITING`, the hiring panel's included), one waiting on the person (a `GenerationWait`
+    value), or a render (`RENDERING`); None when nothing is. The apply module waits while it is
+    not None and sends `version` once it is; both None is `no_documents`."""
 
     version: SentVersion | None
     coming: str | None
-
-    @property
-    def awaits_render(self) -> bool:
-        """A render of the document is queued or running while `version` is drawn: it may draw
-        a newer version (a save, a restore, the hiring panel's rebuild), so the apply module
-        waits for it rather than send `version`. A render that fails ends it (`coming` None)."""
-        return self.version is not None and self.coming == RENDERING
 
 
 @dataclass(frozen=True)
@@ -147,6 +143,9 @@ def _sent(version: DocumentVersion, kind: Kind) -> SentVersion:
 
 def _coming(db: Session, user_id: uuid.UUID, document: Document) -> str | None:
     generation = store.open_generation(db, user_id, document.id)
+    auto = generation is not None and generation.trigger is GenerationTrigger.auto
+    if auto and generation.status in _NEVER_STARTS:
+        generation = None
     if generation is not None:
         if generation.status is GenerationStatus.waiting and generation.wait_reason is not None:
             return generation.wait_reason.value

@@ -20,9 +20,9 @@ person's apply lock and the application's row lock, the checks of the spec in or
 5. `caps.check`: the person's pause, company caps, and Full auto's one per company rule and
    safety ceiling (A11; each refusal leaves the application `ready`);
 6. documents: `documents.current` returns the versions the hash covers, else `documents_changed`
-   (a newer version written since the fill, or being drawn: nothing frozen, nothing refused on
-   content, in any mode: the person's Like in Full auto or Apply click is the approval of the
-   documents as they are, owner 2026-11-09);
+   (a newer version drawn since the fill, or anything newer still coming, `Slot.coming`:
+   nothing frozen, nothing refused on content, in any mode: the person's Like in Full auto or
+   Apply click is the approval of the documents as they are, owner 2026-11-09);
 7. Full auto only: `full_auto.checks` (A13a: the fit threshold, a supported source, nothing left,
    no captcha, never apply in the posting's text; A13c: the check by model passed on the agent's
    free text, `model_check.code`).
@@ -114,8 +114,9 @@ SENTENCES = {
     "authorisation_used": "This approval was already used.",
     "authorisation_expired": "This approval expired. Check the answers and approve again.",
     "documents_changed": (
-        "A newer version of your documents was written after this form was filled, so nothing "
-        "was sent. Cancel this application and apply again to send the new version."
+        "Your documents changed after this form was filled, or one of them is still being "
+        "written or drawn, so nothing was sent. Once they are ready, cancel this application and "
+        "apply again to send the latest version."
     ),
     # No gate refuses with it since 2026-11-09: kept so a stored refusal still reads.
     "documents_review": "Your documents need a look before they are sent.",
@@ -437,11 +438,11 @@ def _version_ids(versions: dict[str, Any]) -> dict[str, str]:
 
 def documents_code(db: Session, application: Application) -> str | None:
     """`documents_changed` when `documents.current` no longer returns the versions filled (and
-    covered by the hash), or while a render that may draw a newer version of one is queued or
-    running (`Slot.awaits_render`: the one filled may be older), else None. Nothing is refused
-    on content."""
+    covered by the hash), or while anything newer is coming for a document (`Slot.coming`: a
+    writing, the hiring panel, one waiting on the person, a render), else None. Nothing is
+    refused on content."""
     found = documents.current(db, application.user_id, application.posting_id)
-    if found.cv.awaits_render or found.letter.awaits_render:
+    if found.cv.coming is not None or found.letter.coming is not None:
         return "documents_changed"
     now_ids = {
         kind: str(slot.version.version_id)
