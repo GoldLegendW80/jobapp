@@ -1003,37 +1003,12 @@ def _check_slug(db: Session, user_id: uuid.UUID, slug: str) -> DocumentUserTempl
 
 
 @_busy
-def approve(
-    db: Session, user_id: uuid.UUID, document_id: uuid.UUID, number: int, at: datetime
-) -> DocumentVersion:
-    """Mark one version approved, the one before loses the mark. A frozen version is never
-    changed: approving it raises, and a frozen one keeps its own mark."""
-    document = lock_document(db, user_id, document_id)
-    found = _lock_version(db, document, number)
-    if found.frozen_at is not None:
-        raise FrozenVersionError(found.id)
-    db.execute(
-        sa.update(DocumentVersion)
-        .where(
-            DocumentVersion.document_id == document.id,
-            DocumentVersion.number != number,
-            DocumentVersion.approved_at.is_not(None),
-            DocumentVersion.frozen_at.is_(None),
-        )
-        .values(approved_at=None)
-        .execution_options(synchronize_session=False)
-    )
-    found.approved_at = at
-    db.flush()
-    return found
-
-
-@_busy
 def prune(
     db: Session, user_id: uuid.UUID, document_id: uuid.UUID, *, keep: int | None = None
 ) -> int:
-    """Delete the versions beyond the latest `keep` that are neither frozen nor approved.
-    Returns how many went."""
+    """Delete the versions beyond the latest `keep` that are not frozen. A version an older
+    release approved is kept as it was then (D33: nothing approves one now). Returns how many
+    went."""
     document = lock_document(db, user_id, document_id)
     keep = _limit(keep, "documents_versions_kept")
     others = (

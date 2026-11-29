@@ -14,7 +14,6 @@ const ROWS = [
     number: 2,
     origin: "edited",
     created_at: "2026-11-05T08:40:00Z",
-    approved_at: "2026-11-05T08:50:00Z",
   }),
   fakeVersion({
     number: 1,
@@ -32,7 +31,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The versions of a document, newest first, in the side rail of the document view: each opened on the page, restored into the draft or approved for applications.",
+          "The versions of a document, newest first, in the side rail of the document view: each opened on the page or restored into the draft. An application sends the latest one drawn; to send an older one, restore it.",
       },
     },
   },
@@ -41,11 +40,9 @@ const meta = {
     loading: false,
     error: undefined,
     shown: 3,
-    description: "An application sends the approved version, else the latest.",
     busy: false,
     onChoose: fn(),
     onRestore: fn(),
-    onApprove: fn(),
   },
   decorators: [
     (Story) => (
@@ -59,7 +56,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Three versions: one approved, one sent. */
+/** Three versions, the oldest one sent. */
 export const Typical: Story = { name: "Three versions" };
 
 /** An earlier version open on the page. */

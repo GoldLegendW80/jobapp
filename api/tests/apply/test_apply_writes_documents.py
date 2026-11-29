@@ -52,7 +52,8 @@ __all__ = ["api_app", "stub"]
 
 def write(db: Session, user_id: uuid.UUID, posting_id: uuid.UUID, kind: Kind) -> None:
     """What the writer of `kind` leaves once done: a rendered one page version, and its
-    generation done. Commits."""
+    generation done (a letter that follows its CV has one, created by `generate.start_letter`
+    after the CV's writing ends). Commits."""
     document = store.get_or_create(db, user_id, posting_id, kind, at=AT)
     content = load(f"written/{kind.value}_typical.json")
     store.save_draft(db, user_id, document.id, content, document.draft_revision, Author.user, at=AT)
@@ -68,6 +69,17 @@ def write(db: Session, user_id: uuid.UUID, posting_id: uuid.UUID, kind: Kind) ->
         pages=1,
     )
     open_one = store.open_generation(db, user_id, document.id)
+    if open_one is None and kind is Kind.letter:
+        open_one = store.create_generation(
+            db,
+            user_id,
+            document.id,
+            GenerationMode.posting,
+            GenerationTrigger.click,
+            at=AT + timedelta(minutes=2),
+            estimate={},
+            token_ceiling=0,
+        )
     if open_one is not None:
         open_one.status, open_one.wait_reason = GenerationStatus.done, None
         open_one.started_at = open_one.finished_at = AT + timedelta(minutes=2)

@@ -18,9 +18,10 @@ import { clearAttempts, makeShots, newContext, watchErrors } from "./stack";
  * Documents D16 against the real stack through Caddy, the worker and the real renderer, no
  * mocks, one fresh account and only invented data: a posting's CV rendered once through the api
  * (as D12's journey ends), then, through the page, its summary changed where it is read with the
- * template's counter, saved by itself and drawn as version 2; then version 1 restored into the
- * draft and approved from the version history beside it. The open summary and the history
- * are checked on a phone and a desktop viewport for horizontal overflow (`makeShots`).
+ * template's counter, saved by itself and drawn as version 2; then version 1 restored from the
+ * version history beside it, drawn as version 3, the latest, which an application sends: no
+ * version offers an approval (D33). The open summary and the history are checked on a phone and
+ * a desktop viewport for horizontal overflow (`makeShots`).
  *
  * Locally, on a scratch Compose project (its own volumes, torn down afterwards):
  *   HTTP_PORT=8099 docker compose -p jobapp-d16 -f compose.yml -f compose.mac.yml up -d --wait
@@ -37,7 +38,7 @@ const SEPARATOR = /[–—]| - /;
 const SUMMARY =
   "Platform engineer with about 3.5 years of professional engineering. I keep the deployments of the billing team at Quillmere Example Works calm.";
 
-type Version = { number: number; approved_at: string | null };
+type Version = { number: number; origin: string; has_pdf: boolean };
 
 let person: Person;
 let context: BrowserContext;
@@ -106,7 +107,7 @@ test("the summary changed where it is read is counted, saved by itself and drawn
   await makeShots(EVIDENCE, "d16")(page, "edit");
 });
 
-test("version 1 is restored into the draft and approved from the history", async () => {
+test("version 1 is restored from the history and drawn as the latest version", async () => {
   const history = page.getByRole("region", { name: "Versions" });
   await history.getByRole("button", { name: "Restore version 1" }).click();
   const dialog = page.getByRole("alertdialog", {
@@ -118,20 +119,22 @@ test("version 1 is restored into the draft and approved from the history", async
       timeout: 15_000,
     })
     .toBe(firstSummary);
-  await waitForRender(page.request, cvId, 2);
+  const restored = await waitForRender(page.request, cvId, 3);
+  expect(restored.latest?.number).toBe(3);
+  const listed = await versions();
+  expect(listed.map((one) => one.number)).toEqual([3, 2, 1]);
+  expect(listed[0]?.origin).toBe("restored");
+  expect(listed.every((one) => !("approved_at" in one))).toBe(true);
+  const pdf = await pdfOf(page.request, cvId, 3);
+  expect(pdf.text.replace(/\s+/g, " ")).not.toContain("billing team");
 
-  await history.getByRole("button", { name: "Approve version 1" }).click();
-  await expect
-    .poll(
-      async () =>
-        (await versions()).find((one) => one.number === 1)?.approved_at ?? null,
-      { timeout: 15_000 },
-    )
-    .not.toBeNull();
   await expect(
-    history.getByRole("button", { name: "Approve version 1" }),
-  ).toHaveCount(0);
-  await expect(history).toContainText("approved");
+    history.getByRole("button", { name: "Restore version 3" }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(history.getByRole("button", { name: /^Approve/ })).toHaveCount(
+    0,
+  );
+  await expect(history).not.toContainText(/approv/i);
   await makeShots(EVIDENCE, "d16")(page, "history");
 
   await page.getByRole("button", { name: "Edit the summary" }).click();
