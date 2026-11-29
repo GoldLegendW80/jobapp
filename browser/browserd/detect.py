@@ -226,9 +226,7 @@ FACTS_JS = r"""
     " [role=option], [role=combobox]";
   const host = n => { const r = n.getRootNode ? n.getRootNode() : null; return r && r.host ? r.host : null; };
   const up = n => n.parentElement || host(n);
-  // A29: a form's control named or with the id `action` (`method`, `target`, `elements`,
-  // `attributes`, `tagName`) is what the form's property of that name gives, so the form's own
-  // is read through the prototype, and a text read is a string or empty.
+  // A form's control named `action` hides the form's own `action` (named access): read the prototype.
   const proto = (type, key) => Object.getOwnPropertyDescriptor(type.prototype, key).get;
   const tagOf = proto(Element, "tagName"), attributesOf = proto(Element, "attributes");
   const text = v => typeof v === "string" ? v : "";
