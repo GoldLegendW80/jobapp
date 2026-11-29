@@ -12,12 +12,16 @@ import { request } from "@/lib/api";
 
 import { credentialKinds } from "./runs-api";
 
-/** A workflow run's or a step's status, in the words of the graph (waiting: still to come). */
+/**
+ * A workflow run's or a step's status, in the words of the graph (waiting: still to come;
+ * partial: done with a problem, its work kept although a step went wrong, agents A14).
+ */
 export const flowStatuses = [
   "waiting",
   "queued",
   "running",
   "success",
+  "partial",
   "failure",
   "skipped",
   "cancelled",
@@ -90,6 +94,8 @@ export const flowStepSchema = z.object({
   /** A private run: its log keeps names and sizes, never the content. */
   private: z.boolean(),
   note: z.string().nullable(),
+  /** Why a step that did not succeed ended so, in a sentence: its run's page only. */
+  reason: z.string().nullish().catch(null),
 });
 export type FlowStep = z.infer<typeof flowStepSchema>;
 
@@ -100,7 +106,7 @@ export const workflowRunDetailSchema = workflowRunSchema.extend({
   output_tokens: z.number().int().nullable(),
   cost_usd: z.number().nullable(),
   credential_kind: z.enum(credentialKinds).nullable(),
-  /** Why a failed run failed, in the words of its first failed step. */
+  /** Why a run failed, ended with a problem or had nothing to do, in its step's words. */
   reason: z.string().nullable().catch(null),
   /** A job search's count of the postings it added. */
   new_postings: z.number().int().nonnegative().nullable().catch(null),

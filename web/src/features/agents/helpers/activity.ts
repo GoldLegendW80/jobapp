@@ -19,17 +19,20 @@ export const FLOW_STATUS_WORDS: Record<FlowStatus, string> = {
   queued: "Queued",
   running: "Running",
   success: "Succeeded",
+  partial: "Done with a problem",
   failure: "Failed",
   skipped: "Skipped",
   cancelled: "Cancelled",
 };
 
-// A box that holds several steps shows the most telling one: a failure, then work going on.
+// A box that holds several steps shows the most telling one: a failure, then work going on,
+// then a problem.
 const TELLING: FlowStatus[] = [
   "failure",
   "running",
   "queued",
   "waiting",
+  "partial",
   "cancelled",
   "success",
   "skipped",

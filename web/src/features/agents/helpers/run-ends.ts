@@ -107,7 +107,7 @@ export type RunEnd = WorkflowRunDetail & { search?: string };
 
 export interface RunEndWords {
   title: string;
-  /** The subject, the reason of a failure, a search's count: one sentence each. */
+  /** The subject, the reason of an end that is not a success, a search's count. */
   lines: string[];
   /** The new postings a search added, to link to. */
   postings: number;
@@ -115,9 +115,18 @@ export interface RunEndWords {
 
 const END_WORDS: Partial<Record<WorkflowRunDetail["status"], string>> = {
   success: "Succeeded",
+  partial: "Done with a problem",
   failure: "Failed",
+  skipped: "Skipped",
   cancelled: "Cancelled",
 };
+
+// The ends whose toast says why, with the words of the run's page.
+const EXPLAINED: ReadonlySet<WorkflowRunDetail["status"]> = new Set([
+  "partial",
+  "failure",
+  "skipped",
+]);
 
 function sentence(text: string) {
   const trimmed = text.trim();
@@ -132,6 +141,8 @@ export function runEndWords(run: RunEnd): RunEndWords {
   else if (subject) lines.push(subject);
   if (run.status === "failure") {
     lines.push(sentence(run.reason ?? "A step of this run failed"));
+  } else if (EXPLAINED.has(run.status) && run.reason) {
+    lines.push(sentence(run.reason));
   }
   const postings = run.new_postings ?? 0;
   if (run.new_postings !== null) {

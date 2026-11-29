@@ -38,11 +38,20 @@ export function WorkflowRunSteps({
               <FlowStatusIcon status={step.status} className="mt-0.5" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{step.name}</span>
-                {step.note ? (
+                {step.note && !step.reason?.startsWith(step.note) ? (
                   <span className="text-xs text-muted-foreground">
                     {step.note}
                   </span>
-                ) : step.agent ? (
+                ) : null}
+                {step.reason ? (
+                  <span
+                    className="text-xs text-muted-foreground"
+                    data-testid="step-reason"
+                  >
+                    {step.reason}
+                  </span>
+                ) : null}
+                {!step.note && !step.reason && step.agent ? (
                   <span className="sr-only">, {agentWord(step.agent)}</span>
                 ) : null}
               </span>

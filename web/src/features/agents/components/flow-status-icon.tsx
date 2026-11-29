@@ -1,4 +1,5 @@
 import {
+  CircleAlert,
   CircleCheck,
   CircleDashed,
   CircleSlash,
@@ -18,6 +19,7 @@ const ICONS: Record<FlowStatus, { icon: LucideIcon; className: string }> = {
   queued: { icon: CircleDashed, className: "text-muted-foreground" },
   running: { icon: CircleDashed, className: "text-warning" },
   success: { icon: CircleCheck, className: "text-success" },
+  partial: { icon: CircleAlert, className: "text-warning" },
   failure: { icon: CircleX, className: "text-destructive" },
   skipped: { icon: CircleSlash, className: "text-muted-foreground" },
   cancelled: { icon: CircleStop, className: "text-muted-foreground" },

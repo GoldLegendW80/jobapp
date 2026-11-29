@@ -6,7 +6,8 @@ import { RunEndDetails } from "./run-end-details";
 // Long enough to read a failure's reason and reach a link.
 export const RUN_END_TOAST_MS = 20_000;
 
-/** The toast of a run that ended: success, error or plain by its status, one per run id. */
+/** The toast of a run that ended: success, warning (done with a problem), error or plain by its
+ * status, one per run id. */
 export function showRunEnd(
   run: RunEnd,
   options: Pick<ExternalToast, "toasterId" | "duration"> = {},
@@ -16,9 +17,11 @@ export function showRunEnd(
   const show =
     run.status === "success"
       ? toast.success
-      : run.status === "failure"
-        ? toast.error
-        : toast.message;
+      : run.status === "partial"
+        ? toast.warning
+        : run.status === "failure"
+          ? toast.error
+          : toast.message;
   show(words.title, {
     id,
     duration: RUN_END_TOAST_MS,
