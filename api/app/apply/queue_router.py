@@ -16,7 +16,12 @@
   decision is under way; a rehearsal waiting for its answer to "Does this look right?"
   (`rehearsed`, `mode` full_auto, no No recorded) waits for the person too (`rehearsal`
   true); a `held` item carries the end of its hold (`hold_until`); `now` is the server's
-  time, so a countdown never reads the page's clock.
+  time, so a countdown never reads the page's clock. A `queued` item says what it waits for in
+  `needs`, which the tick keeps true for each one (apply A26, `run.refresh`): its documents
+  (`documents:<reason>`), its turn of the browser (`browser_line`), or the person's own sessions
+  there, which take every slot of theirs (`browser_yours`); in line, `place` is its place in
+  the person's line (`run.in_line`, the one the tick ranks), oldest click first (1: the next),
+  read with the items.
 - GET /api/apply/queue/count: how many wait for the person, for the app shell, and how many of
   them need the person before the form can go on (`needs_you`: `needs_person`, apply A10a's dot).
 - POST /api/apply/queue/{application_id}/reject `{skip_posting}`: Reject (A6's `gate.cancel`,
@@ -117,6 +122,7 @@ class QueueItem(ApplicationOut):
     hold_until: datetime | None
     # A20: Review first's apply agent: the person confirms the list on the job page.
     review_agent: bool = False
+    place: int | None = None
 
 
 class QueueOut(BaseModel):
@@ -312,6 +318,18 @@ def _refused_decisions(
     }
 
 
+def _places(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, int]:
+    """The place of each of the person's applications in their line for the browser
+    (`run.in_line`, the line the tick ranks), oldest click first, 1 the next."""
+    from app.apply import run
+
+    place = sa.func.row_number().over(order_by=(Application.created_at, Application.id))
+    rows = db.execute(
+        sa.select(Application.id, place).where(Application.user_id == user_id, run.in_line(None))
+    ).all()
+    return {application_id: int(n) for application_id, n in rows}
+
+
 def _documents(versions: dict[str, Any] | None) -> dict[str, DocumentCheckOut]:
     out: dict[str, DocumentCheckOut] = {}
     for kind, record in (versions or {}).items():
@@ -346,7 +364,8 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
     said = same_company.of_queue(db, user.id, rows, deps.clock(request))
     left = _left(db, user.id, ids)
     refused = _refused_decisions(db, user.id, ids)
-    from app.apply import confirm
+    places = _places(db, user.id)
+    from app.apply import confirm, run
     from app.apply.models import ApplicationEvent
 
     agents = set(
@@ -381,6 +400,7 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
                     full_auto.hold_until(db, application) if application.state is S.held else None
                 ),
                 review_agent=application.id in agents,
+                place=places.get(application.id) if application.needs in run.LINE_NEEDS else None,
             )
         )
     return QueueOut(

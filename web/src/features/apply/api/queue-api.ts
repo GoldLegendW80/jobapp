@@ -36,6 +36,8 @@ const queueItemSchema = applicationSchema.extend({
   hold_until: z.string().nullable().optional(),
   // Review first's apply agent (A20): confirmed on the job page, where its list is.
   review_agent: z.boolean().optional(),
+  // A26: a queued item's place in the person's line for the browser (1: the next).
+  place: z.number().int().nullable().optional(),
 });
 export type QueueItem = z.infer<typeof queueItemSchema>;
 

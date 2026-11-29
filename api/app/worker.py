@@ -97,11 +97,17 @@ Apply queue (app.queue.APPLY, apply A5, app/apply/run.py):
   is one agent run executed inside the fill, in this process, never on the agents queue.
 - apply_submit(application_id): the submit lease of one `approved` application (apply A6,
   app/apply/submit.py): refill, read back, the one click through the gate.
-- apply_tick: cron every 30 seconds: asks a fill for the next `queued` application of every
-  person whose fills do not take every slot (a new one, one waiting for its documents or behind
-  another person's lease, whose ticket lives 60 s), one per free slot so people take turns; and
-  the submit job of every `approved` application (A6) and every `held` one whose hold ended, and the
-  decision of every `ready` Full auto one on the agents queue (A13a and A13c, `submit.due`).
+- apply_tick: cron every 30 seconds: reads every `queued` application's documents as step 2
+  decides on them (`run.turns`, off the event loop) and asks a fill for the oldest ones whose
+  documents are ready of every person whose fills do not take every slot (a new one, or one
+  behind another person's lease, whose ticket lives 60 s), one per free slot so people take
+  turns; an application whose documents are still coming takes no turn, and one whose documents
+  will not come is asked at once without a slot (its fill ends it before any lease); then the
+  tick writes what each one waits for (`run.refresh`: its documents, its turn of the browser or
+  the person's own sessions there), so the queue and the job page read it within one tick; and
+  the submit job of every
+  `approved` application (A6) and every `held` one whose hold ended, and the decision of every
+  `ready` Full auto one on the agents queue (A13a and A13c, `submit.due`).
   The fill's timeout is the `apply_fill` lease's ceiling (BROWSER_LEASE_MAX_S) plus the wait of a
   sign in hand off (BROWSER_SESSION_MAX_S, browser B12a) plus a margin, the submit's the
   `apply_submit` lease's ceiling plus a margin. At start, every application left `filling` by a dead
@@ -1159,12 +1165,13 @@ async def documents_panel(ctx: dict[str, Any], panel_id: str) -> str:
 
 
 async def apply_tick(ctx: dict[str, Any]) -> int:
-    """Queues a fill for every application waiting for one, the submit of every approved one
-    (apply A6) and the decision of every `ready` Full auto one on the agents queue (A13c).
-    First it writes the end of every Apply myself session that ended without it (A9,
-    `manual.recover_ended`: a busy posting, a worker restart). With Redis, it moves back the items
-    the old document rule stopped (A22, `resend.run`, which finds nothing once done). Answers a
-    count, nothing else."""
+    """Queues a fill for every application whose turn came (its documents ready) or whose
+    documents will not come, the submit of every approved one (apply A6) and the decision of
+    every `ready` Full auto one on the agents queue (A13c), then writes what each queued
+    application waits for (`run.refresh`). First it writes the end of every Apply myself session
+    that ended without it (A9, `manual.recover_ended`: a busy posting, a worker restart). With
+    Redis, it moves back the items the old document rule stopped (A22, `resend.run`, which finds
+    nothing once done). Answers a count, nothing else."""
     from app.apply import manual as apply_manual
     from app.apply import run as apply_run
     from app.apply import submit as apply_submit_run
@@ -1173,10 +1180,18 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
         ended = apply_manual.ended_ids(db)
     if ended and (ctx.get("apply_services") is not None or ctx.get("redis") is not None):
         await apply_manual.recover_ended(apply_services(ctx), ended)
-    with sessions_of(ctx)() as db:
-        due = apply_run.due(db, slots=getattr(ctx.get("settings"), "browser_slots", 1))
-        approved = apply_submit_run.due(db)
-        deciding = apply_submit_run.undecided_of(db, approved)
+    clock = ctx.get("clock")
+    now = clock() if clock is not None else None
+    slots = getattr(ctx.get("settings"), "browser_slots", 1)
+
+    def read() -> tuple[apply_run.Turns, list[uuid.UUID], set[uuid.UUID]]:
+        with sessions_of(ctx)() as db:
+            turns = apply_run.turns(db, now, slots=slots)
+            approved = apply_submit_run.due(db)
+            return turns, approved, apply_submit_run.undecided_of(db, approved)
+
+    # `turns` reads the documents of every queued application: off the loop the fills share.
+    turns, approved, deciding = await asyncio.to_thread(read)
     redis: ArqRedis | None = ctx.get("redis")
     if redis is None:
         return 0
@@ -1197,7 +1212,7 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
         )
     approved = [item for item in approved if item not in email_ids or item in deciding]
     queued = 0
-    for application_id in due:
+    for application_id in turns.due:
         job = await redis.enqueue_job(
             "apply_fill",
             str(application_id),
@@ -1205,6 +1220,7 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
             _queue_name=queue.APPLY,
         )
         queued += job is not None
+    await asyncio.to_thread(apply_run.refresh, sessions_of(ctx), now or clock_of(ctx)(), turns)
     for application_id in approved:
         if application_id in deciding:
             job_id = queue.apply_decide_job_id(application_id)
