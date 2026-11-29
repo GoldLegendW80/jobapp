@@ -1,11 +1,12 @@
 """A `submit_unknown` application says what its run recorded, and offers the one click that fits
 (A30, issue #911), on a real Postgres. The case is read from the run's records (`send_doubt`):
 the agent's own report of its send click after the arm, or its one wait at a sign in or an
-account that nobody answered, asked before the run put anything in a form; anything else, a
-report missing included, keeps both actions. The first case's one click, "It was not sent, try
-again", is the person's Try again under the gate's locks, for the run the page showed, once the
-duplicates a new Apply meets are read: the same state and events as Try again by hand, and a next
-run that looks on the site first. The fakes are A27's sites."""
+account that nobody answered, by a run whose one act on a send control was its arm, that put
+nothing in any form, and during which the person did not use the browser; anything else, and
+any record that cannot tell, keeps both actions. The first case's one click, "It was not sent,
+try again", is the person's Try again under the gate's locks, for the run the page showed, once
+the duplicates a new Apply meets are read: the same state and events as Try again by hand, and a
+next run that looks on the site first. The fakes are A27's sites."""
 
 from __future__ import annotations
 
@@ -483,7 +484,7 @@ def wall(kind: object = "signin", **data: Any) -> list[tuple[str, dict[str, Any]
         ({"error_code": "person_late"}, [ARM, *LATE], WAITED),
         ({"error_code": "person_late"}, wall("signin"), WAITED),
         ({"error_code": "person_late"}, wall("account"), WAITED),
-        # The run put something in a form before it asked: the form may have left.
+        # A send after the arm, a form filled or the person's use before the ask: it may have left.
         ({"error_code": "person_late"}, wall("signin", filled=1), MAY),
         ({"error_code": "person_late"}, wall("account", filled=7), MAY),
         # Asked before the count was recorded (an older row), or a count that is not 0.
