@@ -10,11 +10,14 @@ doubt. It is read from the run's own records, never from a sentence:
 - SAID_NOT_SENT: One click Apply ended `no_confirmation` by a run whose `apply_done` said
   `sent: no` (its `agent_done` event, written after that run's arm);
 - WAITED_AT_WALL: One click Apply ended `person_late`, the run's one ask after its arm being for
-  a sign in or an account before the run put anything in a form (`agent_asked` with that kind
-  and `filled` 0, then `person_late`, nothing answered);
-- MAY_HAVE_SENT: every other `submit_unknown`: the agent's yes or unsure, no report (a worker
-  stopped under the run, an older row), an ask after a fill or with no `filled` (asked before
-  A30), a crash, a Cancel, a stop, Review first's or the gate's click, an e-mail application.
+  a sign in or an account, nothing answered (`agent_asked` with that kind, then `person_late`).
+  It is read only for a run whose one act on a send control was its arm, that put nothing in
+  any form, and during which the person did not use the browser: the ask's `filled`
+  (`applier.put_in_forms`) is the integer 0;
+- MAY_HAVE_SENT: everything else, and every record that cannot tell: the agent's yes or unsure,
+  no report (a worker stopped under the run, an older row), an ask whose `filled` is anything
+  but the integer 0 (above 0, or missing as asked before A30), a crash, a Cancel, a stop,
+  Review first's or the gate's click, an e-mail application.
 
 Neither of the first two proves that nothing was sent: they are the assistant's report that it
 sent nothing, or its wait at a sign in or account page before it filled anything.

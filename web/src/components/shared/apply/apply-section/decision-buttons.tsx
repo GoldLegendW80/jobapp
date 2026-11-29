@@ -12,10 +12,10 @@ import {
  * The decisions after a click the app could not confirm, and the others that ask first. When the
  * assistant reported that it sent nothing, or waited before it filled anything (`nothingSent`,
  * A30), "It was not sent, try again" comes first in one click (`onDecide`), then "It was sent"
- * and "It was not sent, stop here"; else "It
- * was sent", "It was not sent" and Try again (unless a question asked after the send stands in
- * for it). After a refusal, Try again; once the assistant stopped waiting for the person, Try
- * again (`askRetry`, A25); Cancel application at any moment before an end (`cancelKind`, A24).
+ * and "It was not sent, stop here"; else "It was sent", "It was not sent" and Try again (unless
+ * a question asked after the send stands in for it). After a refusal, Try again; once the
+ * assistant stopped waiting for the person, Try again (`askRetry`, A25); Cancel application at
+ * any moment before an end (`cancelKind`, A24).
  */
 export function DecisionButtons({
   phase,
