@@ -8,9 +8,9 @@
   person's rules exclude; the Apply button's `same_company`, one per other application of the
   person to the same company, apply A28), 409 `{detail, code, application_id}` for a refusal
   before anything is spent (app/apply/guardrails.py lists the codes; `posting_closed` with the
-  page's own sentence
-  when the posting's address, read first, says it is closed: jobs/liveness_check.py), 409 `busy`
-  when a lock is held past its timeout, 404 for a posting that is not the person's.
+  page's own sentence when the posting's address, read first, says it is closed:
+  jobs/liveness_check.py), 409 `busy` when a lock is held past its timeout, 404 for a posting
+  that is not the person's.
   Full auto is never started here: its applications come from a Like while Full auto is on (A13),
   so a request cannot skip its switch and its authorisation. A rehearsal (`dry_run`) is Review
   first only.

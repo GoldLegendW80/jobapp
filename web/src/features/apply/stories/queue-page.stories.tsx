@@ -124,7 +124,7 @@ export const FollowApplicationsUnderWay: Story = {
   },
 };
 
-/** As a job seeker, I want each card to say my other application to the same company, so that one job found on two boards is never sent twice without my knowing. */
+/** As a job seeker, I want each card to say my other application to the same company, so that I know when one job found on two boards goes out twice. */
 export const SeeTwoApplicationsToOneCompany: Story = {
   beforeEach: () => {
     fakeSession(member);
