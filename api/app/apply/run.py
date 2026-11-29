@@ -626,8 +626,6 @@ def _documents_wait(
     """Writes the wait `documents_step` decided: `needs`, and its `waiting` event (for a render,
     the one that begins its bound). Step 2 writes it, and the tick for an application it did not
     ask a fill for (`refresh`)."""
-    # The versions an earlier ask recorded are no longer the ones the fill will send.
-    application.document_versions = {}
     if step.needs != RENDERING:
         _wait(db, application, step.needs, now, document=step.kind)
         return
@@ -662,6 +660,8 @@ def documents_of(
         _end(db, application, step.state, step.code, now)
         return step.state.value
     if isinstance(step, DocumentsWait):
+        # Only the fill clears what it recorded: the tick's `refresh` also writes this wait.
+        application.document_versions = {}
         _documents_wait(db, application, step, now)
         return "waiting_documents"
     user_id = application.user_id

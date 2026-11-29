@@ -12,6 +12,7 @@ No renderer, no browser, no model.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import uuid
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -579,6 +580,47 @@ def test_the_letters_render_after_the_cvs_begins_its_own_hour_at_the_tick(
     found = application(db, app_id)
     assert (found.state, found.error_code) == (State.failed, run.RENDERING_CODE)
     assert leases.acquired == []
+
+
+def test_the_tick_never_empties_the_versions_a_fill_recorded_after_its_read(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    """The fill's go recorded the CV's version; a letter's writing began; `refresh` writes the
+    wait and leaves what the fill sends."""
+    posting = bare_posting(db, person_a)
+    written(db, person_a, posting, AT)
+    app_id = queued_on(db, person_a, posting, AT, form_url(stub), needs="documents:writing")
+    now = AT + TICK
+    with factory() as session:
+        read = run.turns(session, now)
+    assert read.due == [app_id]
+    with factory() as session:
+        plan = run.prepare(session, app_id, now)
+        session.commit()
+    assert not isinstance(plan, str)
+    letter = store.get_or_create(db, person_a.user_id, posting, Kind.letter, at=now)
+    generate.create(
+        db,
+        letter,
+        GenerationMode.posting,
+        GenerationTrigger.click,
+        None,
+        {},
+        1000,
+        at=now,
+        status=GenerationStatus.running,
+    )
+    db.commit()
+    run.refresh(factory, now, read)
+    found = application(db, app_id)
+    db.refresh(found)
+    assert found.needs == "documents:writing"
+    assert set(found.document_versions) == {"cv"}
+
+
+def test_no_path_of_the_tick_assigns_the_versions() -> None:
+    for function in (run.turns, run.refresh, run._tick_wait, run._refresh_one, run._documents_wait):
+        assert "document_versions" not in inspect.getsource(function), function.__name__
 
 
 @pytest.mark.parametrize("posting_of", ["none", "writing_failed"])
