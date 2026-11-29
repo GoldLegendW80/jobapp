@@ -26,6 +26,9 @@ tests/browser_pages/a29/, as an accept and refuse table.
   another realm (and in a box of a shadow root it holds), of a form of an XHTML page (lower case
   tag names; its password box refused, its identity boxes typed), and of a form beside an image
   named `activeElement` (the focus is read through the prototypes) sends the form.
+- A31, the focused element's tag (tests/browser_pages/a31/): Enter in a form framed by an XHTML
+  page, or by an object whose id or name is `body`, is refused `unreadable`; in a form framed by
+  an HTML page, and on a send button the page made of an element named `body`, it is a submit.
 
 Needs an existing BROWSER_TEST_IMAGE; never builds or pulls one."""
 
@@ -388,5 +391,35 @@ def test_an_xhtml_pages_password_box_is_refused_on_the_agents_lease(a29) -> None
             for name, box in refs.items()
         }
         assert typed == {name: "credential" if no else None for name, no in XHTML_BOXES.items()}
+    finally:
+        lease.end()
+
+
+A31 = "http://pages:8080/a31"
+FRAMED = "The form's box has the focus"
+BUTTON = "The send button has the focus"
+UNREADABLE = dict.fromkeys(SENT, "unreadable")
+# A31: each page, what it says once the focus is in place, and Enter's answer on each lease.
+FOCUS_READ = [
+    ("framed.xhtml", FRAMED, UNREADABLE),  # a frame of an XHTML page, out of Playwright's reach
+    ("object.html?by=id", FRAMED, UNREADABLE),  # an object that takes the document's `body`
+    ("object.html?by=name", FRAMED, UNREADABLE),
+    ("framed.html", FRAMED, SENT),  # followed into the frame: Enter in its form's box
+    ("body.html", BUTTON, SENT),  # an element named body that is no document's body
+    ("body.xhtml", BUTTON, SENT),
+]
+
+
+@pytest.mark.parametrize("purpose", list(SENT))
+@pytest.mark.parametrize(("page", "ready", "answers"), FOCUS_READ)
+def test_enter_is_judged_on_the_element_the_focus_read_finds(
+    a29, page: str, ready: str, answers: dict, purpose: str
+) -> None:
+    lease = Lease(a29, purpose)
+    a29.redactions += [lease.token, *([lease.capability] if lease.capability else [])]
+    try:
+        assert lease.tool("browser_navigate", url=f"{A31}/{page}")["ok"]
+        assert lease.tool("browser_wait_for", text=ready)["ok"]
+        assert lease.tool("browser_press_key", key="Enter").get("error") == answers[purpose]
     finally:
         lease.end()

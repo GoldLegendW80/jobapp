@@ -122,6 +122,28 @@ def test_the_focus_is_read_through_the_prototypes() -> None:
     assert ".shadowRoot" not in actions.DEEP_FOCUS_JS
 
 
+@pytest.mark.parametrize(
+    "read",
+    [
+        # An `<object id="body">` takes the document's `body` (A31, its rows `FOCUS_READ`).
+        "document.body",
+        "document.documentElement",
+        # An XHTML page's tag names are in lower case.
+        ": e.tagName",
+        "e.tagName",
+    ],
+)
+def test_the_focused_elements_tag_is_read_through_the_prototypes(read: str) -> None:
+    assert read not in actions.FOCUS_TAG_JS
+    assert ".toUpperCase()" in actions.FOCUS_TAG_JS
+
+
+def test_the_code_box_compares_its_tag_in_upper_case() -> None:
+    """An XHTML page's code box is one (A31, test_a25_native.py's `code.xhtml`)."""
+    assert 'e.tagName === "INPUT"' not in detect.CODE_BOX_JS
+    assert 'String(e.tagName).toUpperCase() === "INPUT"' in detect.CODE_BOX_JS
+
+
 def test_every_read_takes_the_prototypes_get() -> None:
     """The one read of a form's or a document's property; its table on Chromium is
     test_a29_native.py's `BOUND`."""
