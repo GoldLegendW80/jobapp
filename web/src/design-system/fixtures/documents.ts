@@ -209,7 +209,6 @@ export function postingDocument(
     posting_id: postingId,
     base_document_id: kind === "cv" ? "cv-1" : null,
     name: null,
-    approved: null,
     sent: [],
     generation: null,
     ...overrides,

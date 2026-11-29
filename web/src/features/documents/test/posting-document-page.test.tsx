@@ -58,9 +58,11 @@ describe("the page of a posting's document", () => {
     expect(details).toHaveTextContent("LanguageEnglish");
     expect(within(details).getByTestId("fit")).toHaveTextContent("One page");
     const versions = await screen.findByRole("region", { name: "Versions" });
-    expect(versions).toHaveTextContent(
-      "An application sends the approved version, else the latest.",
-    );
+    // No version is approved (D33): an application sends the latest one drawn.
+    expect(versions).not.toHaveTextContent(/approv/i);
+    expect(
+      within(versions).queryByRole("button", { name: /^Approve/ }),
+    ).toBeNull();
 
     // A version opened from the history is shown read only, with its own PDF in the header.
     await user.click(

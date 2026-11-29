@@ -1,4 +1,5 @@
-"""Documents approved after the submission decision cannot be sent under the old approval."""
+"""A newer version drawn, or being drawn, after the submission decision cannot be sent under
+the old approval."""
 
 from datetime import timedelta
 

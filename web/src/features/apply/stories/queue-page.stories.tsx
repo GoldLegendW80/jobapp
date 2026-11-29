@@ -124,6 +124,32 @@ export const FollowApplicationsUnderWay: Story = {
   },
 };
 
+/** As a job seeker, I want each card to say my other application to the same company, so that I know when one job found on two boards goes out twice. */
+export const SeeTwoApplicationsToOneCompany: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const first = application(3, "filling", 2, { mode: "direct" });
+    const second = application(4, "queued", 3, {
+      mode: "direct",
+      company: `${first.company} SA`,
+    });
+    fakeQueue([
+      {
+        ...first,
+        same_company: [
+          `You also apply to ${second.company} with ${second.title}.`,
+        ],
+      },
+      {
+        ...second,
+        same_company: [
+          `You also apply to ${first.company} with ${first.title}.`,
+        ],
+      },
+    ]);
+  },
+};
+
 /** As a job seeker, I want to stop every application under way in one click, told first which ones may already have been sent, so that nothing more goes out when I change my mind. */
 export const CancelAllUnderWay: Story = {
   beforeEach: () => {

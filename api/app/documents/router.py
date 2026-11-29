@@ -13,7 +13,7 @@ the file system, and a thumbnail's file is the registry's, found by its slug.
 
 An outreach proposal (issue #485) is text only: a save or a restore of its draft makes a
 version at once (no render does), and "Render" and the language or template switch answer 422
-(`NOT_RENDERED`). Its versions are listed, read and approved as any document's.
+(`NOT_RENDERED`). Its versions are listed and read as any document's.
 
 Never blocked: a draft with notes is saved and rendered (the notes come back in the answer); an
 overflow is stored. What can be refused is capacity (429, renders waiting) and a stale save
@@ -109,7 +109,6 @@ STALE = "This document changed since you opened it. Here is the current draft."
 NO_REVISION = "Say which revision you saved from (If-Match)."
 BAD_REVISION = "If-Match must be the draft's revision, a number."
 QUEUE_FULL = "Several previews are already waiting. Try again in a moment."
-FROZEN = "This version was sent: it keeps its own mark."
 NOT_RENDERED = "A proposal is text only: it has no template and no preview. Edit its text."
 
 _previews = threading.BoundedSemaphore(PREVIEWS_AT_ONCE)
@@ -155,7 +154,6 @@ class VersionSummary(BaseModel):
     pages: int | None
     has_pdf: bool
     has_preview: bool  # page1.png draws it: a PDF the app's renderer made
-    approved_at: datetime | None
     frozen_at: datetime | None
     frozen_reason: FreezeReason | None
     corrections_count: int
@@ -196,7 +194,6 @@ class GenerationOut(BaseModel):
 
 
 class PostingDocumentOut(DocumentOut):
-    approved: int | None
     sent: list[int]
     generation: GenerationOut | None
     # The hiring panel is reviewing (or rebuilding) this document (D29): the job page keeps
@@ -275,7 +272,6 @@ def _summary(version: DocumentVersion) -> dict[str, Any]:
         "pages": version.pages,
         "has_pdf": freeze.rendered(version),
         "has_preview": freeze.rendered(version) and version.legacy_file_id is None,
-        "approved_at": version.approved_at,
         "frozen_at": version.frozen_at,
         "frozen_reason": version.frozen_reason,
         "corrections_count": len(records),
@@ -505,8 +501,8 @@ def _failed_generation(
 @router.get("/api/jobs/{job_id}/documents", response_model=PostingDocumentsOut)
 def posting_documents(job_id: uuid.UUID, user: CurrentUser, db: Db) -> PostingDocumentsOut:
     """The posting's CV and letter, as far as they exist: state, latest version, notes, the
-    approved and sent versions, the open generation and why it waits, else the latest one when it
-    failed (with its error code)."""
+    sent versions, the open generation and why it waits, else the latest one when it failed (with
+    its error code)."""
     owned = db.execute(
         sa.select(Job.id).where(Job.user_id == user.id, Job.id == job_id)
     ).scalar_one_or_none()
@@ -519,14 +515,12 @@ def posting_documents(job_id: uuid.UUID, user: CurrentUser, db: Db) -> PostingDo
         if document.kind == Kind.offer_notes:
             continue  # read through /api/documents/offer-notes
         found = store.versions(db, user.id, document.id)
-        approved = [v.number for v in found if v.approved_at is not None]
         generation = store.open_generation(db, user.id, document.id) or _failed_generation(
             db, user.id, document.id
         )
         out.append(
             PostingDocumentOut(
                 **_fields(db, document),
-                approved=max(approved) if approved else None,
                 sent=sorted(v.number for v in found if v.frozen_at is not None),
                 panel_running=panel.is_running(db, user.id, document.id),
                 letter_coming=panel.letter_coming(db, user.id, document.id),
@@ -754,30 +748,6 @@ def restore_version(
         return _document_out(db, _keep_text(db, user, document, Origin.restored, at))
     document = _queue(request, db, user, document_id, edit=True)
     return _document_out(db, document)
-
-
-@router.post(
-    "/api/documents/{document_id}/versions/{number}/approve", response_model=VersionSummary
-)
-def approve_version(
-    document_id: uuid.UUID,
-    number: Annotated[int, Path(ge=1)],
-    user: CurrentUser,
-    request: Request,
-    db: Db,
-) -> VersionSummary:
-    """Mark the version approved (the one before loses the mark)."""
-    _own(db, user, document_id)
-    try:
-        version = store.approve(db, user.id, document_id, number, deps.clock(request))
-    except store.NotFoundError:
-        db.rollback()
-        raise _error(status.HTTP_404_NOT_FOUND, VERSION_NOT_FOUND) from None
-    except store.FrozenVersionError:
-        db.rollback()
-        raise _error(status.HTTP_409_CONFLICT, FROZEN) from None
-    store.commit(db)
-    return VersionSummary(**_summary(version))
 
 
 # --- settings -----------------------------------------------------------------------------------

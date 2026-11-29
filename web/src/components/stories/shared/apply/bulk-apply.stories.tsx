@@ -64,6 +64,38 @@ export const ReviewEachForm: Story = {
   },
 };
 
+/** One job found on two boards, its company once with its legal form: each says the other, and both go. */
+export const SameCompanyTwice: Story = {
+  name: "Two postings of one company",
+  beforeEach: () => {
+    const shown = bulkPreview();
+    const [one, two, ...rest] = shown.items;
+    const company = one?.company ?? "Example Robotics";
+    const items =
+      one && two
+        ? [
+            {
+              ...one,
+              same_company: [
+                `You also apply to ${company} SA with ${two.title ?? ""}.`,
+              ],
+            },
+            {
+              ...two,
+              company: `${company} SA`,
+              same_company: [
+                `You also apply to ${company} with ${one.title ?? ""}.`,
+              ],
+            },
+            ...rest,
+          ]
+        : shown.items;
+    fakeBulkApply({
+      preview: () => HttpResponse.json({ ...shown, items }),
+    });
+  },
+};
+
 /** Some selected postings are left out, each with its reason. */
 export const SomeLeftOut: Story = {
   name: "Some postings are left out",

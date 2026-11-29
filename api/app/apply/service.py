@@ -16,7 +16,10 @@ Steps 2 to 4 are `plan`, which writes nothing: the confirmation of Apply to the 
 reads the same refusals before the click (apply/bulk_router.py).
 
 Then the `applications` row (`queued`, attempt 0) and its `created` event, which holds the mode,
-whether it is a rehearsal and the warning codes: ids and codes only. Full auto's own checks (the
+whether it is a rehearsal and the warning codes: ids and codes only. A click on Apply
+(`likes.on_apply`) also says the person's other applications to the same company, never a
+refusal: the code `same_company` with the ids of those it names (apply A28, `same_company.py`),
+and their sentences in `Started.said`. Full auto's own checks (the
 fit threshold, the supported ATS, the hold, the rehearsals, the caps) are the gate's (A6, A11, A13);
 the lease of the fill is A5's.
 """
@@ -63,6 +66,8 @@ class RefusedError(Exception):
 class Started:
     application: Application
     warnings: tuple[str, ...]
+    # A click on Apply: the person's other applications to the same company (`same_company`).
+    said: tuple[str, ...] = ()
 
 
 def _lock_person(db: Session, user_id: uuid.UUID) -> None:
@@ -192,11 +197,14 @@ def start(
     stub_base: str | None = None,
     documents: Sequence[str] = (),
     agent_review: bool = False,
+    say_same_company: bool = False,
 ) -> Started:
     """Create the application, or raise RefusedError or PostingNotFoundError. Commits on success;
     the caller rolls back on an error. Raises ValueError for a rehearsal in Apply myself.
     `documents`: the kinds the Apply click asked the documents module for (likes.on_apply),
-    kept in a `documents_asked` event so the fill waits for each of them."""
+    kept in a `documents_asked` event so the fill waits for each of them. `say_same_company`:
+    the click on Apply says the person's other applications to the same company (apply A28,
+    `same_company.py`), never a refusal."""
     if dry_run and mode is Mode.manual:
         raise ValueError("Apply myself is never a rehearsal")
     posting = jobs_service.lock_job(db, user_id, posting_id)
@@ -205,6 +213,13 @@ def start(
     _lock_person(db, user_id)
     planned = plan(db, user_id, posting, mode, now=now, stub_base=stub_base)
     mode, warnings = planned.mode, list(planned.warnings)
+    from app.apply import same_company
+
+    named = (
+        same_company.at_start(db, user_id, posting, planned.ats, planned.form_url, now)
+        if say_same_company
+        else []
+    )
 
     application = Application(
         id=uuid.uuid4(),
@@ -227,6 +242,7 @@ def start(
         # Only a writer that skipped the locks can get here; the index still holds.
         db.rollback()
         raise RefusedError(guardrails.Refusal("in_progress")) from None
+    said_ids = [str(one.application_id) for one in named]
     _event(
         db,
         application,
@@ -234,7 +250,8 @@ def start(
         now,
         mode=mode.value,
         dry_run=dry_run,
-        warnings=warnings,
+        warnings=[*warnings, same_company.CODE] if named else warnings,
+        **({same_company.CODE: said_ids} if named else {}),
     )
     if documents:
         _event(db, application, "documents_asked", now, kinds=[str(kind) for kind in documents])
@@ -255,7 +272,7 @@ def start(
         "apply.started",
         extra={"application_id": str(application.id), "mode": mode.value, "warnings": warnings},
     )
-    return Started(application, tuple(warnings))
+    return Started(application, tuple(warnings), tuple(same_company.sentences(named)))
 
 
 def list_applications(

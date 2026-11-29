@@ -43,7 +43,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.apply import failures, full_auto, gate, likes, service
+from app.apply import failures, full_auto, gate, likes, same_company, service
 from app.apply.models import (
     AnswerSource,
     Application,
@@ -116,6 +116,7 @@ class QueueItem(ApplicationOut):
     documents: dict[str, DocumentCheckOut]
     documents_review: bool
     reason: ReasonOut | None
+    same_company: tuple[str, ...] = ()  # A28: the person's other applications to the company
     rehearsal: bool
     hold_until: datetime | None
     # A20: Review first's apply agent: the person confirms the list on the job page.
@@ -317,18 +318,13 @@ def _refused_decisions(
 
 
 def _places(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, int]:
-    """The place of each of the person's applications in line for the browser, as the tick
-    ranks them (`run.turns`): `queued`, not Apply myself, documents not waited for, no retry
-    still to wait for; oldest click first, 1 the next."""
+    """The place of each of the person's applications in their line for the browser
+    (`run.in_line`, the line the tick ranks), oldest click first, 1 the next."""
+    from app.apply import run
+
     place = sa.func.row_number().over(order_by=(Application.created_at, Application.id))
     rows = db.execute(
-        sa.select(Application.id, place).where(
-            Application.user_id == user_id,
-            Application.state == S.queued,
-            Application.mode != Mode.manual,
-            ~sa.func.coalesce(Application.needs, "").like("documents:%"),
-            ~failures.retry_waiting(None, failures.retry_delays()),
-        )
+        sa.select(Application.id, place).where(Application.user_id == user_id, run.in_line(None))
     ).all()
     return {application_id: int(n) for application_id, n in rows}
 
@@ -364,6 +360,7 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
     ).all()
     ids = [application.id for application, _, _ in rows]
     shots = _shots(db, user.id, ids)
+    said = same_company.of_queue(db, user.id, rows, deps.clock(request))
     left = _left(db, user.id, ids)
     refused = _refused_decisions(db, user.id, ids)
     places = _places(db, user.id)
@@ -396,6 +393,7 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
                 and bool(versions)
                 and gate.documents_need_review(versions),
                 reason=_reason(application, refused),
+                same_company=tuple(said.get(application.id, ())),
                 rehearsal=application.state is S.rehearsed,
                 hold_until=(
                     full_auto.hold_until(db, application) if application.state is S.held else None

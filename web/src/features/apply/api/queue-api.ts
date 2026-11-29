@@ -29,6 +29,8 @@ const queueItemSchema = applicationSchema.extend({
   reason: z
     .object({ code: z.string(), sentence: z.string().nullable() })
     .nullable(),
+  // A28: the person's other applications to the same company, in the api's sentences.
+  same_company: z.array(z.string()).optional(),
   // A Full auto rehearsal waiting for "Does this look right?".
   rehearsal: z.boolean().optional(),
   hold_until: z.string().nullable().optional(),

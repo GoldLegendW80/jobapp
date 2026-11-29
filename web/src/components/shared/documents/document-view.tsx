@@ -178,11 +178,6 @@ function LoadedDocument({
                   history.isError ? describeError(history.error) : undefined
                 }
                 shown={shown?.number}
-                description={
-                  document.scope === "posting"
-                    ? "An application sends the approved version, else the latest."
-                    : undefined
-                }
                 onChoose={(number) => {
                   choose(number);
                   // On a narrow screen the versions are under the form: bring the page back in view.
@@ -192,9 +187,6 @@ function LoadedDocument({
                 }}
                 busy={actions.busy}
                 onRestore={actions.askRestore}
-                onApprove={(number) => {
-                  actions.approve.mutate(number);
-                }}
               />
               {shown === undefined ? null : (
                 <PrintedPage
