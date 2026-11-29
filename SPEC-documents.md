@@ -255,7 +255,8 @@ that ended without their final hook (`recover`) and closes a hiring panel whose 
 (`panel.recover`, then its letter), starts the base CV builds, uploads and design captures that
 waited (`writer_base.start_ready`), and starts the clicks that waited for a
 credential, a base CV or the person's limit of active runs, whatever reason they were stored
-with. A generation of trigger `auto` left
+with; while a hiring panel of the person is to run, only in the person's fourth run (D34, "The
+hiring panel"). A generation of trigger `auto` left
 open from before D29 is cancelled once, its document untouched.
 
 **The setting.** The block `documents` of the profile's `search` section stays readable for old
@@ -306,6 +307,26 @@ questions, the screens, what failed, and the runs it spent. `GET /api/documents/
 shows it. Correct, never block: a reviewer that fails is recorded missing; a failed merge or
 rebuild keeps the first version and says so. The apply module waits for a running panel as for a
 writing (`freeze.current`), within its own grace. Logs carry ids and counts only.
+
+**The person's runs** (D34, issue #913). One panel runs at a time per person, at most three of
+its runs at once, so the person's fourth run (`runs.ACTIVE_PER_USER`) stays for a click or a
+chat. A run of the panel (a reviewer, the merge, the rebuild's writer, the screen after) that
+cannot be created because the person's runs are all active waits for a free one and tries
+again, for a try that starts within the bound A13 gives the job for a busy answer
+(`panel.waits_s`, 270 s after the job's start by default); past it, it is recorded as before (a
+reviewer missing `busy`, the rebuild `rebuild_busy`) and the panel goes on with what it has, the
+first version kept, the letter following. A try that cannot start writes nothing (no rebuild
+generation is left `cancelled` for it). The job's waiting runs wait one at a time: only one
+reads the person's count of active runs, every `cancel_poll_s` (0.5 s), the others wait in the
+worker's process. A job cancelled while a run waits has created nothing, and a run written as it
+is cancelled is failed at once as stopped, so no queued run holds one of the person's runs. The
+order of the person's runs: while a panel of the person is to run (started, or waiting its
+turn), the documents tick starts a click's writer only when no other run of the person is active
+beside the panel's own (`panel.tick_may_start`), so the runs that free up go to the panel and the
+writers keep the fourth run; with no panel to run, it starts them up to the person's limit as
+before. A posting's letter still starts at its CV's panel's end. Nine postings' documents asked
+together with four runs at once end with every CV's and every letter's panel reviewed, and a
+posting alone never waits (`tests/documents/test_d34_panel_waits_for_a_run.py`, fake backend).
 
 ## Interview preparation (owner, 2026-11-07, "build all" of the career-ops analysis)
 
