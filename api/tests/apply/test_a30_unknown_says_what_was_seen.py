@@ -170,6 +170,7 @@ def before_the_wall(*acts: tuple[str, dict[str, Any]]) -> Any:
         await session.snapshot()
         for name, args in acts:
             await session.interact(name, args)
+        await session.snapshot()
         await session.interact("browser_click", {"ref": "e7"})
         await session.ask_person("signin", "Sign in on careers.example.com, then give it back.")
         return applier.Ran(10, 2)
@@ -204,6 +205,33 @@ def test_a_wall_met_after_the_run_put_something_in_a_form_keeps_the_doubt(
     [asked] = [data for kind, data in said(db, app_id) if kind == "agent_asked"]
     assert asked == {"kind": "signin", "filled": filled}
     assert case(db, app_id) == expected
+
+
+class TakenOver(Board):
+    """The person used the browser before the agent's first scroll: browserd answers that act
+    `person_used` (A23), whatever the person did there."""
+
+    taken = False
+
+    def act(self, name: str, args: dict[str, Any], capability: Any) -> dict[str, Any]:
+        if name == "browser_scroll" and not self.taken:
+            self.taken = True
+            return {"ok": False, "error": "person_used", "message": "The person used it."}
+        return super().act(name, args, capability)
+
+
+def test_a_wall_after_the_person_used_the_browser_keeps_the_doubt(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    """The run itself typed nothing, but the person had the browser meanwhile: the form may
+    hold their answers, so the ask counts it."""
+    marked = frozenset({"e7", "e9"})
+    site = TakenOver(FORM_THEN_SIGN_IN, goes={"e7": SIGN_IN}, marked=marked, sends=marked & {"e7"})
+    scroll = ("browser_scroll", {"direction": "down"})
+    app_id = unknown(db, factory, person_a, before_the_wall(scroll), site)
+    [asked] = [data for kind, data in said(db, app_id) if kind == "agent_asked"]
+    assert asked == {"kind": "signin", "filled": 1}
+    assert case(db, app_id) == MAY
 
 
 def test_a_form_sent_before_a_sign_in_page_is_refused_the_one_click(
