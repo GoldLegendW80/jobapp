@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Example Turbines careers: accounts</title></head>
+<body>
+<!-- A29: the neighbours of a sign in form's rule (a form holding a password box that no
+new-password marks and at most two other text entries), one form each, invented. -->
+<h2>Create your candidate account</h2>
+<form id="signup" action="/a29/boundaries.html" method="post">
+  <p><label for="signup-email">Sign up email</label> <input id="signup-email" type="email" autocomplete="email"></p>
+  <p><label for="signup-password">Sign up password</label> <input id="signup-password" type="password" autocomplete="new-password"></p>
+  <p><label for="signup-again">Sign up password again</label> <input id="signup-again" type="password" autocomplete="new-password"></p>
+</form>
+<h2>Sign in with a picture code</h2>
+<form id="captcha" action="/a29/boundaries.html" method="post">
+  <p><label for="captcha-user">Captcha user name</label> <input id="captcha-user" type="text"></p>
+  <p><label for="captcha-text">Captcha letters</label> <input id="captcha-text" type="text"></p>
+  <p><label for="captcha-password">Captcha password</label> <input id="captcha-password" type="password"></p>
+</form>
+<h2>Apply and keep an account</h2>
+<form id="account" action="/a29/boundaries.html" method="post">
+  <p><label for="account-name">Account full name</label> <input id="account-name" autocomplete="name"></p>
+  <p><label for="account-email">Account email</label> <input id="account-email" type="email" autocomplete="email"></p>
+  <p><label for="account-phone">Account phone</label> <input id="account-phone" type="tel" autocomplete="tel"></p>
+  <p><label for="account-password">Account password</label> <input id="account-password" type="password"></p>
+</form>
+<h2>Sign in, password shown</h2>
+<form id="shown" action="/a29/boundaries.html" method="post">
+  <p><label for="shown-email">Shown sign in email</label> <input id="shown-email" type="email" autocomplete="email"></p>
+  <p><label for="shown-password">Shown password</label> <input id="shown-password" type="text" autocomplete="current-password"></p>
+</form>
+<h2>Sign in, no autofill</h2>
+<form id="off" action="/a29/boundaries.html" method="post">
+  <p><label for="off-email">Plain sign in email</label> <input id="off-email" type="email" autocomplete="off"></p>
+  <p><label for="off-password">Plain password</label> <input id="off-password" type="password" autocomplete="off"></p>
+  <p><label for="off-notes">Plain sign in notes</label> <textarea id="off-notes"></textarea></p>
+</form>
+</body>
+</html>

@@ -7,12 +7,14 @@ tests/browser_pages/a29/, as an accept and refuse table.
   a form alone, beside a "Sign in" link, beside a collapsed login block (the application in a
   form or drawn without one), a page that one form wraps with its login block, a profile form's
   autocomplete values, and a form holding a control named or with the id `action`, or a select
-  named `attributes`, the shapes that made every typing of one employer's form `credential` and
-  every click a submit act before A29 (a form's named access).
+  named `attributes`: before A29 these made every typing of the form `credential` and every
+  click a submit act (a form's named access), the symptoms of one employer's form.
 - Sign in forms: every box is refused `credential`, capability or not, and the snapshot reads it
   so: an e-mail marked as the user name beside a password box, a sign in whose boxes say nothing,
   both with a control named `action` too, a two step sign in's first page, a one time code box,
   and a sign in drawn without a form element.
+- The sign in form's rule at its boundaries (one form each): a sign up's new password, two and
+  three other text entries, a password shown as text, a password whose autocomplete is off.
 
 Needs an existing BROWSER_TEST_IMAGE; never builds or pulls one."""
 
@@ -101,7 +103,7 @@ def test_an_application_forms_identity_fields_are_typed(a29, page: str, boxes: t
             chosen = lease.tool("browser_select_option", ref=source, values=["Our website"])
             assert chosen["ok"], (page, chosen)
         if page.startswith("application"):
-            # An SVG link's `href` is no string: the click is read, never a submit.
+            # An SVG link's `href` is no string: the click is read, and it is no submit.
             assert lease.tool("browser_click", ref=ref(shot["snapshot"], "link", "Help"))["ok"]
         after = lease.snapshot()
         assert {name: value_of(after, name) for name in boxes} == typed
@@ -143,6 +145,41 @@ def test_a_sign_in_forms_boxes_are_refused_with_the_capability_too(
                 "ok"
             ]
         assert marker not in lease.snapshot()
+    finally:
+        lease.end()
+
+
+# The neighbours of the sign in form's rule (detect.SIGNIN_ENTRIES), whether each box is refused.
+BOUNDARIES = {
+    "Sign up email": False,  # its password boxes say `new-password`: a sign up's
+    "Sign up password": True,
+    "Captcha user name": True,  # two other text entries beside a password box
+    "Captcha letters": True,
+    "Captcha password": True,
+    "Account full name": False,  # three: an application with an account's password
+    "Account email": False,
+    "Account phone": False,
+    "Account password": True,
+    "Shown sign in email": True,  # beside a password box shown as text (`current-password`)
+    "Shown password": True,
+    "Plain sign in email": True,  # beside a password box whose autocomplete is off
+    "Plain password": True,
+    "Plain sign in notes": True,  # a text area is a text entry
+}
+
+
+def test_the_sign_in_forms_rule_at_its_boundaries(a29) -> None:
+    lease = Lease(a29, "apply_agent")
+    a29.redactions += [lease.token, lease.capability]
+    try:
+        shot = opened(lease, "boundaries.html")
+        refs = {name: ref(shot["snapshot"], "textbox", name) for name in BOUNDARIES}
+        assert {name: shot["credentials"].get(r) for name, r in refs.items()} == BOUNDARIES
+        typed = {
+            name: lease.tool("browser_type", ref=box, text="e2e").get("error")
+            for name, box in refs.items()
+        }
+        assert typed == {name: "credential" if no else None for name, no in BOUNDARIES.items()}
     finally:
         lease.end()
 

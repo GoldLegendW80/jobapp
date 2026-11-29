@@ -51,15 +51,16 @@ that); nor is `<a href="javascript:...">`; Enter in a single text input outside 
 through; a name written in another language than English or French is not read; a closed shadow
 root is not entered (its host is judged); a page script that moves or inserts a submit under
 the click point between the facts read and the click, or moves the focus between a typing and
-its Enter. A credential input is read from its own attributes and its form: a password box drawn
-as a plain text box with no autocomplete is not one (the app's label rule reads it), nor is a
-user name box whose form keeps its password box inside a shadow root, nor a page's plain user
-name box: a sign in drawn without a form element whose user name box is not marked `username`
-(its password box is refused), the first step of a sign in whose form holds no password box yet,
-or a form holding a password box and more than SIGNIN_ENTRIES other text entries (an
-application with an account's password, whose password box is refused). A form's control named
-after a method the read calls (`getAttribute`, `closest`, `querySelectorAll`) still leaves its
-elements unread: refused, fail closed. A glued
+its Enter. A credential input is read from its own attributes and its form: a name or e-mail box
+marked `new-password` or `current-password` to stop autofill is one (a password box shown as
+text carries that mark); a password box drawn as a plain text box with no autocomplete is not
+one (the app's label rule reads it), nor is a user name box whose form keeps its password box
+inside a shadow root, nor a page's plain user name box: a sign in drawn without a form element
+whose user name box is not marked `username` (its password box is refused), the first step of a
+sign in whose form holds no password box yet, or a form holding a password box and more than
+SIGNIN_ENTRIES other text entries (an application with an account's password, whose password
+box is refused). A form's control named after a method the read calls (`getAttribute`,
+`closest`, `querySelectorAll`) still leaves its elements unread: refused, fail closed. A glued
 verb and noun written in one case is one word, so the rules that need both do not see it
 (`contacterlerecruteur`, `confirmapplication`; `ContacterLeRecruteur` is read).
 """
