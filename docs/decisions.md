@@ -303,6 +303,7 @@ choice made by the build that stands until the owner says otherwise.
   ingestion's consent, the owner answered: "yes". Reading an offer letter and the chat of its
   notes never ask for or wait for a consent; the model credential is still required. Fill my
   profile keeps its own consent.
+- 2026-11-29 (D33, issue #903), the owner, on the Approve of a CV version: "je ne comprend pas ce que je dois faire quand on me demande d'approve le cv, je ne veux pas de cette validation humaine". No version of a document is approved: an application sends, and a send freezes, the latest version of each document whose page is drawn; to send an older one the person restores it, which makes it the latest. A version approved before gives no precedence; `approved_at` is no longer written, and only retention reads it (those versions stay kept) until a contract migration. This ends the wait for an approved version's render and its freeze when the render lands (2026-10-21, #358, above). Review first's own stop on the documents (A21) and the gate's check of the versions sent stay.
 
 ## Interactive job search (2026-10-24, #626)
 
