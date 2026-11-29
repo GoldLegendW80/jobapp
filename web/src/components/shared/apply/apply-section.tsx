@@ -38,6 +38,7 @@ import { EmailApplication } from "./email-application";
 import { ManualPanel } from "./manual-panel";
 import { NeedsPerson } from "./needs-person";
 import { RunReport } from "./run-report";
+import { SameCompany } from "./same-company";
 
 /**
  * "Your application" on the job page (SPEC-apply.md, "Frontend"; issue #738): one Apply button.
@@ -91,6 +92,11 @@ export function ApplySection({ job }: { job: JobDetail }) {
                   notice={act.notice}
                   reviewAgent={detail.data?.review_agent === true}
                 />
+                {/* What the click's answer said, while its application is the one shown. */}
+                {act.sameCompany &&
+                application?.id === act.sameCompany.applicationId ? (
+                  <SameCompany sentences={act.sameCompany.sentences} />
+                ) : null}
 
                 {application && (asking || works) ? (
                   <AgentWait application={application} works={works} />

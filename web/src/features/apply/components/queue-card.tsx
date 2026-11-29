@@ -45,6 +45,7 @@ import { QueueCardAnswers } from "./queue-card/queue-card-answers";
 import { QueueCardDocuments } from "./queue-card/queue-card-documents";
 import { RejectDialog } from "./queue-card/reject-dialog";
 import { RehearsalQuestion } from "./rehearsal-question";
+import { SameCompany } from "@/components/shared/apply/same-company";
 import { ShotView } from "@/components/shared/apply/shot-view";
 
 /**
@@ -130,6 +131,7 @@ export function QueueCard({
             <AgentWait application={item} works={works} />
           ) : null}
           {notSentFirst ? <p className="text-sm">{SAID_NOTHING_SENT}</p> : null}
+          <SameCompany sentences={item.same_company} />
           {item.state === "filling" && item.mode !== "manual" ? (
             <FillHandoff applicationId={item.id} />
           ) : null}

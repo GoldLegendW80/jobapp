@@ -26,6 +26,7 @@ import {
 } from "./apply-api";
 import { currentFormOf, emailToOf } from "../helpers/approval-form";
 import { DECISIONS, type DecisionKind } from "../helpers/decisions";
+import { sameCompanyOf } from "../helpers/same-company";
 
 const STALE_NOTICE =
   "The form or your documents changed since you looked. Check the answers shown now and approve again.";
@@ -33,11 +34,17 @@ const STALE_NOTICE =
 /**
  * What the person does in the Apply section of a posting: start (Apply or Apply myself), decide
  * after a confirmation, save an answer, approve the form shown. Every outcome shows the server's
- * state; a refusal or a failure also leaves its sentence in `notice`.
+ * state; a refusal or a failure also leaves its sentence in `notice`. `sameCompany`: what the
+ * answer of the last start said of the person's other applications to the company (A28), with
+ * the application it started.
  */
 export function useApplicationActions(jobId: string, id: string | undefined) {
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
+  const [sameCompany, setSameCompany] = useState<{
+    applicationId: string;
+    sentences: string[];
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [asking, setAsking] = useState<DecisionKind | null>(null);
   const clearNotice = () => {
@@ -70,8 +77,15 @@ export function useApplicationActions(jobId: string, id: string | undefined) {
 
   const start = useMutation({
     mutationFn: (mode: "apply" | "manual") => startApplication(jobId, mode),
-    onMutate: clearNotice,
+    onMutate: () => {
+      clearNotice();
+      setSameCompany(null);
+    },
     onSuccess: (started) => {
+      setSameCompany({
+        applicationId: started.id,
+        sentences: sameCompanyOf(started.warnings),
+      });
       settle(started);
     },
     onError: failed,
@@ -154,6 +168,7 @@ export function useApplicationActions(jobId: string, id: string | undefined) {
 
   return {
     notice,
+    sameCompany,
     asking,
     setAsking,
     confirming,

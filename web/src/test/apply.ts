@@ -107,6 +107,8 @@ export function fakeApply(initial: {
     agent: agentWaitState(),
     started: 0,
     startRefusal: null as { detail: string; code: string } | null,
+    /** What the answer of a start says beside the application (A28: `same_company`). */
+    startWarnings: [] as { code: string; sentence: string }[],
     puts: [] as { field: string; body: unknown }[],
     approves: [] as string[],
     decisions: [] as string[],
@@ -181,7 +183,7 @@ export function fakeApply(initial: {
           : body.mode;
       state.application = fakeApplication("queued", { mode });
       return HttpResponse.json(
-        { ...state.application, warnings: [] },
+        { ...state.application, warnings: state.startWarnings },
         { status: 201 },
       );
     }),
