@@ -125,7 +125,7 @@ const CASES: Case[] = [
     method: "GET",
     url: "/api/jobs/j1/documents",
     reply: {
-      documents: [{ ...document, approved: null, sent: [], generation: null }],
+      documents: [{ ...document, sent: [], generation: null }],
     },
   },
   {
@@ -215,13 +215,6 @@ const CASES: Case[] = [
     method: "POST",
     url: "/api/documents/d1/versions/3/restore",
     reply: document,
-  },
-  {
-    name: "approveVersion",
-    run: () => api.approveVersion("d1", 3),
-    method: "POST",
-    url: "/api/documents/d1/versions/3/approve",
-    reply: fakeVersion(),
   },
   {
     name: "markSent",

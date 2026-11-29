@@ -173,7 +173,7 @@ interface Save {
   body: Draft;
 }
 
-/** The api of one document: saves with If-Match, the language, restore and approve. */
+/** The api of one document: saves with If-Match, the language and restore. */
 function fake(start: DocumentOut, versions: VersionSummary[] = []) {
   fakeProfile(PROFILE);
   const state = {
@@ -277,20 +277,6 @@ function fake(start: DocumentOut, versions: VersionSummary[] = []) {
           draft_written_by: "restore",
         };
         return HttpResponse.json(state.document);
-      },
-    ),
-    http.post(
-      "*/api/documents/:id/versions/:number/approve",
-      async ({ request, params }) => {
-        await note(request);
-        const number = Number(params.number);
-        state.versions = state.versions.map((one) => ({
-          ...one,
-          approved_at: one.number === number ? "2026-10-15T09:00:00Z" : null,
-        }));
-        return HttpResponse.json(
-          state.versions.find((one) => one.number === number),
-        );
       },
     ),
   );
@@ -770,7 +756,7 @@ describe("the document edited where it is read", () => {
     expect(screen.queryByRole("group", { name: "Experience" })).toBeNull();
   });
 
-  it("restores a sent version's text into the draft and approves another from the history", async () => {
+  it("restores a sent version's text into the draft, and no version offers an approval", async () => {
     const sent = fakeVersion({
       number: 1,
       frozen_at: "2026-10-12T10:00:00Z",
@@ -787,10 +773,11 @@ describe("the document edited where it is read", () => {
     );
     const history = await screen.findByRole("region", { name: "Versions" });
     await within(history).findByRole("button", { name: "Restore version 1" });
-    // A sent version keeps its own mark: it is restored, never approved.
+    // No version is approved (D33): an application sends the latest one drawn.
     expect(
-      within(history).queryByRole("button", { name: "Approve version 1" }),
+      within(history).queryByRole("button", { name: /^Approve/ }),
     ).toBeNull();
+    expect(history).not.toHaveTextContent(/approv/i);
     await user.click(
       within(history).getByRole("button", { name: "Restore version 1" }),
     );
@@ -811,33 +798,21 @@ describe("the document edited where it is read", () => {
       "The summary that was sent.",
     );
     await user.keyboard("{Escape}");
-    await user.click(
-      await screen.findByRole("button", { name: "Approve version 2" }),
-    );
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("button", { name: "Approve version 2" }),
-      ).toBeNull();
-    });
-    expect(
-      await screen.findByRole("region", { name: "Versions" }),
-    ).toHaveTextContent("approved");
+    expect(document.body.textContent).not.toMatch(/approv/i);
     expect(document.body.textContent).not.toMatch(SEPARATOR);
   });
 
-  it("after an approval, an edit makes a new draft and leaves the approval alone", async () => {
-    const approved = fakeVersion({
-      number: 2,
+  it("a version an older api marked approved says nothing of it, and an edit only saves", async () => {
+    const marked = {
+      ...fakeVersion({ number: 2 }),
       approved_at: "2026-10-14T10:00:00Z",
-    });
-    const api = fake(doc({ latest: approved }), [approved]);
+    } as VersionSummary;
+    const api = fake(doc({ latest: marked }), [marked]);
     const user = userEvent.setup();
     await openEdit();
-    expect(
-      await screen.findByText(
-        "Version 2 is approved. What you change here makes a new version, which you approve under Versions once its page is drawn.",
-      ),
-    ).toBeVisible();
+    expect(await screen.findByTestId("edit-panel")).not.toHaveTextContent(
+      /approv/i,
+    );
     await retype(user, "Headline", "Staff platform engineer");
     await waitFor(() => {
       expect(api.saves).toHaveLength(1);

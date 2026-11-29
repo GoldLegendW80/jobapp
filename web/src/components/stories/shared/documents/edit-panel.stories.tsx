@@ -83,21 +83,6 @@ export const BaseCv: Story = {
   },
 };
 
-/** An approved version: a change makes a new version to approve. */
-export const AfterAnApproval: Story = {
-  name: "After an approval",
-  beforeEach: () => {
-    const approved = { ...latest, approved_at: "2026-11-05T10:00:00Z" };
-    fakeOneDocument({ ...CV, latest: approved }, { versions: [approved] });
-  },
-  args: {
-    document: {
-      ...CV,
-      latest: { ...latest, approved_at: "2026-11-05T10:00:00Z" },
-    },
-  },
-};
-
 /** While the writer works on it, the page says it may replace the draft. */
 export const WriterAtWork: Story = {
   name: "While the writer works",

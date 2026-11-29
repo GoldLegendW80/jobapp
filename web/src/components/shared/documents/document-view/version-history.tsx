@@ -12,31 +12,27 @@ import {
   templateLabel,
 } from "@/features/documents/helpers/labels";
 
-/** The versions of a document, newest first, each shown, restored into the draft or approved. */
+/** The versions of a document, newest first, each shown or restored into the draft. */
 export function VersionHistory({
   rows,
   loading,
   error,
   shown,
-  description,
   onChoose,
   busy,
   onRestore,
-  onApprove,
 }: {
   rows: VersionSummary[];
   loading: boolean;
   error: string | undefined;
   shown: number | undefined;
-  description?: string;
   onChoose: (number: number) => void;
   busy: boolean;
   onRestore: (version: VersionSummary) => void;
-  onApprove: (number: number) => void;
 }) {
   if (rows.length === 0 && !loading && error === undefined) return null;
   return (
-    <Section title="Versions" description={description}>
+    <Section title="Versions">
       {error !== undefined ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : loading && rows.length === 0 ? (
@@ -63,7 +59,6 @@ export function VersionHistory({
                     <p className="text-sm text-muted-foreground">
                       {formatWhen(one.created_at)},{" "}
                       {templateLabel(one.template_slug)}, {fitLabel(one)}
-                      {one.approved_at !== null ? ", approved" : ""}
                       {one.frozen_at !== null
                         ? `, sent on ${formatWhen(one.frozen_at)}`
                         : ""}
@@ -98,19 +93,6 @@ export function VersionHistory({
                     >
                       Restore
                     </Button>
-                    {one.approved_at === null && one.frozen_at === null ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Approve version ${String(one.number)}`}
-                        disabled={busy}
-                        onClick={() => {
-                          onApprove(one.number);
-                        }}
-                      >
-                        Approve
-                      </Button>
-                    ) : null}
                   </div>
                 </li>
               );

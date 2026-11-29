@@ -28,7 +28,6 @@ export function fakeVersion(
     pages: 1,
     has_pdf: true,
     has_preview: true,
-    approved_at: null,
     frozen_at: null,
     frozen_reason: null,
     corrections_count: 0,
