@@ -356,7 +356,7 @@ def test_no_sentence_a_person_reads_uses_a_dash_as_a_separator() -> None:
         assert said is not None
         texts.append(said)
     for text in texts:
-        assert not re.search(r"—|–| - ", text), text
+        assert not re.search("\u2014|\u2013| - ", text), text
 
 
 def test_every_website_code_the_search_summary_words_has_its_sentence_here() -> None:
