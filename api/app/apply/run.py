@@ -1895,12 +1895,16 @@ def documents_wait(db: Session, application: Application, now: datetime) -> tupl
         return None
     for kind, slot in (("cv", current.cv), ("letter", current.letter)):
         if slot.version is None and slot.coming is not None:
-            return f"documents:{slot.coming}", kind
-        if slot.awaits_render:
+            needs = f"documents:{slot.coming}"
+        elif slot.awaits_render:
+            needs = RENDERING
+        else:
+            continue
+        if needs == RENDERING:
             began = _render_wait_start(db, application, kind)
             if began is not None and (now - began).total_seconds() >= RENDER_WAIT_S:
                 return None
-            return RENDERING, kind
+        return needs, kind
     asked = _asked(db, application)
     if "letter" in asked and current.letter.version is None and current.letter.coming is None:
         return (
