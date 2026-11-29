@@ -1,7 +1,9 @@
 """The app's own steps of a workflow run (Activity, agents A10), read from their own rows: the
 sweep and its sources, the ingestion run and the steps it has not started, the hiring panel and
-the generations still waiting, the application's state. Each query is bound to the caller's id.
-A step to come is `waiting`, with no time; its agent run, once made, is an agent step instead.
+the generations still waiting, the application's state, and what each reading run saved. Each
+query is bound to the caller's id. A step to come is `waiting`, with no time; its agent run, once
+made, is an agent step instead. A step that did its work with a problem is `partial` (agents A14),
+and a step that did not succeed says why in `reason` (`activity_words`).
 """
 
 import uuid
@@ -13,8 +15,10 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from app.agents import activity_words
 from app.agents.catalog import NAMES
-from app.apply.models import Application, State
+from app.agents.models import RunStatus
+from app.apply.models import Application, ApplicationAnswer, State
 from app.documents.models import (
     Document,
     DocumentGeneration,
@@ -31,7 +35,7 @@ _SWEEP = {
     SweepStatus.done: "success",
     SweepStatus.failed: "failure",
 }
-_SOURCE = {"complete": "success", "no_matches": "success", "partial": "failure"}
+_SOURCE = {"complete": "success", "no_matches": "success", "partial": "partial"}
 # Why a source that failed was not tried again (sweep.not_retried).
 _NOT_RETRIED = {
     "linkedin_cooldown": "not tried again, LinkedIn asked the app to wait",
@@ -57,6 +61,16 @@ _PANEL = {"running": "running", "done": "success", "failed": "failure"}
 _APPLICATION_RUNNING = {State.queued, State.filling, State.submitting, State.approved, State.held}
 _APPLICATION_WAITING = {State.needs_person, State.ready}
 _APPLICATION_DONE = {State.submitted, State.rehearsed}
+# The ends whose reason quotes the apply agent's report.
+_REPORTED = {
+    State.failed,
+    State.blocked,
+    State.refused_by_site,
+    State.submit_unknown,
+    State.posting_closed,
+}
+# Ends that are not a failure: one that may have been sent, one whose posting closed.
+_APPLICATION_ENDED = {State.submit_unknown: "partial", State.posting_closed: "skipped"}
 _APPLICATION_STATE = {
     State.queued: "Queued",
     State.filling: "Filling the form",
@@ -88,8 +102,6 @@ class Found:
     steps: list[dict[str, Any]] = field(default_factory=list)
     subject: str | None = None
     job_id: uuid.UUID | None = None
-    # The words of a failed step of the app's own, by its step id: why it failed.
-    reasons: dict[str, str] = field(default_factory=dict)
     # A sweep's count of the postings it added.
     added: int | None = None
 
@@ -102,6 +114,7 @@ def _step(
     started: datetime | None = None,
     finished: datetime | None = None,
     note: str | None = None,
+    reason: str | None = None,
 ) -> dict[str, Any]:
     return {
         "id": key,
@@ -115,6 +128,7 @@ def _step(
         "duration_s": (finished - started).total_seconds() if started and finished else None,
         "private": False,
         "note": note,
+        "reason": reason,
     }
 
 
@@ -168,6 +182,7 @@ def _sweep_steps(key: uuid.UUID, row: Any) -> list[dict[str, Any]]:
             row.started_at,
             row.finished_at,
             note,
+            row.error if row.status is SweepStatus.failed else None,
         )
     ]
     for index, source in enumerate(stats.get("sources") or []):
@@ -186,7 +201,9 @@ def _sweep_steps(key: uuid.UUID, row: Any) -> list[dict[str, Any]]:
         node = AGENT_OF_MODE.get(str(source.get("mode")), "sweep")
         if node != "sweep" and status != "waiting":
             continue
-        steps.append(_step(f"source:{key}:{index}", node, name, status, note=_source_note(source)))
+        why = activity_words.source(source.get("reason"), source.get("outcome"))
+        key_ = f"source:{key}:{index}"
+        steps.append(_step(key_, node, name, status, note=_source_note(source), reason=why))
     return steps
 
 
@@ -228,9 +245,6 @@ def _sweeps(db: Session, user_id: uuid.UUID, keys: Sequence[uuid.UUID]) -> dict[
         found[row.id] = Found(
             _sweep_steps(row.id, row),
             search_words(stats),
-            reasons={f"sweep:{row.id}": row.error}
-            if row.status is SweepStatus.failed and row.error
-            else {},
             added=added if isinstance(added, int) and not isinstance(added, bool) else None,
         )
     return found
@@ -290,6 +304,7 @@ def _documents(
             DocumentPanel.source_run_id,
             DocumentPanel.kind,
             DocumentPanel.status,
+            DocumentPanel.failed,
             DocumentPanel.started_at,
             DocumentPanel.finished_at,
         )
@@ -300,6 +315,9 @@ def _documents(
         status = _PANEL.get(panel.status, "failure")
         if status == "running" and panel.started_at is None:
             status = "waiting"
+        # A panel that ended whole but for one step (the screen after) did its work.
+        if status == "success" and panel.failed:
+            status = "partial"
         found[owner[panel.source_run_id]].steps.append(
             _step(
                 f"panel:{panel.id}",
@@ -308,6 +326,9 @@ def _documents(
                 status,
                 panel.started_at,
                 panel.finished_at,
+                reason=activity_words.panel(panel.failed)
+                if status in ("failure", "partial")
+                else None,
             )
         )
     # The generations of the same click (`documents.flows.posting_flow`) no run started yet.
@@ -354,16 +375,38 @@ def _application_status(state: State) -> str:
         return "waiting"
     if state in _APPLICATION_DONE:
         return "success"
+    if state in _APPLICATION_ENDED:
+        return _APPLICATION_ENDED[state]
     return "cancelled" if state is State.cancelled else "failure"
 
 
+def _reports(db: Session, user_id: uuid.UUID, keys: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """The apply agent's own account of each application, as its job page reads it (apply A20):
+    the person's own text, which may hold an address or a number, so it is served to them only."""
+    from app.apply.applier import REPORT_KEY
+
+    found: dict[uuid.UUID, str] = {}
+    for application_id, value in db.execute(
+        sa.select(ApplicationAnswer.application_id, ApplicationAnswer.value).where(
+            ApplicationAnswer.application_id.in_(keys),
+            ApplicationAnswer.user_id == user_id,
+            ApplicationAnswer.field_key == REPORT_KEY,
+        )
+    ).all():
+        said = value.get("summary") if isinstance(value, dict) else None
+        if isinstance(said, str) and said.strip():
+            found[application_id] = said
+    return found
+
+
 def _applications(
-    db: Session, user_id: uuid.UUID, keys: Sequence[uuid.UUID]
+    db: Session, user_id: uuid.UUID, keys: Sequence[uuid.UUID], reasons: bool = True
 ) -> dict[uuid.UUID, Found]:
     rows = db.execute(
         sa.select(
             Application.id,
             Application.state,
+            Application.error_code,
             Application.created_at,
             Application.updated_at,
             Job.id.label("job_id"),
@@ -373,10 +416,17 @@ def _applications(
         .outerjoin(Job, sa.and_(Job.id == Application.posting_id, Job.user_id == user_id))
         .where(Application.id.in_(keys), Application.user_id == user_id)
     ).all()
+    ended = [row.id for row in rows if row.state in _REPORTED]
+    reports = _reports(db, user_id, ended) if reasons and ended else {}
     found: dict[uuid.UUID, Found] = {}
     for row in rows:
         status = _application_status(row.state)
         finished = None if status in ("running", "waiting") else row.updated_at
+        why = (
+            activity_words.application(row.state.value, row.error_code, reports.get(row.id))
+            if reasons
+            else None
+        )
         step = _step(
             f"application:{row.id}",
             "fill",
@@ -385,25 +435,28 @@ def _applications(
             row.created_at,
             finished,
             _APPLICATION_STATE[row.state],
+            why,
         )
         subject = f"{row.title} at {row.company}" if row.job_id else None
-        said = {step["id"]: step["note"]} if status == "failure" else {}
-        found[row.id] = Found([step], subject, row.job_id, reasons=said)
+        found[row.id] = Found([step], subject, row.job_id)
     return found
 
 
 _READERS = {
     "job_search": _sweeps,
     "fill_profile": _ingestions,
-    "application": _applications,
 }
 
 
 def read(
-    db: Session, user_id: uuid.UUID, runs: Iterable[tuple[str, str, Sequence[uuid.UUID]]]
+    db: Session,
+    user_id: uuid.UUID,
+    runs: Iterable[tuple[str, str, Sequence[uuid.UUID]]],
+    reasons: bool = True,
 ) -> dict[str, Found]:
     """The app's own steps and subject of the caller's workflow runs, each given as its
-    workflow, its id and its agent runs' ids, by its id; a run no row speaks of is left out."""
+    workflow, its id and its agent runs' ids, by its id; a run no row speaks of is left out.
+    `reasons` False (a list, the count) reads no application's report."""
     asked: dict[str, dict[uuid.UUID, Sequence[uuid.UUID]]] = {}
     named: dict[uuid.UUID, str] = {}
     for workflow, key, run_ids in runs:
@@ -415,7 +468,74 @@ def read(
     for workflow, reader in _READERS.items():
         if asked.get(workflow):
             out.update(reader(db, user_id, list(asked[workflow])))
+    if asked.get("application"):
+        out.update(_applications(db, user_id, list(asked["application"]), reasons))
     documents = {**asked.get("posting_documents", {}), **asked.get("base_cv", {})}
     if documents:
         out.update(_documents(db, user_id, documents))
     return {named[key]: found for key, found in out.items()}
+
+
+# The agents that read postings they are given (`job_ids`), and the word for what they did.
+READINGS = {"posting_reader": False, "jobs_match": True}
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What one reading run did: its status from its count (None while it goes on or once
+    cancelled: its agent run's own), and the count in words."""
+
+    status: str | None
+    words: str
+
+
+def _done_by(at: datetime | None, row: Any) -> bool:
+    start = row.started_at or row.created_at
+    return at is not None and at >= start and (row.finished_at is None or at <= row.finished_at)
+
+
+def _rated_at(match: Any) -> datetime | None:
+    held = match.get("rated_at") if isinstance(match, Mapping) else None
+    try:
+        return datetime.fromisoformat(held) if isinstance(held, str) else None
+    except ValueError:
+        return None
+
+
+def readings(db: Session, user_id: uuid.UUID, rows: Iterable[Any]) -> dict[uuid.UUID, Reading]:
+    """Each reading run's postings saved (`read_at`) or rated (`match.rated_at`) while it ran,
+    of those it was given, by its id: a run that ended with none is a failure, with some a run
+    done with a problem, whatever its agent run's status; a cancelled run stays cancelled."""
+    given: dict[uuid.UUID, tuple[Any, list[uuid.UUID]]] = {}
+    for row in rows:
+        held = row.job_ids if row.agent in READINGS else None
+        ids = {one for text in held if (one := _uuid(text))} if isinstance(held, list) else set()
+        if ids and all(isinstance(text, str) for text in held or ()):
+            given[row.id] = (row, sorted(ids))
+    if not given:
+        return {}
+    wanted = {job_id for _, ids in given.values() for job_id in ids}
+    stored = {
+        job.id: (job.read_at, _rated_at(job.match))
+        for job in db.execute(
+            sa.select(Job.id, Job.read_at, Job.match).where(
+                Job.user_id == user_id, Job.id.in_(wanted)
+            )
+        ).all()
+    }
+    out: dict[uuid.UUID, Reading] = {}
+    for run_id, (row, ids) in given.items():
+        rated = READINGS[row.agent]
+        done = sum(1 for one in ids if _done_by(stored.get(one, (None, None))[int(rated)], row))
+        words = activity_words.reading(done, len(ids), rated)
+        status: str | None
+        if row.status in (RunStatus.queued, RunStatus.running, RunStatus.cancelled):
+            status = None
+        elif done == 0:
+            status = "failure"
+        elif done < len(ids) or row.status is RunStatus.failed:
+            status = "partial"
+        else:
+            status = "success"
+        out[run_id] = Reading(status, words)
+    return out

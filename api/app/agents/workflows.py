@@ -23,7 +23,7 @@ class Workflow:
     nodes: tuple[str, ...] = ()
 
 
-_PANEL = (
+PANEL = (
     "documents_panel_screen",
     "documents_panel_manager",
     "documents_panel_reader_manager",
@@ -74,14 +74,14 @@ WORKFLOWS: tuple[Workflow, ...] = (
         "Documents for a posting",
         "A CV and a letter written for one posting, each screened by the hiring panel.",
         "documents",
-        ("fit", "click", "documents_cv", "documents_letter", "documents_base", "panel", *_PANEL),
+        ("fit", "click", "documents_cv", "documents_letter", "documents_base", "panel", *PANEL),
     ),
     Workflow(
         "base_cv",
         "Base CV",
         "A base CV built from the profile or converted from an upload, and its design captured.",
         "documents",
-        ("base", "capture", "documents_base", "documents_design", "panel", *_PANEL),
+        ("base", "capture", "documents_base", "documents_design", "panel", *PANEL),
     ),
     Workflow(
         "document_chat",
@@ -198,7 +198,7 @@ AGENT_WORKFLOW: dict[str, str] = {
     "documents_letter": "posting_documents",
     "documents_base": "base_cv",
     "documents_design": "base_cv",
-    **{name: "posting_documents" for name in _PANEL},
+    **{name: "posting_documents" for name in PANEL},
     "documents_chat_cv": "document_chat",
     "documents_chat_letter": "document_chat",
     "documents_chat_base": "document_chat",
