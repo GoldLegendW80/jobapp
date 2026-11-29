@@ -5,8 +5,10 @@
   form before it is sent" is unticked, the default, else `review`; issue #738; it asks the
   documents the posting lacks first, as a Like does, `likes.on_apply`):
   201 with the application and its warnings (`{code, sentence}`: Apply myself on a role the
-  person's rules exclude), 409 `{detail, code, application_id}` for a refusal before anything is
-  spent (app/apply/guardrails.py lists the codes; `posting_closed` with the page's own sentence
+  person's rules exclude; the Apply button's `same_company`, one per other application of the
+  person to the same company, apply A28), 409 `{detail, code, application_id}` for a refusal
+  before anything is spent (app/apply/guardrails.py lists the codes; `posting_closed` with the
+  page's own sentence
   when the posting's address, read first, says it is closed: jobs/liveness_check.py), 409 `busy`
   when a lock is held past its timeout, 404 for a posting that is not the person's.
   Full auto is never started here: its applications come from a Like while Full auto is on (A13),
@@ -43,7 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.apply import caps, full_auto, guardrails, likes, service
+from app.apply import caps, full_auto, guardrails, likes, same_company, service
 from app.apply.models import Application, ApplicationAnswer, ApplicationEvent, Mode, State
 from app.browser.client import BrowserdClient, BrowserError
 from app.db import get_session
@@ -291,6 +293,7 @@ def start_application(
     warnings = [
         WarningOut(code=code, sentence=guardrails.WARNINGS[code]) for code in started.warnings
     ]
+    warnings += [WarningOut(code=same_company.CODE, sentence=line) for line in started.said]
     return StartedOut(**_out(started.application), warnings=warnings)
 
 
