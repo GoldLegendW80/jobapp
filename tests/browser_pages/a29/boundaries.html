@@ -16,6 +16,12 @@ new-password marks and at most two other text entries), one form each, invented.
   <p><label for="captcha-text">Captcha letters</label> <input id="captcha-text" type="text"></p>
   <p><label for="captcha-password">Captcha password</label> <input id="captcha-password" type="password"></p>
 </form>
+<h2>Sign in with a code</h2>
+<form id="code" action="/a29/boundaries.html" method="post">
+  <p><label for="code-email">Code sign in email</label> <input id="code-email" type="email" autocomplete="email"></p>
+  <p><label for="code-password">Code sign in password</label> <input id="code-password" type="password"></p>
+  <p><label for="code-code">Code sign in code</label> <input id="code-code" inputmode="numeric" autocomplete="one-time-code"></p>
+</form>
 <h2>Apply and keep an account</h2>
 <form id="account" action="/a29/boundaries.html" method="post">
   <p><label for="account-name">Account full name</label> <input id="account-name" autocomplete="name"></p>

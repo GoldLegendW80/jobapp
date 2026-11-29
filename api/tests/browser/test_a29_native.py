@@ -14,7 +14,8 @@ tests/browser_pages/a29/, as an accept and refuse table.
   both with a control named `action` too, a two step sign in's first page, a one time code box,
   and a sign in drawn without a form element.
 - The sign in form's rule at its boundaries (one form each): a sign up's new password, two and
-  three other text entries, a password shown as text, a password whose autocomplete is off.
+  three other text entries, a one time code box among them, a password shown as text, a password
+  whose autocomplete is off.
 
 Needs an existing BROWSER_TEST_IMAGE; never builds or pulls one."""
 
@@ -156,6 +157,9 @@ BOUNDARIES = {
     "Captcha user name": True,  # two other text entries beside a password box
     "Captcha letters": True,
     "Captcha password": True,
+    "Code sign in email": True,  # a one time code box is one of the two
+    "Code sign in password": True,
+    "Code sign in code": True,
     "Account full name": False,  # three: an application with an account's password
     "Account email": False,
     "Account phone": False,

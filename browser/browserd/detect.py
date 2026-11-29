@@ -144,7 +144,8 @@ NAME_MAX = 500
 # Whether an element is a credential input (the module docstring), from its type, its
 # autocomplete tokens and its form's boxes. A form of more than CREDENTIAL_SCAN boxes is not read
 # past them: a user name box there is read as a credential (fail closed). A sign in form holds a
-# password box no `new-password` marks and at most SIGNIN_ENTRIES other text entries.
+# password box no `new-password` marks and at most SIGNIN_ENTRIES text entries besides its
+# password boxes (a one time code box among them).
 CREDENTIAL_SCAN = 500
 SIGNIN_ENTRIES = 2
 CREDENTIAL_FN = """e => {
@@ -155,15 +156,16 @@ CREDENTIAL_FN = """e => {
   const typed = n => n.tagName === "INPUT" ? String(n.type).toLowerCase() : "";
   const secret = n => typed(n) === "password" || tokens(n).some(t => SECRET.includes(t));
   const entry = n => n.tagName === "TEXTAREA" || TEXT.includes(typed(n));
-  const signs = n => (typed(n) === "password" || tokens(n).includes("current-password"))
-    && !tokens(n).includes("new-password");
+  const password = n => typed(n) === "password"
+    || tokens(n).some(t => t === "current-password" || t === "new-password");
+  const signs = n => password(n) && !tokens(n).includes("new-password");
   if (secret(e)) return true;
   const own = tokens(e);
   if (own.includes("webauthn")) return true;
   const form = e.form || (e.closest && e.closest("form"));
   if (form && entry(e)) {
     const boxes = Array.from(form.querySelectorAll("input, textarea")).slice(0, SCAN + 1);
-    if (boxes.some(signs) && boxes.filter(n => entry(n) && !secret(n)).length <= ENTRIES) {
+    if (boxes.some(signs) && boxes.filter(n => entry(n) && !password(n)).length <= ENTRIES) {
       return true;
     }
   }
