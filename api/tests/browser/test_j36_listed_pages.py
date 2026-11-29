@@ -5,10 +5,12 @@ tests run the real one): browserd's tabs are test_b27's `TabSite`, the permissio
 the website's GuardedTools. Invented hosts only, never a real job website."""
 
 import asyncio
+import functools
 import math
 import random
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -550,15 +552,25 @@ def test_a_posting_on_the_websites_own_hosts(url: str, start: str, on: bool) -> 
     assert finder.on_lease_hosts(url, start) is on
 
 
+BLANK = "about:blank"
+
+
 class Board(TabSite):
     """browserd's tabs over the website's pages; `statuses` the HTTP status a navigate answers,
-    `closes` the addresses the memory guard closes the tab on."""
+    `guard` when the memory guard closes the newest tab as an address is opened (`_guard`)."""
 
     def __init__(self, pages: dict[str, str], **kw: Any) -> None:
         self.statuses: dict[str, int] = kw.pop("statuses", {})
-        self.closes: set[str] = set(kw.pop("closes", ()))
-        # The addresses whose navigate loads after the memory guard closed the app's tab during
-        # its pause (browserd opens it again and names the close in its answer).
+        # chromium.guard_memory on the newest tab, by the address the app opens: "pause" (its
+        # tab, before the navigate), "load" (its tab, while the page loads), "after" (once its
+        # tab was given back: the agent's, the only one, a blank one opened first).
+        self.guard: dict[str, str] = kw.pop("guard", {})
+        self.made = 0  # the closes so far: each its own id, as Tab._reopen draws one
+        self.pending: dict[str, Any] | None = None  # the close of the current tab, not told yet
+        self.told: dict[str, Any] | None = None  # named while the tab opened again is current
+        self.reopened: int | None = None  # that tab's index while it is blank
+        self.navigated = ""
+        # The addresses whose navigate loads and names a close all the same.
         self.reopens: set[str] = set(kw.pop("reopens", ()))
         # Where a navigate lands instead of the address asked for (a redirect).
         self.redirects: dict[str, str] = kw.pop("redirects", {})
@@ -566,19 +578,79 @@ class Board(TabSite):
         self.no_tab: Any = kw.pop("no_tab", None)
         super().__init__({kw.pop("start", START): HOME, **pages}, **kw)
 
+    def _guard(self) -> None:
+        """chromium.guard_memory: the newest tab closed, a blank one opened first when it was
+        the only one; the current tab closed waits for the next call to be opened again."""
+        victim = len(self.tabs) - 1
+        if len(self.tabs) == 1:
+            self.tabs.append(BLANK)
+        del self.tabs[victim]
+        self.made += 1
+        close = {"id": f"{self.made:08x}", "reason": "memory", "used_mib": 1800 + self.made}
+        if victim == self.at:
+            self.at, self.pending = None, {**close, "media_blocked": True}
+        elif victim < self.at:
+            self.at -= 1
+
+    def _reopen(self) -> None:
+        """actions.Tab._reopen: a blank tab already there, else a new one, is the current."""
+        blank = next((i for i, url in enumerate(self.tabs) if url == BLANK), None)
+        if blank is None:
+            self.tabs.append(BLANK)
+            blank = len(self.tabs) - 1
+        self.at, self.reopened, self.current = blank, blank, BLANK
+        self.told, self.pending = self.pending, None
+
+    def _named(self) -> dict[str, Any] | None:
+        """actions.Tab.page: the close named while the tab opened again is current and blank."""
+        if self.reopened is None or self.at != self.reopened or self.tabs[self.at] != BLANK:
+            return None
+        return self.told
+
     async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         url = args.get("url")
-        if name == "browser_tabs" and args.get("action") == "new" and self.no_tab is not None:
+        tabs = args.get("action") if name == "browser_tabs" else None
+        if name == "browser_navigate" and self.guard.get(url) == "pause":
+            self._guard()
+        fresh = self.at is None
+        if fresh:
+            self._reopen()
+        named = self._named()
+        if named is not None and tabs is None and (fresh or name != "browser_navigate"):
+            args.pop("_discovery"), args.pop("_discovery_scope")
+            self.calls.append((name, dict(args)))
+            return {"ok": False, "error": "tab_closed", "url": BLANK, "tab_closed": dict(named)}
+        answer = await self._call(name, args, url, tabs)
+        if named is not None:
+            answer["tab_closed"] = dict(named)
+        gone = args["index"] if tabs == "close" and answer.get("ok") else None
+        if gone is not None and self.reopened is not None and gone <= self.reopened:
+            self.reopened = None if gone == self.reopened else self.reopened - 1
+        if tabs == "select" and self.guard.get(self.navigated) == "after":
+            self.navigated = ""
+            self._guard()
+        return answer
+
+    async def _call(
+        self, name: str, args: dict[str, Any], url: Any, tabs: str | None
+    ) -> dict[str, Any]:
+        if tabs == "new" and self.no_tab is not None:
             args.pop("_discovery"), args.pop("_discovery_scope")
             self.calls.append((name, dict(args)))
             if isinstance(self.no_tab, Exception):
                 raise self.no_tab
             return self.no_tab
-        if name == "browser_navigate" and url in self.closes:
+        if tabs in ("close", "select") and not 0 <= args["index"] < len(self.tabs):
             args.pop("_discovery"), args.pop("_discovery_scope")
             self.calls.append((name, dict(args)))
-            close = {"id": "0000beef", "reason": "memory", "used_mib": 1870}
-            return {"ok": False, "error": "tab_closed", "tab_closed": close}
+            return {"ok": False, "error": "bad_args"}  # actions.tabs: no open tab of that index
+        if name == "browser_navigate":
+            self.navigated = url
+        if name == "browser_navigate" and self.guard.get(url) == "load":
+            args.pop("_discovery"), args.pop("_discovery_scope")
+            self.calls.append((name, dict(args)))
+            self._guard()
+            return {"ok": False, "error": "navigation_failed", "detail": "Target page closed"}
         if name == "browser_navigate" and url in self.redirects:
             answer = await super().call(name, {**args, "url": self.redirects[url]})
             self.calls[-1] = (name, {**self.calls[-1][1], "url": url})
@@ -587,7 +659,8 @@ class Board(TabSite):
         if name == "browser_navigate" and answer.get("ok") and url in self.statuses:
             answer["status"] = self.statuses[url]
         if name == "browser_navigate" and answer.get("ok") and url in self.reopens:
-            answer["tab_closed"] = {"id": "0000cafe", "reason": "memory", "used_mib": 1900}
+            self.made += 1
+            answer["tab_closed"] = {"id": f"{self.made:08x}", "reason": "memory", "used_mib": 1900}
         return answer
 
     def opened(self) -> list[str]:
@@ -672,8 +745,13 @@ def phase(
     step_s: float = 0.0,
     tried: set[uuid.UUID] | None = None,
     lists: tuple[str, ...] = (),
+    closes: int = 0,
+    closes_max: int = finder.MEMORY_CLOSES_MAX,
+    agent: Callable[[finder.FinderSession], Awaitable[finder.Ran]] | None = None,
 ) -> tuple[dict[str, Any] | None, Commits, dict[str, Any]]:
-    """The website's reading of pages after its agent, on `board`, for the postings `held`."""
+    """The website's reading of pages after its agent, on `board`, for the postings `held`;
+    `closes` the closes for memory of the agent's run, of `closes_max` (B33). With `agent`, the
+    website's whole run (interactive._search: its start page, its agent, then the reading)."""
     clock = [0.0]
     asked: dict[str, Any] = {}
 
@@ -703,8 +781,11 @@ def phase(
         tools, math.inf, sleep=sleep, rng=random.Random(5), monotonic=monotonic, pause=(0.0, 0.0),  # noqa: S311  deterministic test pacing
     )  # fmt: skip
     scope = finder.InteractiveScope(START, ("robot",), (), ())
-    one = finder.FinderSession(pages, START, HOME, "e2e-person", interactive=scope)
+    one = finder.FinderSession(
+        pages, START, HOME, "e2e-person", interactive=scope, memory_closes_max=closes_max
+    )
     one.stopped = stopped
+    one.tab_closed["memory"] = closes
     one.lists.update(dict.fromkeys(lists))  # the lists the agent's session read
     site = interactive._Site(
         interactive.Searches(scope, unwanted_titles=re.compile(r"\bstage\b", re.IGNORECASE)),
@@ -721,8 +802,20 @@ def phase(
     runner = SimpleNamespace(
         monotonic=monotonic, listed_pages_s=bound_s, leases=leases or Leases(), base_url=None
     )
-    asyncio.run(listed_pages.read(one, ran, site=site, runner=runner, plan=plan))
-    asked["session"] = one
+    if agent is None:
+        asyncio.run(listed_pages.read(one, ran, site=site, runner=runner, plan=plan))
+        asked["session"] = one
+        return site.listed_pages, commits, asked
+
+    async def run(session: finder.FinderSession) -> finder.Ran:
+        asked["session"] = session
+        return await agent(session)
+
+    listed = functools.partial(listed_pages.read, site=site, runner=runner, plan=plan)
+    asked["site"] = site
+    asked["code"] = asyncio.run(
+        interactive._search(run, pages, scope, "e2e-person", site, None, listed, closes_max)
+    )
     return site.listed_pages, commits, asked
 
 
@@ -976,17 +1069,6 @@ def test_a_failed_reading_counts_its_last_try(monkeypatch) -> None:
     assert (done["unread"], done["given_up"], done["ended"]) == (2, 1, "done")
 
 
-def test_a_close_for_memory_ends_the_reading(monkeypatch) -> None:
-    board = Board(
-        {job(1): posting("Robot Welder"), job(2): posting("Robot Welder")}, closes={job(1)}
-    )
-    done, commits, asked = phase(monkeypatch, board, [listed(1), listed(2)])
-    assert done["ended"] == "memory"
-    assert commits.saved == []  # the browser's close is no failed reading of the posting
-    assert board.opened() == [job(1)]
-    assert asked["session"].tab_closed["memory"] == 1
-
-
 def test_a_permission_taken_back_in_the_middle_ends_it_and_keeps_nothing_more(monkeypatch) -> None:
     board = Board({job(n): posting("Robot Welder") for n in (1, 2, 3)})
     policy, commits = Policy(), Commits()
@@ -1143,19 +1225,6 @@ def test_a_redirect_to_a_list_or_to_another_posting_is_never_read(monkeypatch) -
     assert board.opened() == [job(1), job(2)]
     _, alone, _ = phase(monkeypatch, board, [listed(1)])
     assert [(p.outcome, p.finding) for p in alone.saved] == [("unread", None)]
-
-
-def test_a_close_for_memory_named_by_a_navigate_that_loaded_ends_the_reading(monkeypatch) -> None:
-    """Review of PR 864, follow up 5: the memory guard closed the app's tab during its pause and
-    the navigate that followed loaded the page: the close is counted and ends the reading."""
-    board = Board(
-        {job(1): posting("Robot Welder"), job(2): posting("Robot Welder")}, reopens={job(1)}
-    )
-    done, commits, asked = phase(monkeypatch, board, [listed(1), listed(2)])
-    assert asked["session"].tab_closed["memory"] == 1
-    assert done["ended"] == "memory"
-    assert board.opened() == [job(1)]
-    assert [p.outcome for p in commits.saved] == ["read"]  # its page loaded and was read
 
 
 def test_the_counts_are_what_the_store_did(monkeypatch) -> None:

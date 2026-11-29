@@ -40,12 +40,20 @@ Anything else is a failed reading, written once a day, and after service.PAGE_TR
 days the posting is no longer tried. When no tab of its own could be made, nothing is stored and
 the reading ends (`no_tab`).
 
+Jobs J45: a close for memory (B29: browserd's guard closes the newest tab, during the reading
+the app's own) ends nothing while the session's closes for memory stay under B33's bound
+(`FinderSession.memory_closes_max`, the agent's run's closes and the reading's counted together
+by FinderSession._closed). The page open at the close is stored as any page when it had landed;
+when it had not, it answered nothing: nothing is stored for it (no failed reading, no page held)
+and a later search tries it again. The next posting opens in a new tab of its own.
+
 Its ends (ENDS), each said in the summary: `done`, `time_bound` (Runner.listed_pages_s, a
 page never started past it), `browser_wanted` (an application, or the person's own session,
 waits for the browser: the reading ends and the website gives its lease back), `walled`,
-`memory` (the memory guard closed a tab), `permission` (the website's permission, checked
-before each page, was taken back), `store_failed` (the store refused, or the sweep ended),
-`browser_lost` (the lease ended or the agent's tab could not be selected again), `no_tab`
+`memory` (the session's closes for memory reached B33's bound: FinderSession._closed stopped it
+`browser_memory`), `permission` (the website's permission, checked before each page, was taken
+back), `store_failed` (the store refused, or the sweep ended), `browser_lost` (the lease ended
+or the agent's tab could not be selected again), `no_tab`
 (browserd made no tab of its own: its tabs full, the person holding the input, a refusal),
 `no_page` (the website's pages did not load), `failed`. Its counts are what the store did
 (sweep.ListedPage.done), never what a page answered. The pages held when it ends are not
@@ -264,10 +272,12 @@ async def _pages(
         stop = session.stopped
         if stop in PERMISSIONS:
             return "permission"
-        lost = session.tab_closed["memory"] > memory
+        bound = stop == finder.BROWSER_MEMORY  # FinderSession._closed: memory_closes_max reached
+        shut = session.tab_closed["memory"] > memory
         if not opened.tried:  # no page was opened: nothing is the posting's
-            return "memory" if lost else "browser_lost" if stop else "no_tab"
-        if opened.landed or not (lost or stop):
+            return "memory" if bound else "browser_lost" if stop else "no_tab"
+        # A close or a stop before the page landed: it answered nothing, so nothing is kept or held.
+        if opened.landed or not (shut or stop):
             page = session.pages_read.get(opened.landed) if opened.read else None
             found, closed = await asyncio.to_thread(
                 verdict, opened, url, page, session.pages.last_text, posting.title, platform,
@@ -286,7 +296,7 @@ async def _pages(
                 if not await _saved(commits, site, [*held, one], counts):
                     return "store_failed"
                 held, unloaded, walls = [], 0, 0
-        if lost:
+        if bound:
             return "memory"
         if stop:
             return "browser_lost"
