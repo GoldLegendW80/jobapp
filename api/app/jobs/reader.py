@@ -52,7 +52,8 @@ when the posting is stored and stay when no reader runs. Two ways a posting is r
   `updated_at` and the fit, and writes the History event only when it found a language).
 Each run given a posting counts an attempt, at most ATTEMPTS_MAX; a run that failed for the
 credential, the provider, the worker or a stopping worker gives it back once ended (`settle`,
-`gives_back`). A posting without text is never read.
+`gives_back`). A posting without text is never read, nor one seen only in a list (jobs J44,
+`list_url` set) until its own page is read or its text pasted: its text is its card's line.
 
 Logs carry ids and counts, never a posting text, a quote or a value.
 """
@@ -190,7 +191,13 @@ class ReaderInput(BaseModel):
 
 
 def _readable() -> sa.ColumnElement[bool]:
-    return sa.and_(Job.posting_text.is_not(None), sa.func.btrim(Job.posting_text) != "")
+    """A posting with a text of its own: not blank, and not a card's line (`list_url` set until
+    its page is read or pasted). The rating reads the same rule."""
+    return sa.and_(
+        Job.list_url.is_(None),
+        Job.posting_text.is_not(None),
+        sa.func.btrim(Job.posting_text) != "",
+    )
 
 
 def _unread() -> sa.ColumnElement[bool]:
