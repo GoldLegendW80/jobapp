@@ -638,3 +638,27 @@ def test_the_tick_starts_a_click_beside_an_open_panel_only_in_the_fourth_run(
     assert len(_tick(who, clock)) == 2  # no panel to run: up to the limit, as before
     assert _active(who) == runs.ACTIVE_PER_USER
     assert first not in reviewers
+
+
+def test_the_tick_reads_the_runs_beside_a_panel_under_the_person_s_run_lock(
+    factory: sessionmaker[Session], migrated_url: str
+) -> None:
+    """Two sessions: once the tick has read the runs beside the person's panel, the person's run
+    lock (`create_run`'s) is held until the tick's commit, so no run of the panel or of anyone
+    is created between the tick's read and its writer's start."""
+    who = _who(factory, migrated_url, "e2e-d34-order-lock@example.org")
+    _written(who)
+
+    def held_elsewhere() -> bool:
+        with factory() as other:
+            key = runs._lock_key(who.user)
+            taken = other.scalar(sa.select(sa.func.pg_try_advisory_xact_lock(key)))
+            other.rollback()
+            return not taken
+
+    assert not held_elsewhere()
+    with factory() as db:
+        assert panel.tick_may_start(db, who.user)
+        assert held_elsewhere()
+        db.commit()
+    assert not held_elsewhere()
