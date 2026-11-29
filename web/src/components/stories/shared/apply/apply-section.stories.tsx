@@ -374,6 +374,7 @@ export const NothingSentSaysTheAssistant: Story = {
     Object.assign(api.detail, {
       agent: true,
       send_case: "said_not_sent",
+      send_case_arm: 41,
       summary:
         "The Apply button did nothing and no form opened. I tried twice.",
     });
@@ -390,7 +391,11 @@ export const WaitedAtAnAccountPage: Story = {
         error_code: "person_late",
       }),
     );
-    Object.assign(api.detail, { agent: true, send_case: "waited_at_wall" });
+    Object.assign(api.detail, {
+      agent: true,
+      send_case: "waited_at_wall",
+      send_case_arm: 41,
+    });
   },
 };
 

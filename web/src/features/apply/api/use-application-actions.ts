@@ -36,9 +36,14 @@ const STALE_NOTICE =
  * after a confirmation, save an answer, approve the form shown. Every outcome shows the server's
  * state; a refusal or a failure also leaves its sentence in `notice`. `sameCompany`: what the
  * answer of the last start said of the person's other applications to the company (A28), with
- * the application it started.
+ * the application it started. `arm`: the run of the detail shown, which the one click names
+ * (A30).
  */
-export function useApplicationActions(jobId: string, id: string | undefined) {
+export function useApplicationActions(
+  jobId: string,
+  id: string | undefined,
+  arm?: number | null,
+) {
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
   const [sameCompany, setSameCompany] = useState<{
@@ -91,7 +96,7 @@ export function useApplicationActions(jobId: string, id: string | undefined) {
     onError: failed,
   });
   const decision = useMutation({
-    mutationFn: (kind: Decided) => callOf(kind)(id as string),
+    mutationFn: (kind: Decided) => callOf(kind, arm)(id as string),
     onMutate: clearNotice,
     onSuccess: (changed) => {
       setAsking(null);

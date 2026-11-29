@@ -58,19 +58,20 @@ export function ApplySection({ job }: { job: JobDetail }) {
   const read = useApplication(job);
   const { application, phase, id, manual, approval, approvalQuery, detail } =
     read;
-  const act = useApplicationActions(job.id, id);
-  // A25: the apply agent waits for the person, or stopped waiting: its ask, the chat, the browser.
-  const asking = application !== null && !manual && showsAsk(application);
-  // A25: while the apply agent works on it, a box to write to it, with the chat.
-  const works = assistantWorks(application, detail.data?.review_agent === true);
-  const ask = isAsk(detail.data?.question) ? detail.data?.question : null;
-  // A30: the case the api read from the run (the detail's), for the application shown.
+  // A30: the case the api read from the run (the detail's), for the application shown; its one
+  // click names that run.
   const unsure =
     application?.state === "submit_unknown" &&
     detail.data?.id === application.id
       ? detail.data
       : null;
   const first = nothingSent(unsure);
+  const act = useApplicationActions(job.id, id, unsure?.send_case_arm);
+  // A25: the apply agent waits for the person, or stopped waiting: its ask, the chat, the browser.
+  const asking = application !== null && !manual && showsAsk(application);
+  // A25: while the apply agent works on it, a box to write to it, with the chat.
+  const works = assistantWorks(application, detail.data?.review_agent === true);
+  const ask = isAsk(detail.data?.question) ? detail.data?.question : null;
 
   return (
     <Section title="Your application">

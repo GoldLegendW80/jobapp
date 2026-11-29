@@ -53,8 +53,9 @@ import { ShotView } from "@/components/shared/apply/shot-view";
  * countdown with Cancel (`offset`: the server's clock minus the page's), and a rehearsal asks
  * "Does this look right?" over its answers, read only. After the click, an item the app could
  * not confirm or the site refused offers "It was sent" and "Try again" with the posting
- * page's confirmations and calls; when its run recorded that nothing was sent, what the assistant
- * saw, why the app still asks and "It was not sent, try again" first, in one click (A30). `onLeave` is called when the card is gone after a Reject, a
+ * page's confirmations and calls; when the assistant reported that it sent nothing, or waited
+ * before it filled anything, what it saw, why the app still asks and "It was not sent, try
+ * again" first, in one click (A30). `onLeave` is called when the card is gone after a Reject, a
  * Cancel or an "It was sent" of its own.
  */
 export function QueueCard({

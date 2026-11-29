@@ -23,9 +23,9 @@ import {
  * The buttons at the foot of a queue card, each where the item's state offers it: Approve and
  * submit (waiting on unsaved or required answers), the agent's list on the job page, Reject,
  * Cancel (at any moment before an end, A24), "It was sent", "It was not sent", Try again
- * (`retryKind`) and Open the posting. When the run recorded that nothing was sent
- * (`nothingSent`, A30), "It was not sent, try again" first in one click, "It was sent", then "It
- * was not sent, stop here".
+ * (`retryKind`) and Open the posting. When the assistant reported that it sent nothing, or
+ * waited before it filled anything (`nothingSent`, A30), "It was not sent, try again" first in
+ * one click, "It was sent", then "It was not sent, stop here".
  */
 export function QueueCardActions({
   item,

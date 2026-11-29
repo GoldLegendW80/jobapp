@@ -31,7 +31,10 @@ export function ApplicationStatus({
   notice: string | null;
   /** Review first filled by the apply agent: its approval is Confirm and send. */
   reviewAgent?: boolean;
-  /** A30: what the assistant saw, in place of the status line, when the run says nothing left. */
+  /**
+   * A30: what the assistant saw, in place of the status line, when it reported that it sent
+   * nothing or waited before it filled anything.
+   */
   line?: string | null;
 }) {
   const waitLink = documentsWaitLink(application);

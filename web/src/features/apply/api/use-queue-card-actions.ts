@@ -181,7 +181,7 @@ export function useQueueCardActions(
   // After the click: "It was sent" and "It was not sent" end the application (the card
   // leaves), "Try again" brings it back for a new approval (the card stays).
   const decision = useMutation({
-    mutationFn: (kind: Decided) => callOf(kind)(item.id),
+    mutationFn: (kind: Decided) => callOf(kind, item.send_case_arm)(item.id),
     onMutate: clearNotice,
     onSuccess: (_changed, kind) => {
       setAsking(null);

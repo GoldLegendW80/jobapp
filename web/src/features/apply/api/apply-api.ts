@@ -25,8 +25,10 @@ export const applicationSchema = z.object({
   updated_at: z.string(),
   submitted_at: z.string().nullable(),
   // A30: what the run of a `submit_unknown` recorded of its send (api send_doubt), on the detail
-  // and the queue's items; the page matches no sentence.
+  // and the queue's items; the page matches no sentence. `send_case_arm` names that run: the one
+  // click sends it back, and the api refuses it once another run ended.
   send_case: z.string().nullable().optional(),
+  send_case_arm: z.number().int().nullable().optional(),
 });
 export type Application = z.infer<typeof applicationSchema>;
 
@@ -324,11 +326,12 @@ export const cancelAll = (
 export const confirmApplication = (applicationId: string, fieldsHash: string) =>
   decide(applicationId, "confirm", { fields_hash: fieldsHash });
 /**
- * "It was not sent, try again" (A30): the person's Try again in one click, when the run recorded
- * that nothing was sent; the api refuses it for any other case.
+ * "It was not sent, try again" (A30): the person's Try again in one click, when the assistant
+ * reported that it sent nothing, or waited at a sign in or account page before it filled
+ * anything, in the run the page showed (`arm`); the api refuses any other case or run.
  */
-export const notSentRetryApplication = (applicationId: string) =>
-  decide(applicationId, "not-sent-retry");
+export const notSentRetryApplication = (applicationId: string, arm: number) =>
+  decide(applicationId, "not-sent-retry", { send_case_arm: arm });
 /** "Try again": back to the approval, nothing is sent without a new one. */
 export const retryApplication = (applicationId: string) =>
   decide(applicationId, "retry");

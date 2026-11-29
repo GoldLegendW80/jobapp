@@ -36,7 +36,7 @@ export const CouldNotConfirm: Story = {
   name: "The send could not be confirmed",
 };
 
-/** A30: the run recorded that nothing was sent: "It was not sent, try again" first, in one click. */
+/** A30: the assistant reported that it sent nothing: "It was not sent, try again" first, in one click. */
 export const NothingSent: Story = {
   name: "The assistant says nothing was sent",
   args: { nothingSent: true },

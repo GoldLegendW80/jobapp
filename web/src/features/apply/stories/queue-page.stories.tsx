@@ -339,17 +339,20 @@ export const WhatTheAssistantSaidOfTheSend: Story = {
       mode: "direct",
       error_code: "no_confirmation",
       send_case: "said_not_sent",
+      send_case_arm: 41,
     });
     const queue = fakeQueue([
       application(1, "submit_unknown", 3, {
         mode: "direct",
         error_code: "send_clicked",
         send_case: "may_have_sent",
+        send_case_arm: 12,
       }),
       application(2, "submit_unknown", 1, {
         mode: "direct",
         error_code: "person_late",
         send_case: "waited_at_wall",
+        send_case_arm: 27,
       }),
       said,
     ]);

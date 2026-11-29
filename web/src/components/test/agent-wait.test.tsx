@@ -360,7 +360,7 @@ describe("the apply agent waits for the person (A25)", () => {
     expect(line).not.toMatch(SEPARATOR);
   });
 
-  it("puts the one click first when the run recorded that nothing was sent (A30)", async () => {
+  it("puts the one click first when the assistant reported that it sent nothing (A30)", async () => {
     const fake = fakeApply({
       application: fakeApplication("submit_unknown", {
         mode: "direct",
@@ -369,6 +369,7 @@ describe("the apply agent waits for the person (A25)", () => {
     });
     fake.detail = {
       send_case: "said_not_sent",
+      send_case_arm: 41,
       summary: "The Apply button did nothing.  No form opened.",
     };
     renderApp(`/jobs/${JOB_ID}`);
@@ -391,6 +392,8 @@ describe("the apply agent waits for the person (A25)", () => {
     await waitFor(() => {
       expect(fake.decisions).toEqual(["not-sent-retry"]);
     });
+    // It names the run the page showed.
+    expect(fake.decisionBodies).toEqual([{ send_case_arm: 41 }]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
