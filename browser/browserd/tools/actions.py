@@ -37,7 +37,8 @@ command and the file upload of the documents placed on the lease. Its tools may 
 element, press Enter in a form or run a script only when the call carries the lease's
 capability, which the api sends only while the emergency stop is off (`detect.agent_verdict`);
 a result that acted on a submit element says so (`submit_clicked`). They type into any field but
-a password or one time code box (hard rule 7). The line of a discovery is not applied to it.
+a credential input (hard rule 7: a password or one time code box, a sign in form's box, A29).
+The line of a discovery is not applied to it.
 
 Refs are those of the last `browser_snapshot` (Playwright's `aria-ref=eN` selector). A ref the
 page no longer has (a re-render) answers `stale_ref`: nothing is clicked elsewhere.
@@ -90,11 +91,15 @@ FRAME_DEPTH = 10  # frames followed to the focused element, refused past it
 # A C0 or C1 control character, or DEL: typed key by key, a return presses Enter (and submits the
 # form), a tab moves the focus. Refused, but for a newline into a multi line field (inserted).
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-# The element keys go to: document.activeElement, followed down through open shadow roots.
+# The element keys go to: document.activeElement, followed down through open shadow roots, read
+# through the prototypes, as an image named `activeElement` takes the document's (named access).
 DEEP_FOCUS_JS = """() => {
-  let e = document.activeElement;
-  for (let i = 0; e && e.shadowRoot && e.shadowRoot.activeElement && i < 50; i++) {
-    e = e.shadowRoot.activeElement;
+  const read = (n, type, key) => Object.getOwnPropertyDescriptor(type.prototype, key).get.call(n);
+  let e = read(document, Document, "activeElement");
+  for (let i = 0, root; e && (root = read(e, Element, "shadowRoot")) && i < 50; i++) {
+    const inner = read(root, ShadowRoot, "activeElement");
+    if (!inner) break;
+    e = inner;
   }
   return e;
 }"""
@@ -147,7 +152,10 @@ MESSAGES = {
     "submit": "Refused: this element submits the form, which only the person's approval does.",
     "danger": "Refused: this element deletes, withdraws or pays, which no tool does.",
     "card_field": "Refused: a payment card field is never filled nor clicked.",
-    "credential": "Refused: a password, a one time code or a sign in's user name is the person's.",
+    "credential": (
+        "Refused: a password, a one time code or a sign in form's box is the person's, and so "
+        "is a box this page does not let the tool read."
+    ),
     "submit_permit": "Refused: this may submit the form, and the app's emergency stop is on.",
     "bad_selector": "Refused: a submit selector of this lease is not valid, so nothing is clicked.",
     "unreadable": "Refused: the element could not be read, so nothing is clicked.",

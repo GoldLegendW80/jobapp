@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply: Robot arm engineer at Example Turbines</title></head>
+<body>
+<!-- A29: an application form beside a "Sign in" link and button of the site's header, invented. -->
+<header>
+  <a href="#home">Example Turbines</a> <a href="/a29/signin.html">Sign in</a>
+  <button type="button">Sign in with your account</button>
+</header>
+<h1>Robot arm engineer</h1>
+<form id="apply" action="/a29/application.html" method="post">
+  <p><label for="full-name">Full name</label> <input id="full-name" name="full_name" autocomplete="name"></p>
+  <p><label for="email">Email</label> <input id="email" name="email" type="email" autocomplete="email"></p>
+  <p><label for="phone">Phone</label> <input id="phone" name="phone" type="tel" autocomplete="tel"></p>
+  <p><label for="source">How did you hear about us?</label>
+    <select id="source" name="source"><option value="">Choose</option><option>Our website</option></select></p>
+  <p><label><input type="checkbox" name="consent" value="yes"> I agree to the processing of my data</label></p>
+  <button type="submit">Send my application</button>
+</form>
+</body>
+</html>

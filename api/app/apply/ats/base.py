@@ -38,8 +38,9 @@ Reading is a closed world that fails closed:
 - A sign in wall is a page with a credential box (`credentials`), a sign in's or a sign up's. Only
   a box that takes typed text can be one (`typed_entry`: a text entry, or a combobox that is no
   native select): one browserd read as a credential input (browserd/detect.py: a password box, an
-  autocomplete of `current-password`, `new-password` or `one-time-code`, a `webauthn` box, or a
-  `username` box of a form that holds one of those, as a two step login's first page does),
+  autocomplete of `current-password`, `new-password` or `one-time-code`, a `webauthn` box, a
+  `username` box of a form that holds one of those, as a two step login's first page does, or
+  any text entry of a sign in form, A29),
   whatever its label; or one whose label names a password or a sign in code (`secret`, in
   English, French, German, Spanish, Italian, Portuguese and Dutch). A label never clears what
   browserd read, and it is all there is of an entry browserd did not read. A check box, a yes or
