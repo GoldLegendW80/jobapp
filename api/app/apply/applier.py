@@ -9,8 +9,8 @@ CV and the letter placed on the lease, and `apply_done`. It opens the posting, f
 (any site), fills it from what its first message holds, writes its own free text, uploads the
 documents, moves through every step and clicks Submit itself, on a lease of purpose
 `apply_agent` (browserd: any public address, submit elements only with the lease's capability,
-no password or one time code box). No adapter, answer resolver, read back, screenshot, review,
-hold, cap, fit threshold or check by model.
+no password, one time code or sign in form's box). No adapter, answer resolver, read back,
+screenshot, review, hold, cap, fit threshold or check by model.
 
 Kept (the orchestrator, said in the reply; the owner gave no preference):
 - hard rule 2: never apply (`guardrails.never_apply`) is read before the lease, and a match ends

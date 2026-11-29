@@ -17,9 +17,12 @@ in plain Python, from those facts alone:
   payment card (autocomplete `cc-*`, or a name, id or label that says card number, CVC, CVV,
   expiry) or a control in a form that has one. Refused whatever the call carries.
 - **credential**: a typing into a credential input (CREDENTIAL_FN: a password box, an autocomplete
-  of `current-password`, `new-password` or `one-time-code`, a `webauthn` box, or a `username` box
-  of a form that holds one of those, hidden or not, as a two step login's first page does), read
-  from the element, never from its label. The person types those, in the sign in hand off.
+  of `current-password`, `new-password` or `one-time-code`, a `webauthn` box, a `username` box
+  of a form that holds one of those, hidden or not, as a two step login's first page does, or
+  any text entry of a sign in form: a form holding a password box that no `new-password` marks
+  and at most SIGNIN_ENTRIES other text entries, A29), read from the element and its form,
+  never from its label. The person types those, in the sign in hand off. On every lease, the
+  apply agent's included (`agent_verdict`).
 
 Names are every text a person or a screen reader could take for the element's name: aria-label,
 aria-labelledby, title, alt, value of a button input, the visible text, the labels, and the same
@@ -35,7 +38,12 @@ tests/browser/test_b5_unit.py). Fail closed: an invalid selector of the lease re
 A click is judged on the element the ref names and on the element at the point the click lands on
 (a wrapper `<div>`, a `<fieldset>` or a `<form>` whose centre is the submit button), and an element
 holding a submit control is itself marked. Walks up the tree cross shadow roots. A typing goes into
-a text entry only (`not_editable` otherwise).
+a text entry only (`not_editable` otherwise). A form's own `action`, `method`, `target` and
+`elements`, and each element's `tagName` and `attributes` in the walk of the page, are read
+through their prototypes, and a text is read only when it is a string: a form's control named or
+with the id `action` takes the form's property of that name (a form's named access), and before
+A29 it left every element of its form unread, so every typing there was refused `credential`
+and every click passed only as a submit.
 
 Declared open points: a plain `<div>` whose script submits the form on click, with no submit word
 in any name and no selector of the lease, is not marked (the adapters pass their selectors for
@@ -43,9 +51,15 @@ that); nor is `<a href="javascript:...">`; Enter in a single text input outside 
 through; a name written in another language than English or French is not read; a closed shadow
 root is not entered (its host is judged); a page script that moves or inserts a submit under
 the click point between the facts read and the click, or moves the focus between a typing and
-its Enter. A credential input is read from its own attributes: a password box drawn as a plain
-text box with no autocomplete is not one (the app's label rule reads it), nor is a user name box
-whose form keeps its password box inside a shadow root, nor a page's plain user name box. A glued
+its Enter. A credential input is read from its own attributes and its form: a password box drawn
+as a plain text box with no autocomplete is not one (the app's label rule reads it), nor is a
+user name box whose form keeps its password box inside a shadow root, nor a page's plain user
+name box: a sign in drawn without a form element whose user name box is not marked `username`
+(its password box is refused), the first step of a sign in whose form holds no password box yet,
+or a form holding a password box and more than SIGNIN_ENTRIES other text entries (an
+application with an account's password, whose password box is refused). A form's control named
+after a method the read calls (`getAttribute`, `closest`, `querySelectorAll`) still leaves its
+elements unread: refused, fail closed. A glued
 verb and noun written in one case is one word, so the rules that need both do not see it
 (`contacterlerecruteur`, `confirmapplication`; `ContacterLeRecruteur` is read).
 """
@@ -126,27 +140,40 @@ CARD = re.compile(
 )
 NAMES_MAX = 60
 NAME_MAX = 500
-# Whether an element is a credential input (the module docstring), from its type and its
-# autocomplete tokens. A form of more than CREDENTIAL_SCAN boxes is not read past them: a user
-# name box there is read as a credential (fail closed).
+# Whether an element is a credential input (the module docstring), from its type, its
+# autocomplete tokens and its form's boxes. A form of more than CREDENTIAL_SCAN boxes is not read
+# past them: a user name box there is read as a credential (fail closed). A sign in form holds a
+# password box no `new-password` marks and at most SIGNIN_ENTRIES other text entries.
 CREDENTIAL_SCAN = 500
+SIGNIN_ENTRIES = 2
 CREDENTIAL_FN = """e => {
   const SECRET = ["current-password", "new-password", "one-time-code"];
+  const TEXT = ["text", "email", "tel", "url", "search", "number"];
   const tokens = n => String((n.getAttribute && n.getAttribute("autocomplete")) || "")
     .toLowerCase().split(/\\s+/);
-  const secret = n => (n.tagName === "INPUT" && String(n.type).toLowerCase() === "password")
-    || tokens(n).some(t => SECRET.includes(t));
+  const typed = n => n.tagName === "INPUT" ? String(n.type).toLowerCase() : "";
+  const secret = n => typed(n) === "password" || tokens(n).some(t => SECRET.includes(t));
+  const entry = n => n.tagName === "TEXTAREA" || TEXT.includes(typed(n));
+  const signs = n => (typed(n) === "password" || tokens(n).includes("current-password"))
+    && !tokens(n).includes("new-password");
   if (secret(e)) return true;
   const own = tokens(e);
   if (own.includes("webauthn")) return true;
+  const form = e.form || (e.closest && e.closest("form"));
+  if (form && entry(e)) {
+    const boxes = Array.from(form.querySelectorAll("input, textarea")).slice(0, SCAN + 1);
+    if (boxes.some(signs) && boxes.filter(n => entry(n) && !secret(n)).length <= ENTRIES) {
+      return true;
+    }
+  }
   if (!own.includes("username")) return false;
-  const scope = e.form || (e.closest && e.closest("form")) || e.ownerDocument;
+  const scope = form || e.ownerDocument;
   const boxes = Array.from(scope.querySelectorAll("input, textarea"));
   return boxes.length > SCAN || boxes.some(secret);
-}""".replace("SCAN", str(CREDENTIAL_SCAN))
+}""".replace("SCAN", str(CREDENTIAL_SCAN)).replace("ENTRIES", str(SIGNIN_ENTRIES))
 
-# A password box or a one time code box (A19: the apply agent's lease refuses typing there only,
-# hard rule 7), read from the element's own type and autocomplete tokens.
+# A password box or a one time code box (A19, hard rule 7), read from the element's own type and
+# autocomplete tokens; the apply agent's lease refuses a typing there and where CREDENTIAL_FN says.
 SECRET_BOX_JS = """e => {
   const SECRET = ["current-password", "new-password", "one-time-code"];
   const tokens = String((e.getAttribute && e.getAttribute("autocomplete")) || "")
@@ -198,6 +225,12 @@ FACTS_JS = r"""
     " [role=option], [role=combobox]";
   const host = n => { const r = n.getRootNode ? n.getRootNode() : null; return r && r.host ? r.host : null; };
   const up = n => n.parentElement || host(n);
+  // A29: a form's control named or with the id `action` (`method`, `target`, `elements`,
+  // `attributes`, `tagName`) is what the form's property of that name gives, so the form's own
+  // is read through the prototype, and a text read is a string or empty.
+  const proto = (type, key) => Object.getOwnPropertyDescriptor(type.prototype, key).get;
+  const tagOf = proto(Element, "tagName"), attributesOf = proto(Element, "attributes");
+  const text = v => typeof v === "string" ? v : "";
   const closest = (n, sel) => {
     for (let at = n, i = 0; at && i < 50; at = host(at), i++) { const hit = at.closest(sel); if (hit) return hit; }
     return null;
@@ -228,7 +261,8 @@ FACTS_JS = r"""
       for (const d of Array.from(n.querySelectorAll("[aria-label], [alt], [title]")).slice(0, 30)) own(d);
       for (const l of Array.from(n.labels || []).slice(0, 5)) add(l.innerText || l.textContent || "");
     }
-    const form = control.form || closest(control, "form");
+    const form = [control.form, closest(control, "form")].find(f => f && f.tagName === "FORM");
+    const ofForm = key => form ? proto(HTMLFormElement, key).call(form) : undefined;
     let selectorHit = false, selectorError = false, holdsSubmit = false;
     for (const s of sels) {
       try {
@@ -247,16 +281,16 @@ FACTS_JS = r"""
     const fieldText = n => [n.getAttribute("autocomplete"), n.getAttribute("name"), n.id,
       n.getAttribute("aria-label"), n.getAttribute("placeholder"),
       ...Array.from(n.labels || []).map(l => l.textContent)].filter(Boolean).join(" ").toLowerCase();
-    const fields = form && form.elements ? Array.from(form.elements).slice(0, 300) : [];
+    const fields = form ? Array.from(ofForm("elements")).slice(0, 300) : [];
     // Conservative supported shapes only. The separate discovery context disables page
     // JavaScript before loading; this DOM inspection is not proof that handlers cannot run.
     const all = [], walker = document.createTreeWalker(document, NodeFilter.SHOW_ELEMENT);
     while (all.length <= 3000 && walker.nextNode()) all.push(walker.currentNode);
     const native = all.length <= 3000 && !all.some(n =>
-      ["IFRAME", "FRAME", "OBJECT", "EMBED", "BASE"].includes(n.tagName) || n.shadowRoot ||
-      n.tagName.includes("-") ||
-      (n.tagName === "SCRIPT" && !["application/json", "application/ld+json"].includes(n.type)) ||
-      Array.from(n.attributes).some(a => a.name.toLowerCase().startsWith("on")));
+      ["IFRAME", "FRAME", "OBJECT", "EMBED", "BASE"].includes(tagOf.call(n)) || n.shadowRoot ||
+      tagOf.call(n).includes("-") ||
+      (tagOf.call(n) === "SCRIPT" && !["application/json", "application/ld+json"].includes(n.type)) ||
+      Array.from(attributesOf.call(n)).some(a => a.name.toLowerCase().startsWith("on")));
     return {
       tag: control.tagName.toLowerCase(),
       type: kindOf(control),
@@ -278,13 +312,13 @@ FACTS_JS = r"""
       // banner's consent form holds buttons and toggles only (discovery.consent_form).
       form_kinds: fields.map(n => n.tagName.toLowerCase() + ":" + (n.isContentEditable ? "editable" : kindOf(n))),
       discovery: {
-        native, method: control.hasAttribute("formmethod") ? control.formMethod : form ? form.method : "",
-        action: (control.hasAttribute("formaction") ? control.formAction : form ? form.action : "").slice(0, 2001),
-        target: control.getAttribute("formtarget") || (form && form.target) || control.target || "",
-        name: (control.name || "").slice(0, 501), href: (control.href || "").slice(0, 2001),
-        fields: fields.filter(n => n.name && !n.matches(":disabled") &&
+        native, method: text(control.hasAttribute("formmethod") ? control.formMethod : ofForm("method")),
+        action: text(control.hasAttribute("formaction") ? control.formAction : ofForm("action")).slice(0, 2001),
+        target: text(control.getAttribute("formtarget")) || text(ofForm("target")) || text(control.target),
+        name: text(control.name).slice(0, 501), href: text(control.href).slice(0, 2001),
+        fields: fields.filter(n => text(n.name) && !n.matches(":disabled") &&
           !["submit", "button", "reset"].includes(kindOf(n))).map(n =>
-          ({tag: n.tagName.toLowerCase(), type: kindOf(n), name: n.name.slice(0, 501),
+          ({tag: n.tagName.toLowerCase(), type: kindOf(n), name: text(n.name).slice(0, 501),
             value: String(n.value || "").slice(0, 2001)})),
       },
       credential: isCredential(control),
@@ -438,27 +472,29 @@ def verdict(facts: Any, *, action: str = "click", profile_edit: bool = False) ->
 
 def agent_verdict(facts: Any, *, action: str = "click") -> str | None:
     """The apply agent's lease (A19, purpose `apply_agent`): None when the action may go ahead,
-    else `credential` (a typing into a password or one time code box, hard rule 7), `submit`
-    (the element submits a form: allowed only with the lease's capability, which the api sends
-    while the emergency stop is off) or `unreadable` (facts that cannot be read: judged as a
-    submit, fail closed). Danger words, card fields and the line's words are not read here: the
-    owner's "no guardrails" (2026-11-05). The click point is judged as in `verdict`.
+    else `credential` (a typing into a credential input, the snapshot's read: a password or one
+    time code box, a passkey box, a sign in form's user name box or other text entry, A29;
+    hard rule 7), `submit` (the element submits a form: allowed only with the lease's
+    capability, which the api sends while the emergency stop is off) or `unreadable` (facts that
+    cannot be read: judged as a submit, fail closed). Danger words, card fields and the line's
+    words are not read here: the owner's "no guardrails" (2026-11-05). The click point is judged
+    as in `verdict`.
 
     A typing never needs the capability, so whatever of it cannot be read (its facts, its
-    point, a box's `secret`) answers `credential`, refused with the capability too: a page
-    script that breaks the facts never opens a password box to the agent (round 1 of the
-    review). A typing whose click lands outside the field is judged as a click there."""
+    point, a box's `secret` or `credential`) answers `credential`, refused with the capability
+    too: a page script that breaks the facts never opens a password box to the agent (round 1
+    of the review). A typing whose click lands outside the field is judged as a click there."""
     typing = action == "type"
     if not isinstance(facts, dict) or not isinstance(facts.get("names"), list):
         return "credential" if typing else "unreadable"
-    if typing and facts.get("secret") is not False:
+    if typing and not _no_credential(facts):
         return "credential"
     targets = [facts]
     if action in POINTED and "point" in facts:
         point = facts["point"]
         if not isinstance(point, dict) or not isinstance(point.get("names"), list):
             return "credential" if typing else "unreadable"
-        if typing and point.get("secret") is not False:
+        if typing and not _no_credential(point):
             return "credential"
         if typing and point.get("inside") is True:
             return None
@@ -466,6 +502,10 @@ def agent_verdict(facts: Any, *, action: str = "click") -> str | None:
     if typing:
         return "submit" if _submits(targets[-1], "click") and len(targets) > 1 else None
     return "submit" if any(_submits(f, action) for f in targets) else None
+
+
+def _no_credential(facts: dict[str, Any]) -> bool:
+    return facts.get("secret") is False and facts.get("credential") is False
 
 
 # A20: the review lease (`apply_review`, Review first's apply agent) moves through a wizard

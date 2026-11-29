@@ -6,9 +6,9 @@ tests/browser_pages/a29/, as an accept and refuse table.
   source list and an SVG link are acted on without the capability (none of them is a submit):
   a form alone, beside a "Sign in" link, beside a collapsed login block (the application in a
   form or drawn without one), a page that one form wraps with its login block, a profile form's
-  autocomplete values, and a form holding a control named or with the id `action` (`method`,
-  `target`, `elements`, `attributes`), the shape that made every typing of one employer's form
-  `credential` and every click a submit act before A29 (the form's named access).
+  autocomplete values, and a form holding a control named or with the id `action`, or a select
+  named `attributes`, the shapes that made every typing of one employer's form `credential` and
+  every click a submit act before A29 (a form's named access).
 - Sign in forms: every box is refused `credential`, capability or not, and the snapshot reads it
   so: an e-mail marked as the user name beside a password box, a sign in whose boxes say nothing,
   both with a control named `action` too, a two step sign in's first page, a one time code box,
@@ -30,7 +30,8 @@ from tests.browser.test_browser_container import ROOT, Stack
 pytestmark = pytest.mark.docker
 PAGES = "http://pages:8080/a29"
 IDENTITY = ("Full name", "Email", "Phone")
-SHADOWS = ("action", "id-action", "method", "target", "elements", "attributes")
+# The form's `method`, `target` and `elements` change no act: test_a29_typing_guard.py.
+SHADOWS = ("action", "id-action", "attributes")
 
 
 @pytest.fixture(scope="module")
@@ -135,7 +136,7 @@ def test_a_sign_in_forms_boxes_are_refused_with_the_capability_too(
         for name, box in refs.items():
             for capability in (None, lease.capability):
                 typed = lease.tool("browser_type", capability, ref=box, text=marker)
-                assert typed["error"] == "credential", (page, name, capability is None, typed)
+                assert typed.get("error") == "credential", (page, name, capability is None, typed)
         if "Remember me" in shot["snapshot"]:
             # The facts of the form are read: its check box is no submit.
             assert lease.tool("browser_check", ref=ref(shot["snapshot"], "checkbox", "Remember"))[
