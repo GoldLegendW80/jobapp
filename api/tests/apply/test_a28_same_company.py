@@ -333,6 +333,8 @@ ONE_COMPANY = [
     ("Example Robotics GmbH & Co. KG", "example-robotics"),
     ("Exämple Robotics, Inc.", "example robotics"),
     ("Example Robotics Ltd", "Example Robotics Limited"),
+    # Declared: Full auto's rule joins a name and the same name followed by more words.
+    ("Example", "Example Bank"),
 ]
 TWO_COMPANIES = [
     ("Example Robotics", "Northwind Labs"),
@@ -357,8 +359,64 @@ def test_the_same_company_is_full_autos(one: str, two: str) -> None:
         assert bool(named) is same
 
 
-@pytest.mark.parametrize("company", [UNKNOWN_EMPLOYER, "", " ", "...", "Employer Not Stated"])
+NOT_STATED = [
+    UNKNOWN_EMPLOYER,
+    "employer not stated",
+    "EMPLOYER NOT STATED",
+    "Employer Not Stated",
+    "  Employer   not stated  ",
+    "Employer-not-stated",
+    "Employer not stated.",
+    "Employer not stated Inc.",
+    "Employér nöt stated",
+    "",
+    " ",
+    "\t\n",
+    "...",
+    "-",
+    "\u200b",
+]
+STATED = [
+    "Example Robotics",
+    "Example",
+    "X",
+    "Example 42",
+    "Exämple",
+    "Example (Paris)",
+    "Example & Co",
+    "SA",
+    "Co",
+    "Employer",
+    "Not stated",
+    "Employers Not Stated Robotics",
+    "Stated Employer",
+    "Пример",
+    "例えば Robotics",
+    "Example\u200bRobotics",
+    "e2e Example",
+    "Example Network SA",
+    "Northwind",
+    "Example GmbH",
+]
+
+
+@pytest.mark.parametrize("company", STATED)
+def test_a_stated_company_has_names(company: str) -> None:
+    assert same_company.stated(company)
+    assert same_company.names_of(company, "other", "https://careers.example.org/jobs/1")
+
+
+@pytest.mark.parametrize("company", NOT_STATED)
 def test_a_company_not_stated_has_no_names(company: str) -> None:
     assert not same_company.stated(company)
     assert same_company.names_of(company, "ashby", "https://jobs.ashbyhq.com/example/1") is None
     assert same_company.matching(None, uuid.uuid4(), [_other("Example", ENGINEER, AT)]) == []
+
+
+def test_full_autos_own_rule_still_joins_two_employers_not_stated() -> None:
+    """Declared: Full auto's rule, unchanged, reads "Employer not stated" as a name; these
+    sentences never do."""
+    url = "https://careers.example.org/jobs/1"
+    unstated = caps.company_names(UNKNOWN_EMPLOYER, "other", url)
+    assert caps.same_company(unstated, caps.company_names(UNKNOWN_EMPLOYER, "other", url))
+    assert same_company.names_of(UNKNOWN_EMPLOYER, "other", url) is None
