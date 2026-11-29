@@ -31,7 +31,9 @@ Tools of other modules (ingestion G6): `register(name, factory)` adds a tool to 
 definition may name, from a file of that module, imported by the worker. A factory gets the
 run's `Scope` like the ones here. A run bound in code to what it works on
 (`AgentDefinition.bind`) finds it in `Scope.binding`, read only: such a tool takes no id of the
-thing it reads or writes, as the write tools above take no job id.
+thing it reads or writes, as the write tools above take no job id. A tool's text answer over
+50,000 characters is not shown to the model (Claude Code saves it to a file no agent can open):
+bound what a tool answers, as the posting reader's parts do (app/jobs/reader.py `in_parts`).
 """
 
 import asyncio
