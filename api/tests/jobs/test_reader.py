@@ -469,7 +469,8 @@ def test_a_text_shown_shortened_stays_whole_and_its_other_facts_are_stored(
     text = long_posting()
     job_id = add_posting(factory, user, text=text)
     binding = bound(factory, user, job_id)
-    [listed] = json.loads(reader.postings(factory, user, binding, lambda value: value))["postings"]
+    [part] = reader.postings(factory, user, binding, lambda value: value)
+    [listed] = json.loads(part)["postings"]
     assert listed["posting_text_truncated"] is True
     assert len(listed["untrusted_posting_text"]) == reader.TEXT_SHOWN_MAX
     assert FIRST_PARAGRAPH_END in listed["untrusted_posting_text"]

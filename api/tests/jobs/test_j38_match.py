@@ -280,7 +280,8 @@ def test_a_posting_of_another_person_is_never_bound_nor_stored(
     done = match.submit(factory, user, forged, {"ratings": [row(0)]}, NOW)
     assert done.dropped == {match.GONE: ["posting 0"]}
     assert match_of(factory, theirs) is None
-    shown = json.loads(match.batch(factory, user, forged, lambda value: value))
+    [part] = match.batch(factory, user, forged, lambda value: value)
+    shown = json.loads(part)
     assert shown["postings"] == []
 
 
