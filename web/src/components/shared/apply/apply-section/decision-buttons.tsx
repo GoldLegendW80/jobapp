@@ -3,13 +3,18 @@ import { Button } from "@/components/ui/button";
 import type { CancelKind } from "@/features/apply/helpers/apply-section-rules";
 import type { Phase } from "@/features/apply/helpers/apply-state";
 import type { DecisionKind } from "@/features/apply/helpers/decisions";
+import {
+  NOT_SENT_RETRY,
+  NOT_SENT_STOP,
+} from "@/features/apply/helpers/send-case";
 
 /**
- * The decisions that ask first: after a click the app could not confirm, "It was sent", "It was
- * not sent" and Try again (unless a question asked after the send stands in for it), "It was not
- * sent" first when the assistant says nothing was sent (`notSentFirst`); after a refusal, Try
- * again; once the assistant stopped waiting for the person, Try again (`askRetry`, A25); Cancel
- * application at any moment before an end (`cancelKind`, A24).
+ * The decisions after a click the app could not confirm, and the others that ask first. When the
+ * run recorded that nothing was sent (`nothingSent`, A30), "It was not sent, try again" comes
+ * first in one click (`onDecide`), then "It was sent" and "It was not sent, stop here"; else "It
+ * was sent", "It was not sent" and Try again (unless a question asked after the send stands in
+ * for it). After a refusal, Try again; once the assistant stopped waiting for the person, Try
+ * again (`askRetry`, A25); Cancel application at any moment before an end (`cancelKind`, A24).
  */
 export function DecisionButtons({
   phase,
@@ -17,23 +22,26 @@ export function DecisionButtons({
   questionAfterSend,
   retryKind,
   askRetry = null,
-  notSentFirst = false,
+  nothingSent = false,
   cancelKind,
   onAsk,
+  onDecide,
 }: {
   phase: Phase;
   busy: boolean;
   questionAfterSend: boolean;
   retryKind: DecisionKind;
   askRetry?: DecisionKind | null;
-  notSentFirst?: boolean;
+  nothingSent?: boolean;
   cancelKind: CancelKind | null;
   onAsk: (kind: DecisionKind) => void;
+  onDecide?: (kind: "notSentRetry") => void;
 }) {
+  const first = phase === "unknown" && nothingSent && !questionAfterSend;
   const sent =
     phase === "unknown" ? (
       <Button
-        variant={notSentFirst ? "outline" : "default"}
+        variant={first ? "outline" : "default"}
         className="w-full @sm:w-fit"
         disabled={busy}
         onClick={() => {
@@ -45,21 +53,31 @@ export function DecisionButtons({
     ) : null;
   return (
     <>
-      {notSentFirst ? null : sent}
+      {first ? (
+        <Button
+          className="w-full @sm:w-fit"
+          disabled={busy}
+          onClick={() => {
+            onDecide?.("notSentRetry");
+          }}
+        >
+          {NOT_SENT_RETRY}
+        </Button>
+      ) : null}
+      {sent}
       {cancelKind === "notSent" ? (
         <Button
-          variant={notSentFirst ? "default" : "outline"}
+          variant="outline"
           className="w-full @sm:w-fit"
           disabled={busy}
           onClick={() => {
             onAsk("notSent");
           }}
         >
-          It was not sent
+          {first ? NOT_SENT_STOP : "It was not sent"}
         </Button>
       ) : null}
-      {notSentFirst ? sent : null}
-      {phase === "unknown" && !questionAfterSend ? (
+      {phase === "unknown" && !questionAfterSend && !first ? (
         <Button
           variant="outline"
           className="w-full @sm:w-fit"

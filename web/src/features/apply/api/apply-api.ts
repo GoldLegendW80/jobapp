@@ -24,6 +24,9 @@ export const applicationSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   submitted_at: z.string().nullable(),
+  // A30: what the run of a `submit_unknown` recorded of its send (api send_doubt), on the detail
+  // and the queue's items; the page matches no sentence.
+  send_case: z.string().nullable().optional(),
 });
 export type Application = z.infer<typeof applicationSchema>;
 
@@ -320,6 +323,12 @@ export const cancelAll = (
 /** Confirm and send (A20): the list of filled fields the hash covers, exactly as shown. */
 export const confirmApplication = (applicationId: string, fieldsHash: string) =>
   decide(applicationId, "confirm", { fields_hash: fieldsHash });
+/**
+ * "It was not sent, try again" (A30): the person's Try again in one click, when the run recorded
+ * that nothing was sent; the api refuses it for any other case.
+ */
+export const notSentRetryApplication = (applicationId: string) =>
+  decide(applicationId, "not-sent-retry");
 /** "Try again": back to the approval, nothing is sent without a new one. */
 export const retryApplication = (applicationId: string) =>
   decide(applicationId, "retry");

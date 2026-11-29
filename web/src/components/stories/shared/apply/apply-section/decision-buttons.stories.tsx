@@ -24,6 +24,7 @@ const meta = {
     retryKind: "retry",
     cancelKind: "notSent",
     onAsk: fn(),
+    onDecide: fn(),
   },
 } satisfies Meta<typeof DecisionButtons>;
 
@@ -33,6 +34,12 @@ type Story = StoryObj<typeof meta>;
 /** The app could not confirm the send: the person says it was submitted, or not sent, or tries again. */
 export const CouldNotConfirm: Story = {
   name: "The send could not be confirmed",
+};
+
+/** A30: the run recorded that nothing was sent: "It was not sent, try again" first, in one click. */
+export const NothingSent: Story = {
+  name: "The assistant says nothing was sent",
+  args: { nothingSent: true },
 };
 
 /** The assistant asked a question after a possible send: its answer stands in for Try again. */

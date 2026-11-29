@@ -244,6 +244,8 @@ export function fakeApply(initial: {
         "not-sent": "cancelled",
         submitted: "submitted",
         retry: "ready",
+        // A30: the person's Try again in one click, One click Apply's own run again.
+        "not-sent-retry": "queued",
       };
       // The api's codes of the person's Cancel and of their "It was not sent" (A24).
       const codes: Record<string, string> = {

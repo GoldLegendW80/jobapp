@@ -25,7 +25,7 @@ import {
   type CancelledAll,
 } from "./apply-api";
 import { currentFormOf, emailToOf } from "../helpers/approval-form";
-import { DECISIONS, type DecisionKind } from "../helpers/decisions";
+import { callOf, type Decided, type DecisionKind } from "../helpers/decisions";
 import { sameCompanyOf } from "../helpers/same-company";
 
 const STALE_NOTICE =
@@ -91,7 +91,7 @@ export function useApplicationActions(jobId: string, id: string | undefined) {
     onError: failed,
   });
   const decision = useMutation({
-    mutationFn: (kind: DecisionKind) => DECISIONS[kind].call(id as string),
+    mutationFn: (kind: Decided) => callOf(kind)(id as string),
     onMutate: clearNotice,
     onSuccess: (changed) => {
       setAsking(null);

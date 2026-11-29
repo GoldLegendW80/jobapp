@@ -7,6 +7,10 @@ import type { QueueItem } from "../../api/queue-api";
 import type { AfterClick } from "@/features/apply/api/use-queue-card-actions";
 import { blockingFields } from "@/features/apply/helpers/apply-state";
 import {
+  NOT_SENT_RETRY,
+  NOT_SENT_STOP,
+} from "@/features/apply/helpers/send-case";
+import {
   canCancel,
   canConfirmSubmitted,
   canReject,
@@ -18,8 +22,10 @@ import {
 /**
  * The buttons at the foot of a queue card, each where the item's state offers it: Approve and
  * submit (waiting on unsaved or required answers), the agent's list on the job page, Reject,
- * Cancel (at any moment before an end, A24), "It was sent", "It was not sent" (first when the
- * assistant says nothing was sent, `notSentFirst`), Try again (`retryKind`) and Open the posting.
+ * Cancel (at any moment before an end, A24), "It was sent", "It was not sent", Try again
+ * (`retryKind`) and Open the posting. When the run recorded that nothing was sent
+ * (`nothingSent`, A30), "It was not sent, try again" first in one click, "It was sent", then "It
+ * was not sent, stop here".
  */
 export function QueueCardActions({
   item,
@@ -34,7 +40,8 @@ export function QueueCardActions({
   onCancel,
   onAsk,
   retryKind = "retry",
-  notSentFirst = false,
+  nothingSent = false,
+  onDecide,
 }: {
   item: QueueItem;
   reviewable: boolean;
@@ -48,12 +55,13 @@ export function QueueCardActions({
   onCancel: () => void;
   onAsk: (kind: AfterClick) => void;
   retryKind?: AfterClick;
-  notSentFirst?: boolean;
+  nothingSent?: boolean;
+  onDecide?: (kind: "notSentRetry") => void;
 }) {
   const blocking = approval ? blockingFields(approval.answers) : [];
   const sent = canConfirmSubmitted(item) ? (
     <Button
-      variant={notSentFirst ? "outline" : "default"}
+      variant={nothingSent ? "outline" : "default"}
       className="w-full sm:w-fit"
       disabled={busy}
       onClick={() => {
@@ -120,21 +128,31 @@ export function QueueCardActions({
           Cancel application
         </Button>
       ) : null}
-      {notSentFirst ? null : sent}
+      {nothingSent ? (
+        <Button
+          className="w-full sm:w-fit"
+          disabled={busy}
+          onClick={() => {
+            onDecide?.("notSentRetry");
+          }}
+        >
+          {NOT_SENT_RETRY}
+        </Button>
+      ) : null}
+      {sent}
       {canSayNotSent(item) ? (
         <Button
-          variant={notSentFirst ? "default" : "outline"}
+          variant="outline"
           className="w-full sm:w-fit"
           disabled={busy}
           onClick={() => {
             onAsk("notSent");
           }}
         >
-          It was not sent
+          {nothingSent ? NOT_SENT_STOP : "It was not sent"}
         </Button>
       ) : null}
-      {notSentFirst ? sent : null}
-      {canRetry(item) ? (
+      {canRetry(item) && !nothingSent ? (
         <Button
           variant={canConfirmSubmitted(item) ? "outline" : "default"}
           className="w-full sm:w-fit"

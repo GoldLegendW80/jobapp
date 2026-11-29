@@ -19,9 +19,9 @@ import {
   NO_CODE_HERE,
   WORDS_NOT_CODE,
   NO_PASSWORD,
-  SAID_NOTHING_SENT,
 } from "@/features/apply/helpers/agent-wait";
 import { DECISIONS } from "@/features/apply/helpers/decisions";
+import { STILL_ASKS } from "@/features/apply/helpers/send-case";
 import { fakeSession, member } from "@/test/auth";
 import { fakeApplication, fakeApply } from "@/test/apply";
 import { fakeJobDetail, makeDetail } from "@/test/jobs";
@@ -73,8 +73,10 @@ async function openSection() {
 }
 
 const DECIDE = [
+  "It was not sent, try again",
   "It was sent",
   "It was not sent",
+  "It was not sent, stop here",
   "Try again",
   "Cancel application",
 ];
@@ -358,22 +360,61 @@ describe("the apply agent waits for the person (A25)", () => {
     expect(line).not.toMatch(SEPARATOR);
   });
 
-  it("puts It was not sent first when the assistant says nothing was sent", async () => {
+  it("puts the one click first when the run recorded that nothing was sent (A30)", async () => {
     const fake = fakeApply({
       application: fakeApplication("submit_unknown", {
         mode: "direct",
         error_code: "no_confirmation",
       }),
     });
+    fake.detail = {
+      send_case: "said_not_sent",
+      summary: "The Apply button did nothing.  No form opened.",
+    };
+    renderApp(`/jobs/${JOB_ID}`);
+    const said = await screen.findByText(
+      "The assistant says it clicked no send button and sent nothing: “The Apply button did nothing.”",
+    );
+    const section = said.closest("section") as HTMLElement;
+    expect(within(section).getByText(STILL_ASKS)).toBeInTheDocument();
+    expect(buttons(section)).toEqual([
+      "It was not sent, try again",
+      "It was sent",
+      "It was not sent, stop here",
+    ]);
+    await userEvent.click(
+      within(section).getByRole("button", {
+        name: "It was not sent, try again",
+      }),
+    );
+    // One click: no dialog, the call made at once.
+    await waitFor(() => {
+      expect(fake.decisions).toEqual(["not-sent-retry"]);
+    });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps both actions alike when the run recorded no such report (A30)", async () => {
+    const fake = fakeApply({
+      application: fakeApplication("submit_unknown", {
+        mode: "direct",
+        error_code: "interrupted",
+      }),
+    });
+    // The detail of an older api, or a report that says a send was clicked.
+    fake.detail = { send_case: "may_have_sent" };
     fake.events = [
       { at: "2026-11-26T10:00:00Z", kind: "agent_done", data: { sent: "no" } },
     ];
     renderApp(`/jobs/${JOB_ID}`);
-    const said = await screen.findByText(SAID_NOTHING_SENT);
-    const section = said.closest("section") as HTMLElement;
+    const line = await screen.findByText(
+      "We could not confirm this application. Look for a confirmation mail or on the site.",
+    );
+    const section = line.closest("section") as HTMLElement;
+    expect(within(section).queryByText(STILL_ASKS)).not.toBeInTheDocument();
     expect(buttons(section)).toEqual([
-      "It was not sent",
       "It was sent",
+      "It was not sent",
       "Try again",
     ]);
   });

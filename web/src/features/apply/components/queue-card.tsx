@@ -32,13 +32,8 @@ import { HeldCountdown } from "@/components/shared/apply/held-countdown";
 import { FillHandoff } from "@/components/shared/apply/live-view-slot";
 import { AgentWait } from "@/components/shared/apply/agent-wait";
 import { useAgentWait } from "../api/use-agent-wait";
-import {
-  assistantWorks,
-  isAsk,
-  SAID_NOTHING_SENT,
-  saidNothingSent,
-  showsAsk,
-} from "../helpers/agent-wait";
+import { assistantWorks, isAsk, showsAsk } from "../helpers/agent-wait";
+import { nothingSent, sawLine, STILL_ASKS } from "../helpers/send-case";
 import { askRetryOf } from "../helpers/apply-section-rules";
 import { QueueCardActions } from "./queue-card/queue-card-actions";
 import { QueueCardAnswers } from "./queue-card/queue-card-answers";
@@ -58,7 +53,8 @@ import { ShotView } from "@/components/shared/apply/shot-view";
  * countdown with Cancel (`offset`: the server's clock minus the page's), and a rehearsal asks
  * "Does this look right?" over its answers, read only. After the click, an item the app could
  * not confirm or the site refused offers "It was sent" and "Try again" with the posting
- * page's confirmations and calls. `onLeave` is called when the card is gone after a Reject, a
+ * page's confirmations and calls; when its run recorded that nothing was sent, what the assistant
+ * saw, why the app still asks and "It was not sent, try again" first, in one click (A30). `onLeave` is called when the card is gone after a Reject, a
  * Cancel or an "It was sent" of its own.
  */
 export function QueueCard({
@@ -87,7 +83,9 @@ export function QueueCard({
   const works = assistantWorks(item, agentList);
   const detail = useAgentWait(item, works).detail.data;
   const ask = isAsk(detail?.question) ? detail?.question : null;
-  const notSentFirst = saidNothingSent(item, detail?.events);
+  // A30: the case is the item's; the assistant's own words, the detail's.
+  const first = nothingSent(item);
+  const summary = detail?.id === item.id ? detail.summary : null;
 
   const answers = useQueueCardAnswers(item, withAnswers, onUnsavedChange);
   const { approval, approvalQuery } = answers;
@@ -126,11 +124,13 @@ export function QueueCard({
         </CardHeader>
 
         <CardContent className="@container flex flex-col gap-4">
-          <p className="text-sm">{statusLine(item, agentList)}</p>
+          <p className="text-sm">
+            {sawLine(item, summary) ?? statusLine(item, agentList)}
+          </p>
           {asking || works ? (
             <AgentWait application={item} works={works} />
           ) : null}
-          {notSentFirst ? <p className="text-sm">{SAID_NOTHING_SENT}</p> : null}
+          {first ? <p className="text-sm">{STILL_ASKS}</p> : null}
           <SameCompany sentences={item.same_company} />
           {item.state === "filling" && item.mode !== "manual" ? (
             <FillHandoff applicationId={item.id} />
@@ -243,7 +243,8 @@ export function QueueCard({
             }}
             onAsk={act.setAsking}
             retryKind={askRetryOf(item, ask) ?? "retry"}
-            notSentFirst={notSentFirst}
+            nothingSent={first}
+            onDecide={act.decision.mutate}
           />
         </CardFooter>
 

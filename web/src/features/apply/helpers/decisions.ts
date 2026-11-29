@@ -7,6 +7,7 @@ import {
   cancelApplication,
   confirmSubmitted,
   notSentApplication,
+  notSentRetryApplication,
   rejectApplication,
   retryApplication,
   type Application,
@@ -99,3 +100,13 @@ export const DECISIONS = {
   Confirmation & { call: (applicationId: string) => Promise<Application> }
 >;
 export type DecisionKind = keyof typeof DECISIONS;
+
+/**
+ * A30: the decisions of one click, with no dialog: the sentences beside the button say what it
+ * does ("It was not sent, try again", once the run recorded that nothing was sent).
+ */
+export const ONE_CLICK = { notSentRetry: notSentRetryApplication } as const;
+export type Decided = DecisionKind | keyof typeof ONE_CLICK;
+
+export const callOf = (kind: Decided) =>
+  kind === "notSentRetry" ? ONE_CLICK[kind] : DECISIONS[kind].call;

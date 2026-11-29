@@ -63,7 +63,7 @@ export function fakeQueue(
     /** "It was sent", "It was not sent" and "Try again", in order. */
     decisions: [] as {
       id: string;
-      action: "submitted" | "not-sent" | "retry";
+      action: "submitted" | "not-sent" | "retry" | "not-sent-retry";
     }[],
     /** Each Cancel all, with the ids it named. */
     cancelAlls: [] as string[][],
@@ -407,6 +407,19 @@ export function fakeQueue(
       if (refusal) return refusal;
       take(id);
       return HttpResponse.json(fakeApplication("submitted", { id }));
+    }),
+    // A30: "It was not sent, try again", the item back under way for one more run.
+    http.post("*/api/applications/:id/not-sent-retry", ({ params }) => {
+      const id = String(params.id);
+      state.decisions.push({ id, action: "not-sent-retry" });
+      const refusal = refused();
+      if (refusal) return refusal;
+      state.items = state.items.map((item) =>
+        item.id === id ? { ...item, state: "queued", send_case: null } : item,
+      );
+      return HttpResponse.json(
+        fakeApplication("queued", { id, mode: "direct" }),
+      );
     }),
     http.post("*/api/applications/:id/retry", ({ params }) => {
       const id = String(params.id);
