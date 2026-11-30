@@ -97,9 +97,10 @@ Full auto", "Full auto is on" and each card's article name stay).
 
 Issue #938. Depends on: UI1 (#932), merged. Branch `ui/UI7-activity-admin-public`. Presentation
 only: no api change, every button does what it did. The e2e spec whose selector changes:
-`web/e2e/agents-runs.spec.ts` (group agents), the runs now sit in a region named "Workflow runs"
-that holds one list per group. The sidebar's foot card stays UI2's: the schedule of a search
-lives on the Jobs page (each search's menu, Schedule), and UI2 opens it in place.
+`web/e2e/agents-runs.spec.ts` (group apps, and the CI job that runs it), the runs now sit in a
+region named "Workflow runs" that holds one list per group. The sidebar's foot card stays UI2's:
+the schedule of a search lives on the Jobs page (each search's menu, Schedule), and UI2 opens it in
+place.
 
 ### `/activity` and `/activity/:workflow`
 
