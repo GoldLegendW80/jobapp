@@ -365,7 +365,7 @@ def test_other_known_adapter_failures_never_start_the_form_agent(phase, code):
     asyncio.run(check())
 
 
-def test_unknown_full_auto_keeps_its_review_first_boundary():
+def test_unknown_full_auto_goes_to_the_apply_agent_never_this_form_agent():
     async def check():
         current = plan(Mode.full_auto)
         form = workable()
@@ -374,7 +374,8 @@ def test_unknown_full_auto_keeps_its_review_first_boundary():
             raise AssertionError("unknown site started a Full auto model")
 
         result = await run._drive_generic(services(forbidden), current, fallback.Generic(), form)
-        assert (result.state, result.needs) == (State.needs_person, "no_adapter")
+        # A32: the apply agent's run takes it (applier.runs_agent), never this form agent.
+        assert (result.state, result.needs, result.to_assistant) == (State.queued, None, True)
         assert not current.fallback_used
 
     asyncio.run(check())

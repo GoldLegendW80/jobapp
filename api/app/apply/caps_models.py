@@ -5,8 +5,10 @@
   applications in 90 days, and 180 days before the same role"), one row per normalised company
   key (`caps.company_key`). `same_role_days` is null when the person set no cool down.
 - `apply_settings`: one row per person, written on the first change; a person without a row reads
-  the defaults. A null `min_fit`, `company_days`, `safety_ceiling` or `hold_s` reads the default of
-  the settings (`caps.settings_of`), so a person who never chose one follows a changed default.
+  the defaults. A null `min_fit`, `company_days` or `safety_ceiling` reads the default of the
+  settings (`caps.settings_of`), so a person who never chose one follows a changed default.
+  `rehearsals_done` and `hold_s` are no longer read or written: Full auto has had no rehearsal and
+  no hold since the owner's answers of 2026-11-30; a later contract migration may drop them.
 """
 
 import enum

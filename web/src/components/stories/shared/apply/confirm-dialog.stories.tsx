@@ -47,7 +47,7 @@ export const CancelDuringTheHold: Story = {
     ask: {
       title: "Cancel this application?",
       sentence:
-        "The hold stops and nothing is sent. If the app already started submitting, your Cancel stops it, but the site may already have the application.",
+        "Nothing is sent if the app has not started submitting. If it already started, your Cancel stops it, but the site may already have the application.",
       confirm: "Cancel the application",
     },
   },

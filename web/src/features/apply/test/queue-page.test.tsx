@@ -446,6 +446,46 @@ describe("the review queue page", () => {
     await screen.findByText(/Your queue is empty/);
   });
 
+  it("a Reject of a run that traced a step act says the site may have it, and the toast too", async () => {
+    const api = fakeQueue([queueItem(3, "ready", { stepped: true })]);
+    api.rejectedAs = "submit_unknown";
+    const user = userEvent.setup();
+    renderApp(PATH);
+    const ready = await screen.findByRole("article", {
+      name: /Robotics Engineer 3/,
+    });
+    await user.click(within(ready).getByRole("button", { name: "Reject" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "A step was already clicked, so the site may have it.",
+    );
+    expect(dialog).not.toHaveTextContent("Nothing is sent, and");
+    await user.click(within(dialog).getByRole("button", { name: "Reject" }));
+    await screen.findByText(
+      "Stopped Robotics Engineer 3 at Example Robotics. It may have been sent: check the site or your mail.",
+    );
+    expect(
+      screen.queryByText(
+        "Rejected Robotics Engineer 3 at Example Robotics. Nothing was sent.",
+      ),
+    ).toBeNull();
+  });
+
+  it("a Cancel of a ready item whose run traced a step act says the site may have it", async () => {
+    fakeQueue([queueItem(1, "ready", { stepped: true })]);
+    const user = userEvent.setup();
+    renderApp(PATH);
+    const ready = await screen.findByRole("article", {
+      name: /Robotics Engineer 1/,
+    });
+    await user.click(
+      within(ready).getByRole("button", { name: "Cancel application" }),
+    );
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "A send button was already clicked, so the site may have it.",
+    );
+  });
+
   it("shows the api's sentence when a decision is refused", async () => {
     const api = fakeQueue([queueItem(1, "ready")]);
     api.next = {

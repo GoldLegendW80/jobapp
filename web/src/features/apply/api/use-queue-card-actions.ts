@@ -146,9 +146,11 @@ export function useQueueCardActions(
     onSuccess: (rejected) => {
       setRejecting(false);
       toast.success(
-        rejected.posting_status === "skipped"
-          ? `Rejected ${item.title} at ${item.company}, and the posting is skipped. Nothing was sent.`
-          : `Rejected ${item.title} at ${item.company}. Nothing was sent.`,
+        rejected.application.state === "submit_unknown"
+          ? `Stopped ${item.title} at ${item.company}. It may have been sent: check the site or your mail.`
+          : rejected.posting_status === "skipped"
+            ? `Rejected ${item.title} at ${item.company}, and the posting is skipped. Nothing was sent.`
+            : `Rejected ${item.title} at ${item.company}. Nothing was sent.`,
       );
       void queryClient.invalidateQueries({ queryKey: jobsKey });
       leaving.current = true;

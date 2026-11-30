@@ -3,8 +3,9 @@
 The Like the person gives while Full auto is on is the person's approval (owner, 2026-10-10;
 CLAUDE.md rule 4). `likes.on_like` creates the application with the mode `full_auto` at the Like,
 in the Like's own transaction, so the Like's time is the application's `created_at`; its `liked`
-event holds the settings in force. The first `APPLY_REHEARSALS` Likes (fewer Yes answers than
-that) are rehearsals (`dry_run`).
+event holds the settings in force. Since the owner's answers of 2026-11-30 a Full auto Like is
+never a rehearsal and no hold comes before the click: it is sent as soon as it was filled and
+every check passed.
 
 The order, after the documents and the fill (A5), every step through the gate:
 
@@ -17,14 +18,14 @@ The order, after the documents and the fill (A5), every step through the gate:
    `authorisation_expired` or `full_auto_off` and no authorisation row), then the `full_auto_like`
    authorisation written, bound to the hash of the filled answers and the documents, expiring 7 days
    after the Like, and `gate.decide` with it: the gate's checks, then `checks` (Full auto's own). A
-   pass spends the row and moves the item to `held`, the end of its hold in the `decision` event
-   (`hold_s`, never below `APPLY_HOLD_S`; a rehearsal has none).
-2. The hold: `submit.due` asks the submit lease only once it ended; Cancel (`gate.cancel`), the
-   person's pause and the administrator's pause stop it.
+   pass spends the row and moves the item to `held`, whose `decision` event writes its own time
+   as `until` (no hold: `submit.due` asks the submit lease at once).
+2. `held` waits only for the submit lease; Cancel (`gate.cancel`), the person's pause and the
+   administrator's pause stop it until the click.
 3. The submit lease: `submit.recheck` with Full auto's lines (`recheck`: Full auto still on, the
    Like valid, the documents, `checks` again) beside the kill switches, never apply, duplicates,
-   the caps and the pace, then the read back, then the click. A rehearsal ends `rehearsed`
-   before it.
+   the caps and the pace, then the read back, then the click. A dry run (any rehearsal left from
+   before 2026-11-30) ends `rehearsed` before it.
 
 Every refusal, and "Try again" after the click (`gate.retry`), sends the item to the review
 queue (`to_review`, `hand_over`): `ready` with its code (a stop for the person keeps
@@ -34,10 +35,11 @@ that end an application in every mode (never apply on the company or the title, 
 end it `blocked`. A never apply term found only in the posting's text sends it to the queue
 (`never_apply_text`).
 
-Rehearsals: the Yes (`confirm_rehearsal`) is the one way out of `rehearsed`, to `ready` with
-`mode` `review` and `dry_run` false, under the gate's locks, 409 when another live application
-took the posting or the form address since; it counts one rehearsal done. The No records itself
-and changes nothing: Full auto stays in rehearsal.
+Rehearsals left from before 2026-11-30 keep their question: the Yes (`confirm_rehearsal`) moves
+one out of `rehearsed`, to `ready` with `mode` `review` and `dry_run` false, under the gate's
+locks, 409 when another live application took the posting or the form address since. The No
+records itself and changes nothing. One an unknown form parked goes on by itself
+(`assistant.wake`).
 
 Any free text the agent wrote (an answer of source `agent` and kind text or textarea) is judged
 by the check by model (A13c, `model_check`) before the decision, beside the answer agent's own
@@ -46,8 +48,15 @@ fact check (`agent.judge` keeps only what passes it): `checks` lets it go on onl
 the queue (`model_check_not_run`).
 
 The generic agent may replace a changed known ATS form only with its code-owned strategy
-binding. Unknown sites and unbound agent designations still go to the review queue.
+binding. Unbound agent designations still go to the review queue.
 - any field left, optional ones and widgets the app cannot fill included, goes to the queue.
+
+A form no adapter knows goes to the apply agent (A32, owner 2026-11-30, `assistant.py`): the item
+stays `full_auto`, the agent fills it on Review first's lease and names the send, and this
+module decides it as any other, every check above but the supported source (the agent's list of
+what it typed is what the check by model reads, `model_check.texts_for`); its held session
+clicks once it is decided (`confirm.hold`). A hand over to the review queue makes it Review
+first's agent item (`confirm.EVENT`), so the person's Confirm sends it from that session.
 """
 
 import uuid
@@ -106,7 +115,6 @@ SENTENCES = {
     "rehearsal_taken": (
         "Another application to this posting or this form started since the rehearsal."
     ),
-    "hold_too_short": "The hold cannot be shorter than the server's minimum.",
     **model_check.SENTENCES,
 }
 
@@ -142,19 +150,13 @@ def mode_of_like(
     return Mode.review, "rules_unreadable" if rules is None else "never_apply_text"
 
 
-def is_rehearsal(values: caps.Values) -> bool:
-    return values.rehearsals_done < int(_setting("apply_rehearsals"))
-
-
 def settings_in_force(values: caps.Values) -> dict[str, Any]:
     """What the `liked` event of a Full auto Like records."""
     return {
         "min_fit": values.min_fit,
-        "hold_s": hold_s(values),
         "company_days": values.company_days,
         "safety_ceiling": values.safety_ceiling,
         "full_auto_since": values.full_auto_since.isoformat() if values.full_auto_since else None,
-        "rehearsals_done": values.rehearsals_done,
     }
 
 
@@ -162,10 +164,6 @@ def blocking_mode(mode: Mode) -> Mode:
     """The mode `guardrails.never_apply` refuses with: in Full auto the posting's text sends the
     item to the review queue (`checks`), it does not end it."""
     return Mode.review if mode is Mode.full_auto else mode
-
-
-def hold_s(values: caps.Values) -> int:
-    return max(values.hold_s, caps.hold_floor_s())
 
 
 # --- the review queue ----------------------------------------------------------------------------
@@ -187,6 +185,11 @@ def hand_over(
         return
     if application.mode not in (Mode.full_auto, Mode.direct):
         return
+    from app.apply import confirm
+
+    if confirm.full_auto_agent(db, application):
+        # A32: no adapter refills this form; its held session waits for the person's Confirm.
+        service._event(db, application, confirm.EVENT, now)
     application.mode = Mode.review
     application.dry_run = False
     application.updated_at = now
@@ -205,12 +208,19 @@ def to_review(db: Session, application: Application, code: str, now: datetime) -
 
 
 def _captcha_seen(db: Session, application: Application) -> bool:
+    """A captcha the fill saw, or one the apply agent asked the person about (A32)."""
     found = db.scalar(
         sa.select(ApplicationEvent.id)
         .where(
             ApplicationEvent.application_id == application.id,
             ApplicationEvent.user_id == application.user_id,
-            ApplicationEvent.data["needs"].astext == "captcha",
+            sa.or_(
+                ApplicationEvent.data["needs"].astext == "captcha",
+                sa.and_(
+                    ApplicationEvent.kind == "agent_asked",
+                    ApplicationEvent.data["kind"].astext == "captcha",
+                ),
+            ),
         )
         .limit(1)
     )
@@ -239,7 +249,9 @@ def checks(
         )
         if selected not in addresses(posting) or not own_company(posting, selected):
             return "email_company_domain"
-    if application.ats not in FULL_AUTO_SOURCES:
+    from app.apply import confirm
+
+    if application.ats not in FULL_AUTO_SOURCES and not confirm.full_auto_agent(db, application):
         return "unsupported_source"
     if caps.linkedin_daily(db, application, now or application.updated_at):
         return "linkedin_daily"
@@ -315,10 +327,6 @@ def undecided(db: Session, application_id: uuid.UUID) -> bool:
         sa.select(Application.state, Application.mode).where(Application.id == application_id)
     ).one_or_none()
     return found is not None and found[0] is State.ready and found[1] is Mode.full_auto
-
-
-def hold_end(values: caps.Values, application: Application, now: datetime) -> datetime:
-    return now if application.dry_run else now + timedelta(seconds=hold_s(values))
 
 
 def _decided(db: Session, application: Application) -> bool:
@@ -439,7 +447,7 @@ def held_over(now: datetime | None) -> sa.Select[Any]:
     )
 
 
-# --- the person's switch and rehearsals ----------------------------------------------------------
+# --- the person's switch and the rehearsals left from before 2026-11-30 -------------------------
 
 
 def turn(db: Session, user_id: uuid.UUID, on: bool, now: datetime) -> list[uuid.UUID]:
@@ -502,13 +510,6 @@ def confirm_rehearsal(
             db.flush()
     except IntegrityError:
         raise gate.RefusedError("rehearsal_taken") from None
-    stmt = insert(ApplySettings).values(user_id=user_id, rehearsals_done=1, updated_at=now)
-    db.execute(
-        stmt.on_conflict_do_update(
-            index_elements=["user_id"],
-            set_={"rehearsals_done": ApplySettings.rehearsals_done + 1, "updated_at": now},
-        )
-    )
     gate._event(db, application, "rehearsal_yes", now)
     return application
 

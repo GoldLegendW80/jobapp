@@ -84,13 +84,14 @@ export const MODE_SENTENCES: Record<Mode, string> = {
   review:
     "A Like writes your CV and letter. The app fills the form and waits for your approval before it submits.",
   full_auto:
-    "Your Like is your approval: the app fills the form, holds it so you can cancel, checks it once more, then submits it for you.",
+    "Your Like is your approval: the app fills the form, checks it, then submits it for you. You can cancel until it is sent.",
 };
 
 /** The toast after a Like, in the mode the deck said a Like runs in. */
 export const LIKED: Record<Mode, string> = {
   review: "Liked. Your documents are being written.",
-  full_auto: "Liked. The app will apply after the hold unless you cancel.",
+  full_auto:
+    "Liked. The app will apply as soon as the form is filled and checked.",
 };
 
 export const SWIPE_TEXT = {

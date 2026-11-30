@@ -267,6 +267,7 @@ export function QueueCard({
           <RejectDialog
             company={item.company}
             role={item.title}
+            maybeSent={item.stepped === true}
             pending={act.reject.isPending}
             onCancel={() => {
               act.setRejecting(false);

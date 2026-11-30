@@ -12,7 +12,6 @@ import {
   answerText,
   capSentence,
   capsKey,
-  holdText,
   readCap,
   readFit,
   type ApplySettings,
@@ -30,13 +29,9 @@ const defaults: ApplySettings = {
   min_fit: 80,
   min_fit_chosen: false,
   safety_ceiling: 30,
-  hold_s: 900,
-  hold_min_s: 900,
   company_days: 30,
   show_postings_from: 60,
   write_documents_from: 65,
-  rehearsals: 3,
-  rehearsals_done: 0,
   full_auto_since: null,
   review_before_send: false,
 };
@@ -296,7 +291,7 @@ describe("the Applications page", () => {
   });
 
   it("explains what a Like does before Full auto turns on, then turns it on", async () => {
-    const api = fakeSettings({ min_fit: 72, hold_s: 1200 });
+    const api = fakeSettings({ min_fit: 72 });
     fakeCaps([]);
     fakeBank([]);
     const { user } = await openPage();
@@ -308,11 +303,9 @@ describe("the Applications page", () => {
     await user.click(full);
     const panel = screen.getByRole("region", { name: "Turn on Full auto" });
     expect(panel).toHaveTextContent(
-      "The app will submit applications for you when a posting's fit is at least 72, at least 20 minutes after each Like unless you cancel, and never more than one application per company in 30 days.",
+      "The app will submit applications for you when a posting's fit is at least 72, as soon as each form is filled and checked, from your first Like, and never more than one application per company in 30 days.",
     );
-    expect(panel).toHaveTextContent(
-      'Your next 3 Likes are rehearsals: the app fills the form and checks it, submits nothing, and asks you "Does this look right?" in Applications.',
-    );
+    expect(panel).not.toHaveTextContent(/rehears|\bhold\b/i);
     expect(panel).toHaveTextContent(
       "A company cap you set on this page replaces the one per company rule for that company.",
     );
@@ -325,7 +318,6 @@ describe("the Applications page", () => {
         .map((one) => one.textContent),
     ).toEqual([
       "a posting whose fit is below 72",
-      "a site Full auto does not handle yet",
       "a question left, a captcha or a sign in",
       "a free text answer the app wrote itself, unless the app's own check of it passed",
       "a term your never apply rules exclude, in the posting's text",
@@ -371,10 +363,9 @@ describe("the Applications page", () => {
     });
   });
 
-  it("turns Full auto off at once with Review first, and says where held items go", async () => {
+  it("turns Full auto off at once with Review first, and says where items not sent go", async () => {
     const api = fakeSettings({
       mode_after_like: "full_auto",
-      rehearsals_done: 3,
       paused: true,
     });
     fakeCaps([]);
@@ -385,24 +376,24 @@ describe("the Applications page", () => {
     expect(on).toHaveTextContent("Automatic applications are paused");
     await user.click(screen.getByRole("radio", { name: "Review first" }));
     await screen.findByText(
-      "Full auto is off. Held applications wait for you in Applications.",
+      "Full auto is off. Applications not sent yet wait for you in Applications.",
     );
     expect(api.puts).toEqual([{ mode_after_like: "review" }]);
     expect(screen.getByRole("radio", { name: "Review first" })).toBeChecked();
   });
 
-  it("names the rehearsals left once Full auto is on", async () => {
-    fakeSettings({ mode_after_like: "full_auto", rehearsals_done: 2 });
+  it("speaks of no rehearsal and no hold once Full auto is on", async () => {
+    fakeSettings({ mode_after_like: "full_auto" });
     fakeCaps([]);
     fakeBank([]);
     await openPage();
     expect(
       screen.getByRole("region", { name: "Full auto is on" }),
-    ).toHaveTextContent("Your next Like is a rehearsal:");
+    ).not.toHaveTextContent(/rehears|\bhold\b/i);
   });
 
-  it("keeps the safety ceiling read only and saves the hold, never below the minimum", async () => {
-    const api = fakeSettings({ hold_min_s: 600 });
+  it("keeps the safety ceiling read only, with no hold to set", async () => {
+    const api = fakeSettings();
     fakeCaps([]);
     fakeBank([]);
     const { user } = await openPage();
@@ -416,57 +407,9 @@ describe("the Applications page", () => {
     expect(
       screen.getByText(/At most 30 submissions a day in Full auto/),
     ).toBeVisible();
-    expect(screen.getByText(/15 minutes between a Full auto/)).toBeVisible();
-    expect(screen.getByText(/Never less than 10 minutes/)).toBeVisible();
-    const box = screen.getByRole("textbox", { name: "Hold length in minutes" });
-    expect(box).toHaveValue("15");
-    for (const wrong of ["9", "1441", "", "ten", "12.5"]) {
-      await user.clear(box);
-      if (wrong) await user.type(box, wrong);
-      await user.click(
-        screen.getByRole("button", { name: "Save hold length" }),
-      );
-      expect(box).toHaveAccessibleDescription(
-        "Type a whole number of minutes from 10 to 1440.",
-      );
-    }
+    expect(screen.queryByRole("textbox", { name: /hold/i })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/\bhold\b|rehears/i);
     expect(api.puts).toEqual([]);
-    await user.clear(box);
-    await user.type(box, "30");
-    await user.click(screen.getByRole("button", { name: "Save hold length" }));
-    await screen.findByText("Hold length saved.");
-    expect(api.puts).toEqual([{ hold_s: 1800 }]);
-    expect(screen.getByText(/30 minutes between a Full auto/)).toBeVisible();
-    // Five wrong values typed key by key, then a save: 4.1 s on the base already on a loaded
-    // machine, at the edge of the 5 s default.
-  }, 15_000);
-
-  it("shows the api's sentence when the hold is refused", async () => {
-    fakeSettings();
-    server.use(
-      http.put("*/api/apply/settings", () =>
-        HttpResponse.json(
-          {
-            detail: "The hold cannot be shorter than the server's minimum.",
-            code: "hold_too_short",
-          },
-          { status: 422 },
-        ),
-      ),
-    );
-    fakeCaps([]);
-    fakeBank([]);
-    const { user } = await openPage();
-    await user.click(screen.getByText("Advanced"));
-    const box = screen.getByRole("textbox", { name: "Hold length in minutes" });
-    await user.clear(box);
-    await user.type(box, "20");
-    await user.click(screen.getByRole("button", { name: "Save hold length" }));
-    expect(
-      await screen.findByText(
-        "The hold cannot be shorter than the server's minimum.",
-      ),
-    ).toBeVisible();
   });
 
   it("saves Apply automatically from, and refuses a value out of range before any call", async () => {
@@ -1179,14 +1122,6 @@ describe("the helpers", () => {
         same_role_days: null,
       }),
     ).toBe("Example Robotics: at most 1 application in 1 day");
-  });
-
-  it.each([
-    [900, "15 minutes"],
-    [60, "1 minute"],
-    [90, "90 seconds"],
-  ])("writes a hold of %i s as %s", (seconds, text) => {
-    expect(holdText(seconds)).toBe(text);
   });
 
   it.each([

@@ -193,6 +193,31 @@ def test_after_a_traced_step_act_review_first_s_cancel_says_it_may_have_been_sen
     assert (found.state, found.error_code) == (State.submit_unknown, gate.CANCELLED_BY_PERSON)
 
 
+def test_the_queue_says_stepped_only_for_a_run_that_traced_a_step_act(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    person_b: Person,
+    api_app: FastAPI,
+) -> None:
+    from app.apply import run
+
+    _password(factory, person_a, person_b)
+    app_id = ticked(db, person_a)
+    put(db, app_id, State.ready)
+    with TestClient(api_app, follow_redirects=False) as client:
+        token = Api(client).login_token(person_a.email)
+
+        def stepped() -> list[bool]:
+            items = Api(client).get("/api/apply/queue", token=token).json()["items"]
+            return [item["stepped"] for item in items if item["id"] == str(app_id)]
+
+        assert stepped() == [False]
+        run._event(db, application(db, app_id), applier.STEP_SENT, AT)
+        db.commit()
+        assert stepped() == [True]
+
+
 def test_review_first_s_held_session_ends_on_the_cancel_and_sends_nothing(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:

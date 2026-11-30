@@ -58,7 +58,6 @@ export const LikesInFullAuto: Story = {
       full_auto_since: "2026-11-03T08:00:00Z",
       min_fit: 85,
       min_fit_chosen: true,
-      rehearsals_done: 3,
       show_postings_from: 60,
       write_documents_from: 65,
     });
@@ -73,7 +72,6 @@ export const PauseAutomaticApplications: Story = {
       paused: true,
       mode_after_like: "full_auto",
       full_auto_available: true,
-      rehearsals_done: 3,
     });
   },
 };

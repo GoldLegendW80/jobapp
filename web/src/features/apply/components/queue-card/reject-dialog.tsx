@@ -18,12 +18,15 @@ import { Spinner } from "@/components/ui/spinner";
 export function RejectDialog({
   company,
   role,
+  maybeSent = false,
   pending,
   onCancel,
   onConfirm,
 }: {
   company: string;
   role: string;
+  /** The run traced a step act: the site may have the form already. */
+  maybeSent?: boolean;
   pending: boolean;
   onCancel: () => void;
   onConfirm: (skip: boolean) => void;
@@ -43,8 +46,9 @@ export function RejectDialog({
             Reject the application to {company} for {role}?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Nothing is sent, and it leaves the queue. The posting stays in your
-            jobs list unless you skip it.
+            {maybeSent
+              ? "A step was already clicked, so the site may have it. Nothing more is sent, and it leaves the queue. Check the site or your mail afterwards. The posting stays in your jobs list unless you skip it."
+              : "Nothing is sent, and it leaves the queue. The posting stays in your jobs list unless you skip it."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="flex items-start gap-2">

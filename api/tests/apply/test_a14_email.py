@@ -618,7 +618,7 @@ def test_unknown_reconciliation_rotates_past_unresolved_first_batch(db, factory,
 
 
 @pytest.mark.parametrize("rehearsal", [False, True])
-def test_full_auto_holds_then_sends_or_rehearses(db, factory, person_a, rehearsal):
+def test_full_auto_sends_at_once_or_an_old_rehearsal_stops(db, factory, person_a, rehearsal):
     fake = FakeGoogle()
     fake.seed("alice")
     ring = connect(db, person_a, fake)
@@ -638,28 +638,15 @@ def test_full_auto_holds_then_sends_or_rehearses(db, factory, person_a, rehearsa
     auth = mail_gate.authorise_application(db, application, AT)
     db.commit()
     assert auth.kind == "full_auto_like"
-    later = AT + timedelta(minutes=15)
-    settings, app, mcp = provider(fake, ring, now=later)
+    # No hold since the owner's answers of 2026-11-30: the send at the decision's own time goes.
+    settings, app, mcp = provider(fake, ring, now=AT)
 
     async def scenario():
         async with app.router.lifespan_context(app):
-            if not rehearsal:
-                held = await mail_gate.send(
-                    factory,
-                    auth,
-                    AT,
-                    settings=settings,
-                    mcp=mcp,
-                    switches=gate.Switches(enabled=True, paused=False),
-                )
-                assert held.refusal_code == "holding"
-                assert not fake.sent
-                db.expire_all()
-                assert db.get(Application, application.id).state is State.held
             row = await mail_gate.send(
                 factory,
                 auth,
-                later,
+                AT,
                 settings=settings,
                 mcp=mcp,
                 switches=gate.Switches(enabled=True, paused=False),

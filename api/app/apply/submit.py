@@ -51,14 +51,15 @@ application to `approved`. No model is called anywhere here.
    its freeze included.
 
 One click Apply (`direct.py`, owner 2026-11-01) goes the same way as Full auto below, with
-`direct.decide` and `direct.recheck`, no hold and no rehearsal.
+`direct.decide` and `direct.recheck`.
 
-Full auto (A13a, `full_auto.py`): the job of a `ready` Full auto item (`decision`, which the
-worker runs on the agents queue) runs the check by model of the agent's free text first when it
-needs one (A13c, `model_check.before_decision`), then its decision (`full_auto.decide`), and
-ends; a `held` item is asked only once its hold ended (`due`), and goes the same way as an
-`approved` one, with Full auto's lines in `recheck`. Any stop before the click sends it to the
-review queue (`mode` `review`), a kill switch included, never to the bin.
+Full auto (A13a, `full_auto.py`): the job of a `ready` Full auto item (`decision`, which the worker
+runs on the agents queue) runs the check by model of the agent's free text first when it needs one
+(A13c, `model_check.before_decision`), then its decision (`full_auto.decide`), and ends; a `held`
+item is asked once the `until` of its decision passed (`due`: at once since the owner's answers of
+2026-11-30, which removed the hold), and goes the same way as an `approved` one, with Full auto's
+lines in `recheck`. Any stop before the click sends it to the review queue (`mode` `review`), a kill
+switch included, never to the bin.
 
 A Review first approval that only the pace per host holds back stays valid past
 `APPLY_APPROVAL_TTL_S`, at most 7 days after it was given (`full_auto.expired`, planner default
@@ -538,6 +539,10 @@ def due(db: Session, now: datetime | None = None) -> list[uuid.UUID]:
     agent_review = sa.select(ApplicationEvent.application_id).where(
         ApplicationEvent.kind == confirm.EVENT
     )
+    # A32: a held Full auto item of the apply agent is clicked by its own held session.
+    agent_full_auto = sa.select(ApplicationEvent.application_id).where(
+        ApplicationEvent.kind == confirm.FULL_AUTO_EVENT
+    )
     return list(
         db.execute(
             sa.select(Application.id)
@@ -549,7 +554,13 @@ def due(db: Session, now: datetime | None = None) -> list[uuid.UUID]:
                             Application.mode != Mode.review, Application.id.not_in(agent_review)
                         ),
                     ),
-                    Application.id.in_(full_auto.held_over(now)),
+                    sa.and_(
+                        Application.id.in_(full_auto.held_over(now)),
+                        sa.or_(
+                            Application.mode != Mode.full_auto,
+                            Application.id.not_in(agent_full_auto),
+                        ),
+                    ),
                     sa.and_(Application.state == State.ready, Application.mode.in_(AUTOMATIC)),
                 )
             )

@@ -366,6 +366,7 @@ choice made by the build that stands until the owner says otherwise.
 - Full auto: "Guarded defaults". Off until turned on; then only postings at or above the person's
   fit threshold, one application per company per 30 days, a hold of at least 15 minutes with
   Cancel before each submit, Ashby, Greenhouse and Lever first, the first 3 runs are rehearsals.
+  The hold and the rehearsals were removed on 2026-11-30 (below).
 - Daily limit "by fit score only", plus a safety ceiling of 30 submissions a day.
 - Accounts on job sites: the person signs in or signs up himself in the live view; the browser
   profile is saved per person; on request the agent completes the person's profile on that site.
@@ -398,6 +399,22 @@ choice made by the build that stands until the owner says otherwise.
   dropped before every start.
 - 2026-11-09 (A21, issue #773), the owner, on a one click Apply card that asked him to review its documents: "I don't want it in full auto". No document review stop where the person's Like in Full auto or click on Apply is the approval: guardrail 6's rule (a version over its page or with corrections goes back to the person) goes for Full auto and one click Apply; Review first still asks a look before its Approve.
 - 2026-11-10 (A22, issue #777), asked whether the applications the old document rule had already stopped and handed to Review first should go back to sending by themselves, the owner answered: "yes". Each one still waiting goes back to its own mode once, by itself after the deploy, only while its Like or Apply click is unspent, not expired and bound to the same answers and documents (a Like: Full auto still on); the gate decides it again with every check and Full auto's hold; otherwise it waits for Approve with the reason. Every move is an event of the application's history.
+- 2026-11-30 (A32 round 1, issue #926), the owner's answers on Full auto's rehearsals and hold, read
+  in production the same day: rehearsals 3, rehearsals done 0, a hold of 900 s, Full auto on since
+  2026-11-01, every Full auto Like since then a rehearsal and none ever sent. Asked "Full auto exige
+  3 répétitions avant d'envoyer ... Tu en as fait 0 en un mois, donc Full auto n'a jamais rien
+  envoyé. Que faire des répétitions ?", he chose **"Les supprimer"**: Full auto sends from the
+  first Like (this replaces "the first 3 runs are rehearsals" above and point 3 of "The short path
+  to Full auto" for Full auto). Asked "Avant chaque envoi Full auto, l'app attend 15 minutes pour te
+  laisser annuler ... Que faire de ce délai ?", he chose **"Le supprimer"**: Full auto sends as soon
+  as the assistant (or an adapter) filled the form and every check passed, as One click Apply does;
+  the person can still cancel until the send happens (A24). This replaces "a hold of at least 15
+  minutes with Cancel before each submit". Every other guard stays (the fit threshold, one per
+  company, the caps, the safety ceiling, never apply, duplicates, a closed posting, the check by
+  model), and the gate still clicks (hard rule 4). A rehearsal of before that day parked
+  `no_adapter` goes on by itself while its Like is valid (A32's wake); one still waiting for its
+  answer keeps its Yes and No (the orchestrator, round 2 of the review of #930: the wake covers
+  parked unknown forms only, never an e-mail application).
 - 2026-11-28 (B34, issue #879), orchestrator default, reversible: the browser image follows Debian's security updates of Chromium each time its install layer is built (`CHROMIUM_VERSION` empty by default); the deploy reuses that layer from its build cache, so not at each deploy, and no step of the deploy starts Chromium, so a Chromium that misbehaves shows at the first lease ([B34](../tasks/browser/todo.md#b34-the-browser-image-follows-debians-chromium)).
 
 ## Likes (2026-10-21)
@@ -425,6 +442,8 @@ them ([tasks/apply/todo.md](../tasks/apply/todo.md), [tasks/browser/todo.md](../
    mail M20 is paused. Until A13c lands, an item with free text written by the agent goes to the
    review queue.
 3. A rehearsal the person answers Yes to lands in the review queue, ready for a one click Approve.
+   (Full auto has had no rehearsal since 2026-11-30, "Browser and apply"; the Yes stays for a
+   rehearsal of before that day whose Like is no longer valid.)
 4. The generic form agent takes over by itself on `form_changed` in both modes (Review first and
    Full auto), within the run's token budget and every guardrail: the gate, the caps, the safety
    ceiling and the check by model before a submit. This answers the question of #343.
@@ -432,6 +451,27 @@ them ([tasks/apply/todo.md](../tasks/apply/todo.md), [tasks/browser/todo.md](../
    only the pace per host holds back stays valid, at most 7 days after it was given, and the gate
    checks everything again before the click; a Full auto Like stays valid at most 7 days in any
    case, and only while Full auto stays on.
+
+- 2026-11-30 (A32, issue #926), about five Full auto applications that waited on the
+  Applications page with no button, the owner: "on me demande de valider quelque chose mais il
+  n'y a aucun bouton nulle part. en plus je ne comprends pas pourquoi on me demande de valider
+  quelque chose" (I am asked to validate something but there is no button anywhere, and I do
+  not understand why I am asked to validate anything). Asked what the app should do when a Full
+  auto Like meets a form it does not know, he chose: **the assistant fills it, the app checks
+  everything and sends; the Like stays the only approval.** (His words were "after Full auto's
+  hold"; the same day he removed the hold, "Browser and apply".) This changes
+  point 1 for unknown forms. Built: the apply agent of One click Apply finds the form from the
+  posting page and fills it on Review first's lease, which refuses its own click on the send; the
+  gate clicks the control it named, in that held session, after Full auto's decision (the check
+  by model of every value it typed, every check of the gate, the caps, the safety ceiling), all
+  checked again before the click (hard rule 4 unchanged). No new step asks the
+  person; a refusal makes it a Review first item of the agent, sent on the person's Confirm. The
+  items already parked that way go on by themselves after the deploy, only while their Like is
+  valid (under 7 days, given while Full auto was on and on since, never decided) and the
+  application is still waiting (never a cancelled or ended one); since the round 1 answers of
+  the same day, a rehearsal parked that way too. The wake covers parked unknown forms only (the
+  orchestrator, round 2 of the review of #930): never a rehearsal still waiting for its answer,
+  which keeps its Yes and No, and never an e-mail application (hard rule 3).
 
 - 2026-10-21 (#528): a skipped (passed) posting is refused with `passed` at start, at the
   decision and at both submission rechecks, in Review first and Full auto. Apply myself only

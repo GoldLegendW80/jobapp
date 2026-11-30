@@ -232,6 +232,14 @@ describe("an application the old document check stopped (A22)", () => {
   it.each([
     ["back_to_auto", "Back to sending by itself"],
     ["kept_for_approval", "Kept for your approval"],
+    [
+      "agent_full_auto",
+      "Handed to the assistant, which fills the form for Full auto",
+    ],
+    [
+      "assistant_kept",
+      "Left for you: the assistant does not send this one by itself",
+    ],
   ])("names the %s step of the history", (kind, line) => {
     const said = eventLine({ at: "2026-11-10T09:00:00Z", kind, data: {} });
     expect(said).toContain(line);

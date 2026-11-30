@@ -40,7 +40,7 @@ export type CancelKind = "cancel" | "cancelAfterSend" | "notSent";
  * an application the app could not confirm. An e-mail application being sent keeps the mail's.
  */
 export function cancelKindOf(
-  application: Application | null | undefined,
+  application: (Application & { stepped?: boolean }) | null | undefined,
   afterSend = false,
 ): CancelKind | null {
   if (!application || application.mode === "manual") return null;
@@ -50,7 +50,10 @@ export function cancelKindOf(
     return email ? null : "cancelAfterSend";
   if (!CANCELLABLE.has(application.state)) return null;
   // A25: the assistant asked after a send button (a step Review first traced): it may be sent.
-  return afterSend && !email ? "cancelAfterSend" : "cancel";
+  // The queue item carries `stepped`: the run traced a step act, so the site may have it.
+  return (afterSend || application.stepped === true) && !email
+    ? "cancelAfterSend"
+    : "cancel";
 }
 
 /**

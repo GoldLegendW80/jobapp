@@ -11,10 +11,7 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import {
-  holdText,
-  type ApplySettings,
-} from "@/features/apply/api/settings-api";
+import { type ApplySettings } from "@/features/apply/api/settings-api";
 import {
   DOCUMENTS_LANGUAGES,
   DOCUMENTS_TONES,
@@ -47,7 +44,6 @@ export function StepApply({
   const id = useId();
   const fullAutoOn =
     settings?.mode_after_like === "full_auto" && draft.mode === null;
-  const hold = holdText(settings?.hold_s ?? 900);
   const review = draft.review ?? settings?.review_before_send ?? false;
   return (
     <div className="flex flex-col gap-6">
@@ -98,8 +94,8 @@ export function StepApply({
             <span className="flex flex-col">
               <span className="font-medium">{WORDING.fullAuto}</span>
               <span id={`${id}-full-text`} className="text-muted-foreground">
-                A Like is enough. The app applies after a hold of at least{" "}
-                {hold}, only above your threshold. It is turned on in{" "}
+                A Like is enough. The app applies as soon as the form is filled
+                and checked, only above your threshold. It is turned on in{" "}
                 <Link
                   className="font-medium text-foreground underline underline-offset-4"
                   to="/settings/applications"

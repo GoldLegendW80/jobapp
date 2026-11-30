@@ -27,8 +27,7 @@ def test_fake_forms_stack_has_all_required_timer_guards(
     assert settings.test_apply_linkedin_min_interval_s == 60
     assert settings.apply_linkedin_min_interval_s == 600
     assert settings.apply_linkedin_daily_max == 15
-    assert settings.apply_hold_s == 900
-    assert settings.apply_hold_floor_s == 60
+    assert not hasattr(settings, "apply_hold_floor_s")
 
     monkeypatch.setenv("APP_ENV", "production")
     with pytest.raises(ValidationError, match="TEST_APPLY_LINKEDIN_MIN_INTERVAL_S"):

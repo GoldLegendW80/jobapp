@@ -98,6 +98,21 @@ function captchaPage(events?: ApplicationEvent[]) {
 }
 
 describe("what the application needs", () => {
+  // A32: a stop of the fill has no Approve (only a `ready` form has one), so no line asks for it.
+  it.each(REASONS)("never asks to approve what %s left", (needs) => {
+    const need = needOf(fakeApplication("needs_person", { needs }));
+    expect(need.what).not.toMatch(/then approve or reject/);
+  });
+
+  it("says what the person can do on a form the assistant could not go on with", () => {
+    const need = needOf(
+      fakeApplication("needs_person", { needs: "no_adapter", mode: "review" }),
+    );
+    expect(need.what).toBe(
+      "The assistant could not go on with this form. Open the posting to apply yourself, or reject it.",
+    );
+  });
+
   it.each(REASONS)("says it for %s without a dash as a separator", (needs) => {
     const need = needOf(fakeApplication("needs_person", { needs }));
     expect(need.title).not.toMatch(DASHES);

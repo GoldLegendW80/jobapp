@@ -34,7 +34,7 @@ export const INTRO =
   "Your applications. Anything that needs your answer or approval waits here.";
 /** Added in Full auto, where a Like is the approval of what passes every check. */
 export const FULL_AUTO_INTRO =
-  "In Full auto your Like is your approval: the app sends what passes every check once the hold ends, unless you cancel it here.";
+  "In Full auto your Like is your approval: the app sends what passes every check as soon as it is filled. You can cancel it here until it is sent.";
 
 /**
  * /applications, Applications (SPEC-apply.md, "Frontend"): the person's applications (of a Like
@@ -42,7 +42,7 @@ export const FULL_AUTO_INTRO =
  * section of item cards across the page's width, the live view of each one the assistant works on
  * in the person's browser above those under way. The page reads the queue again by itself while
  * something is under way, and keeps the app shell's count in step. With Full auto, its day so far
- * comes first, and each hold counts down on the server's clock.
+ * comes first.
  */
 export function QueuePage() {
   useTitle("Applications");

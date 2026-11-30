@@ -39,7 +39,7 @@ describe("the hold's countdown", () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(screen.queryByRole("timer")).toBeNull();
-    screen.getByText(/The hold has ended/);
+    screen.getByText(/checks everything once more, then submits it now/);
     expect(ticks(started)).toBe(1);
     expect(cleared).toHaveBeenCalledTimes(1);
   });
@@ -55,7 +55,7 @@ describe("the hold's countdown", () => {
         offset={0}
       />,
     );
-    screen.getByText(/The hold has ended/);
+    screen.getByText(/checks everything once more, then submits it now/);
     expect(ticks(started)).toBe(0);
   });
 });
