@@ -87,7 +87,7 @@ export function AppShell() {
           <main
             id="main"
             tabIndex={-1}
-            className="flex-1 px-4 py-6 outline-none sm:px-5 sm:pt-2 sm:pb-10 lg:px-7"
+            className="flex min-h-0 flex-1 flex-col px-4 py-6 outline-none sm:px-5 sm:pt-2 sm:pb-10 lg:px-7"
           >
             {/* The header and the navigation stay while a page's code loads. */}
             <Suspense fallback={<PageLoading />}>

@@ -1,8 +1,9 @@
-import { Bot } from "lucide-react";
+import { Bot, Boxes, FileCode2, History } from "lucide-react";
 import { Fragment } from "react";
 import { Link } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
+import { KeyFigure } from "@/components/blocks/key-figure";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { Section } from "@/components/blocks/section";
@@ -29,8 +30,9 @@ import { useAdminAgents } from "../api/use-admin-agents";
 import { WorkflowDiagram } from "@/components/shared/agents/workflow-diagram";
 
 /**
- * Admin, Agents: every agent of the app, what it runs on and when it last ran, grouped by
- * category (agents A8), each category's workflow drawn above its table (agents A9).
+ * Admin, Agents: the counts at a glance and a link to each category first, then every agent of
+ * the app, what it runs on and when it last ran, grouped by category (agents A8), each category's
+ * workflow drawn above its table (agents A9).
  */
 export function AdminAgentsPage() {
   useTitle("Agents");
@@ -94,26 +96,89 @@ function AgentGroups({ list, now }: { list: AgentList; now: Date }) {
     );
   return (
     <>
+      <AgentsSummary list={list} groups={groups} />
       {groups.map((group) => (
-        <Section
-          key={group.key}
-          title={
-            <>
-              {group.title}{" "}
-              <span className="font-normal text-muted-foreground tabular-nums">
-                ({group.agents.length})
-              </span>
-            </>
-          }
-          description={group.sentence}
-        >
-          {group.flow?.nodes.length ? (
-            <WorkflowDiagram title={group.title} flow={group.flow} />
-          ) : null}
-          <AgentsTable title={group.title} items={group.agents} now={now} />
-        </Section>
+        <div key={group.key} id={anchorOf(group)} className="scroll-mt-6">
+          <Section
+            title={
+              <>
+                {group.title}{" "}
+                <span className="font-normal text-muted-foreground tabular-nums">
+                  ({group.agents.length})
+                </span>
+              </>
+            }
+            description={group.sentence}
+          >
+            {group.flow?.nodes.length ? (
+              <WorkflowDiagram title={group.title} flow={group.flow} />
+            ) : null}
+            <AgentsTable title={group.title} items={group.agents} now={now} />
+          </Section>
+        </div>
       ))}
     </>
+  );
+}
+
+const anchorOf = (group: AgentGroup) => `agents-${group.key}`;
+
+/**
+ * The top of the list: how many agents, in how many categories, how many run a version saved
+ * here and how many of those the code changed since; then a link to each category's section.
+ */
+function AgentsSummary({
+  list,
+  groups,
+}: {
+  list: AgentList;
+  groups: AgentGroup[];
+}) {
+  const saved = list.items.filter(
+    (agent) => agent.overridden && agent.version !== null,
+  ).length;
+  const changed = list.items.filter(
+    (agent) => agent.code_changed.length > 0,
+  ).length;
+  return (
+    <div className="flex flex-col gap-4">
+      <section
+        aria-label="Agents at a glance"
+        className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4"
+      >
+        <KeyFigure label="Agents" value={list.items.length} icon={Bot} />
+        <KeyFigure label="Categories" value={groups.length} icon={Boxes} />
+        <KeyFigure
+          label="Run a saved version"
+          value={saved}
+          icon={History}
+          note={saved ? "Edited on their page" : "All run the code's"}
+        />
+        <KeyFigure
+          label="Code changed since a save"
+          value={changed}
+          icon={FileCode2}
+          note={changed ? "Their page says what changed" : "Nothing to check"}
+        />
+      </section>
+      <nav aria-label="Categories">
+        <ul className="flex flex-wrap gap-2">
+          {groups.map((group) => (
+            <li key={group.key}>
+              <a
+                href={`#${anchorOf(group)}`}
+                className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                {group.title}
+                <span className="text-muted-foreground tabular-nums">
+                  {group.agents.length}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </div>
   );
 }
 

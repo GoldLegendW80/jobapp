@@ -59,11 +59,19 @@ const isToday = (iso: string | null | undefined, now: Date): boolean => {
   );
 };
 
-/** The applications the site took today, from the person's newest ones. */
-export const sentToday = (applications: readonly Application[], now: Date) =>
-  applications.filter(
+/**
+ * The postings whose newest application the site took today, from the person's newest
+ * applications (newest first): the same unit as the "Applications sent" figure's total, the
+ * postings whose newest application was sent, so the change never exceeds the figure.
+ */
+export const sentToday = (applications: readonly Application[], now: Date) => {
+  const newest = new Map<string, Application>();
+  for (const one of applications)
+    if (!newest.has(one.posting_id)) newest.set(one.posting_id, one);
+  return [...newest.values()].filter(
     (one) => one.state === "submitted" && isToday(one.submitted_at, now),
   ).length;
+};
 
 /** The applications waiting for the person that started today. */
 export const waitingSinceToday = (items: readonly QueueItem[], now: Date) =>

@@ -140,6 +140,22 @@ describe("today's changes", () => {
   });
 });
 
+describe("the Applications sent figure's change", () => {
+  const now = new Date(NOW);
+  const [first, second] = overviewApplications(NOW);
+
+  it("counts postings, as the figure's total does: two sends to one posting are one", () => {
+    const again = { ...second!, posting_id: first!.posting_id };
+    expect(sentToday([first!, again], now)).toBe(1);
+  });
+
+  it("counts a posting by its newest application only", () => {
+    const retry = { ...first!, id: "retry", state: "failed" };
+    const older = { ...second!, posting_id: first!.posting_id };
+    expect(sentToday([retry, older], now)).toBe(0);
+  });
+});
+
 describe("the failed runs", () => {
   const run = (
     id: string,

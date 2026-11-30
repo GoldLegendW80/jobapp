@@ -344,3 +344,83 @@ place de l'écran ? corrige et déploie". Presentation only.
   text keeps its own cap where it already had one (`max-w-prose` on the page header's line, the
   posting's description and assessment, the notes, the settings frame's 3xl column); no page's
   text block needed a new cap.
+
+## UI11: Search settings, Admin and Fill my profile in the new hierarchy
+
+Issue #953. Depends on: UI1 (#932), UI7 (#938), UI9 (#948), merged. Branch
+`ui/UI11-settings-admin-fill`. UI6 and UI7 gave these pages UI1's look and left their layout; this
+task ranks what is on them. Presentation only: no api change, every button does what it did, no
+feature removed, no new confirmation step. No e2e selector changes: the headings, regions,
+tables and buttons the journeys find keep their names (Admin, Users keeps exactly two h2,
+Accounts then Invites, which `users.spec.ts` and `users-section.test.tsx` hold).
+
+### `/settings/search`
+
+- Jobs: tell the search what to look for and where; see at once what it uses now.
+- Key information, first: "Your search at a glance", four key figures read from the saved
+  profile (never the unsaved typing): the job titles (how many, the first ones named), the places
+  (how many, or Anywhere), the minimum fit, the automatic search (On or Off, and when).
+- Main action: each form's Save, which floats at the foot of the window while there are unsaved
+  changes (unchanged).
+- Secondary: the history of the settings in the header; the sections stay in the order the form
+  saves them.
+
+### `/admin/users`
+
+- Jobs: let someone in (an invite or a reset link); see who can sign in.
+- Key information, first: three key figures, Accounts (how many, how many disabled when every
+  account is listed), Admins (the active admins), Open links (the links still active, counted on
+  the newest page of links, and said so when there are more).
+- Main action: Invite someone, moved from the Invites section to the page header, first.
+- Secondary: an account's actions stay in its menu; the accounts stay above the invites.
+
+### `/admin/agents`
+
+- Jobs: see how the agents run; open one to read or change it.
+- Key information, first: four key figures (Agents, Categories, Running a saved version, Code
+  changed since a save), then a row of links to each category with its count, so a category is
+  one click away on a long page.
+- Main action: open an agent (its name in its table).
+- Secondary: each category's workflow stays drawn above its table.
+
+### `/admin/agents/:name`
+
+- Jobs: know how this agent runs; change its editable parts and save them as a version.
+- Key information, first: what the code changed since a save (unchanged), then four key figures:
+  the model, the version runs use, the last run (with its status) and the tools it may use.
+- Main action: Save as a new version, right after the editable parts.
+- Layout: the editable parts first (Identity with the description, System prompt, First message,
+  Tools, Model and limits), then Save; then what is read only: Recent runs, Parameters it takes,
+  How Claude Code is run for it, History of versions.
+
+### `/profile/fill`
+
+- Jobs: give the agent what to read, start a run, then accept or refuse what it proposes.
+- Key information: which step this is, "Step N of 3" over the step's heading, and the steps as
+  three cards with the open one in the accent; the documents beside the step.
+- Main action: the step's own (Choose files, Start, Accept), unchanged.
+
+## UI10: wide screens and the follow ups of the redesign
+
+Issue #952. Depends on: UI1 to UI9, merged. Branch `ui/UI10-wide-and-follow-ups`. The owner's
+words, 2026-11-30: "oui corrige tout maintenant". Presentation only, except the two reads below.
+
+- Jobs: the List's two panes take the height the panel leaves (`Page`, `PageTabs`, `PageBody` and
+  `JobsFrame` gain `fill`; the shell's `main` is a column), 24 rem at least, so the page fits the
+  window at 1440, 1920 and 2560 px with each pane scrolling inside; was `100dvh - 6rem`.
+- The wizard: the header and the step sit in a centred 80 rem block; from a 64 rem wide panel the
+  step card (56 rem) has a side card, "Up next" (the next step and what it is for, the steps left;
+  "Last step" says what Start does).
+- The Overview: "What needs you" runs in two columns from a 56 rem wide card.
+- The bar chart's tooltip rides in the margin above the bars (`position y`), clear of a neighbour.
+- Discover on a phone: the card's height follows the window (`clamp(20rem, 100dvh - 32rem, 27rem)`),
+  Pass and Like are 4 rem, and the "After a Like" strip is compact, so the card, Pass, Like and the
+  strip share the first view of a 390 by 844 px phone. The card's Matches and Gap rows are clipped
+  there (More and Why it fits hold them).
+- Applications sent: the total is the postings whose newest application was sent (the Jobs
+  list's count); its change counts postings too, by their newest application among the 200
+  newest (`sentToday`), so the change never exceeds the figure. Two sends to one posting count once.
+- Apply: `useApplyOffer` (features/apply/hooks) holds the conditions shared by the Jobs list's
+  rows and the Overview's best matches: an application under way, LinkedIn allowed, the text of a
+  posting seen only in a list, the apply settings and applications read.
+- A test reads Discover's `GET /api/jobs/{id}` and counts one per card on top.

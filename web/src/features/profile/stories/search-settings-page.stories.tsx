@@ -21,7 +21,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "What the search keeps and leaves out, and when documents are written for a posting: job titles with the assistant's ideas, places, contracts, remote stance, minimum fit, never apply rules and the documents cards. Route /settings/search, beside Applications.",
+          "The search at a glance as saved (job titles, places, minimum fit, automatic search), then what the search keeps and leaves out, and when documents are written for a posting: job titles with the assistant's ideas, places, contracts, remote stance, minimum fit, never apply rules and the documents cards. Route /settings/search, beside Applications.",
       },
     },
   },
