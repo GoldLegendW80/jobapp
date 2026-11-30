@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- Browser B35: an invented job board's results page that grows as its list scrolls, as a
+     signed in results page of a large board does. The page holds its own weight (`?weight=<MiB>`,
+     typed arrays touched page by page: the application's state), shows 25 results, and loads 25
+     more each time the list reaches its end: the list's answer, then two answers a result (its
+     details and its insights), each read by script from cards.json (about 0.5 MB) and dropped
+     once its title, company and place are shown. It never loads a new document, so what Chromium
+     keeps of those answers and their garbage grows with every scroll. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Robot welder jobs: Example Board</title>
+<style>
+  body { font-family: sans-serif; margin: 0; }
+  #status { position: fixed; top: 0; right: 0; background: #fff; padding: 8px; }
+  li { min-height: 72px; padding: 8px; border-bottom: 1px solid #ccc; }
+</style>
+</head>
+<body>
+<h1>Robot welder jobs</h1>
+<p id="status">Loading</p>
+<ul id="results"></ul>
+<script>
+  const weight = Number(new URLSearchParams(location.search).get("weight") || 0);
+  const held = [];
+  for (let mib = 0; mib < weight; mib += 16) {
+    const block = new Uint8Array(16 * 1048576);
+    for (let i = 0; i < block.length; i += 4096) block[i] = 1;
+    held.push(block);
+  }
+  const list = document.getElementById("results");
+  const status = document.getElementById("status");
+  let shown = 0;
+  let loading = false;
+
+  async function answer(what) {
+    const got = await fetch("cards.json?" + what, { cache: "no-store" });
+    return (await got.json()).elements;
+  }
+
+  async function more() {
+    if (loading) return;
+    loading = true;
+    const start = shown;
+    const cards = await answer("start=" + start);
+    for (let i = 0; i < cards.length; i++) {
+      const id = 4000 + start + i;
+      const details = await answer("job=" + id);
+      await answer("insights=" + id);
+      const card = details[i];
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = "/b35/jobs/" + id;
+      link.textContent = card.title + " " + id;
+      item.append(link, " " + card.company + ", " + card.place);
+      list.appendChild(item);
+    }
+    shown += cards.length;
+    status.textContent = "Showing " + shown + " results";
+    loading = false;
+  }
+
+  function atEnd() {
+    if (window.scrollY + window.innerHeight >= document.body.scrollHeight - 400) more();
+  }
+  window.addEventListener("scroll", atEnd);
+  window.addEventListener("wheel", (event) => { if (event.deltaY > 0) atEnd(); });
+  more();
+</script>
+</body>
+</html>

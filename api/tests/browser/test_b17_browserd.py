@@ -144,7 +144,8 @@ def test_the_persons_context_bypasses_service_workers_before_the_first_navigatio
     assert context.scripts == []
     assert context.order == ["route", "cdp"]
     assert context.cdp.sent == [
-        ("Network.enable", None),
+        # B35: the session keeps no answer of the page, its domain on for the bypass alone.
+        ("Network.enable", {"maxTotalBufferSize": 0, "maxResourceBufferSize": 0}),
         ("Network.setBypassServiceWorker", {"bypass": True}),
     ]
     assert not hasattr(actions, "SIGNED_IN_JS")

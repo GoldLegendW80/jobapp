@@ -241,6 +241,9 @@ class TabClosed(Exception):  # noqa: N818  a control-flow signal
 
 # B29: after a close for memory, a discovery's context loads none of these (`Tab._lean_route`).
 LEAN_KINDS = frozenset({"image", "media", "font"})
+# B35: by default each CDP session with Network on keeps the page's script answers until it loads
+# a new document; `_watch` reads none of them.
+NO_BODIES = {"maxTotalBufferSize": 0, "maxResourceBufferSize": 0}
 TAB_CLOSED_MESSAGE = "The tab was closed and opened again blank: navigate to a page again."
 
 
@@ -433,10 +436,11 @@ class Tab:
     async def _watch(self, page: Any) -> None:
         """Every request of the page reaches the route: its service workers are bypassed (one
         may still register and run; its own fetches, the site's code, are not seen: declared).
-        A crash of the page is noted, so its next call opens it again (B29)."""
+        A crash of the page is noted, so its next call opens it again (B29). The session keeps
+        no answer of the page (`NO_BODIES`, B35)."""
         page.on("crash", self._crashed)
         client = await page.context.new_cdp_session(page)
-        await client.send("Network.enable")
+        await client.send("Network.enable", NO_BODIES)
         await client.send("Network.setBypassServiceWorker", {"bypass": True})
 
     def _crashed(self, page: Any) -> None:

@@ -683,6 +683,7 @@ class Chromium:
         """Every 2 s: a CDP answer within CDP_ANSWER_S, else the lease ends `browser_crashed`;
         the container's memory against BROWSER_MEM_GUARD_PCT of its limit, past it the newest
         tab is closed (the lease goes on: a discovery's next call opens its tab again, B29)."""
+        closed = False
         while not self.stopping:
             await asyncio.sleep(2)
             try:
@@ -692,9 +693,14 @@ class Chromium:
                     log.warning("lease %s: no CDP answer in %d s", self.lease_id, c.CDP_ANSWER_S)
                     await self.on_crash()
                 return
+            was, closed = closed, False
             with contextlib.suppress(Exception):
-                await guard_memory(
-                    self.browser, self.cfg.mem_guard_pct, self._event, owner=self.owner
+                closed = await guard_memory(
+                    self.browser,
+                    self.cfg.mem_guard_pct,
+                    self._event,
+                    owner=self.owner,
+                    closed_before=was,
                 )
 
     async def stop(self) -> None:
@@ -937,13 +943,28 @@ MEMORY_CLOSED: "weakref.WeakKeyDictionary[Any, int]" = weakref.WeakKeyDictionary
 
 
 async def guard_memory(
-    browser: Any, pct: int, event: Any, reader: Any = memory, owner: Any = None
+    browser: Any,
+    pct: int,
+    event: Any,
+    reader: Any = memory,
+    owner: Any = None,
+    closed_before: bool = False,
 ) -> bool:
     """Closes the newest tab when the container is past `pct` % of its limit (a blank tab is
     opened first when it was the only one). True when a tab was closed. `owner(context)` names
     the (purpose, slot) of the lease whose tab it is: its event names that lease alone, and
-    the warning line counts it for `ops/remote.sh logs-browser` (`rule=tab_closed_memory`)."""
+    the warning line counts it for `ops/remote.sh logs-browser` (`rule=tab_closed_memory`), as
+    at the sample after a close (`closed_before`, B35) `rule=memory_freed_by_close` or
+    `rule=memory_held_after_close` says whether that close brought the container under `pct`."""
     figures, sample = _observed_memory(reader, "guard")
+    if closed_before and figures is not None:
+        after = "held_after_close" if past_guard(figures, pct) else "freed_by_close"
+        log.warning(
+            "memory guard: the sample after a close rule=memory_%s used_mib=%d pct=%d",
+            after,
+            figures[0] >> 20,
+            pct,
+        )
     if figures is None or not past_guard(figures, pct):
         return False
     pages = [(context, page) for context in browser.contexts for page in context.pages]
