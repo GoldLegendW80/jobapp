@@ -1,36 +1,39 @@
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 
 import type { SavedSearch } from "@/features/jobs/api/searches-api";
-import { useSchedule } from "@/features/jobs/api/use-schedule";
 
-import { ScheduleDialog } from "./schedule-dialog";
+// Loaded on the first opening: the shell's sidebar holds this control on every page.
+const ScheduleDialog = lazy(() =>
+  import("./schedule-dialog").then((m) => ({ default: m.ScheduleDialog })),
+);
 
 /**
- * Opens the schedule of one search in place (`ScheduleDialog`): a saved search's own, or the main
- * search's when `search` is the main one or absent. `children` draws the control that opens it.
+ * Opens the schedule of one search in place (`ScheduleDialog`), the main one's or a saved one's,
+ * as the list of searches holds it. `children` draws the control that opens it.
  */
 export function ScheduleSearch({
   search,
   children,
 }: {
-  search?: SavedSearch;
+  search: SavedSearch;
   children: (open: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const main = useSchedule();
   return (
     <>
       {children(() => {
         setOpen(true);
       })}
       {open ? (
-        <ScheduleDialog
-          state={main}
-          search={search && !search.main ? search : undefined}
-          onClose={() => {
-            setOpen(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ScheduleDialog
+            state={search.main ? search.schedule : undefined}
+            search={search.main ? undefined : search}
+            onClose={() => {
+              setOpen(false);
+            }}
+          />
+        </Suspense>
       ) : null}
     </>
   );

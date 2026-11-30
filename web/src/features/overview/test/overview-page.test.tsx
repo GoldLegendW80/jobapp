@@ -34,15 +34,15 @@ describe("the Overview", () => {
   it("is the home: / leads there once signed in", async () => {
     fakeOverview(NOW);
     const { location } = renderApp("/");
-    await waitFor(() => {
-      expect(location()).toBe("/overview");
-    });
+    // The file's first render loads the page's code: longer than the default wait when busy.
     expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "Welcome back, Zoë",
-      }),
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "Welcome back, Zoë" },
+        { timeout: 15_000 },
+      ),
     ).toBeVisible();
+    expect(location()).toBe("/overview");
     expect(document.title).toMatch(/^Overview/);
   });
 

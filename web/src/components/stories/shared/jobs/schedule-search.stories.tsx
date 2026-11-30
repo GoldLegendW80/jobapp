@@ -4,7 +4,10 @@ import { screen, userEvent } from "storybook/test";
 import { ScheduleSearch } from "@/components/shared/jobs/schedule-search";
 import { Button } from "@/components/ui/button";
 import { camilleProfile } from "@/design-system/fixtures/camille-profile";
-import { REMOTE_SEARCH } from "@/design-system/fixtures/saved-searches";
+import {
+  MAIN_SEARCH,
+  REMOTE_SEARCH,
+} from "@/design-system/fixtures/saved-searches";
 import {
   WEEKDAYS_SCHEDULE,
   fakeSchedule,
@@ -22,12 +25,13 @@ const meta = {
     docs: {
       description: {
         component:
-          "Opens the schedule of one search in place, from any control: the Overview's Next search card and the sidebar's foot card use it. A saved search opens its own schedule; the main search, or no search, opens the main search's.",
+          "Opens the schedule of one search in place, from any control: the Overview's Scheduled searches card and the sidebar's foot card use it, with the search as the list of searches holds it.",
       },
       story: { inline: false, height: "720px" },
     },
   },
   args: {
+    search: MAIN_SEARCH,
     children: (open: () => void) => (
       <Button type="button" aria-haspopup="dialog" onClick={open}>
         Schedule a search
@@ -49,7 +53,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** No search given: the main search's schedule, which holds the time zone of every search. */
+/** The main search: its schedule holds the time zone of every search. */
 export const MainSearch: Story = { name: "The main search" };
 
 /** A saved search: its own schedule, saved with the rest of it. */

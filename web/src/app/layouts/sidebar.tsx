@@ -174,6 +174,7 @@ function NextSearchCard() {
   const searches = useSavedSearches();
   if (!searches.data) return null;
   const next = nextSearch(searches.data.items);
+  const scheduled = next?.search ?? searches.data.items.find((one) => one.main);
   return (
     <section
       aria-labelledby={id}
@@ -194,27 +195,29 @@ function NextSearchCard() {
             {next ? formatDateTime(next.at) : "Searches run when you ask"}
           </span>
         </div>
-        <ScheduleSearch search={next?.search}>
-          {(open) => (
-            <Button
-              type="button"
-              size="icon-lg"
-              aria-haspopup="dialog"
-              aria-label={
-                next
-                  ? `Change the schedule of ${next.name}`
-                  : "Schedule a search"
-              }
-              onClick={open}
-              className={cn(
-                "shrink-0 rounded-full bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent/90",
-                FOCUS,
-              )}
-            >
-              <CalendarClock aria-hidden="true" className="size-4" />
-            </Button>
-          )}
-        </ScheduleSearch>
+        {scheduled ? (
+          <ScheduleSearch search={scheduled}>
+            {(open) => (
+              <Button
+                type="button"
+                size="icon-lg"
+                aria-haspopup="dialog"
+                aria-label={
+                  next
+                    ? `Change the schedule of ${next.name}`
+                    : "Schedule a search"
+                }
+                onClick={open}
+                className={cn(
+                  "shrink-0 rounded-full bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent/90",
+                  FOCUS,
+                )}
+              >
+                <CalendarClock aria-hidden="true" className="size-4" />
+              </Button>
+            )}
+          </ScheduleSearch>
+        ) : null}
       </div>
     </section>
   );

@@ -23,6 +23,8 @@ export function NextSearchCard() {
   const searches = useSavedSearches();
   const runs = scheduledRuns(searches.data?.items ?? []);
   const [next, ...later] = runs;
+  const scheduled =
+    next?.search ?? searches.data?.items.find((one) => one.main);
   return (
     <TitledCard title="Scheduled searches">
       {searches.isError ? (
@@ -66,26 +68,28 @@ export function NextSearchCard() {
               ))}
             </ul>
           ) : null}
-          <ScheduleSearch search={next?.search}>
-            {(open) => (
-              <Button
-                type="button"
-                variant={next ? "outline" : "default"}
-                className="h-11 self-start"
-                aria-haspopup="dialog"
-                onClick={open}
-              >
-                {next ? (
-                  <>
-                    Change the schedule{" "}
-                    <span className="sr-only">of {next.search.name}</span>
-                  </>
-                ) : (
-                  "Schedule a search"
-                )}
-              </Button>
-            )}
-          </ScheduleSearch>
+          {scheduled ? (
+            <ScheduleSearch search={scheduled}>
+              {(open) => (
+                <Button
+                  type="button"
+                  variant={next ? "outline" : "default"}
+                  className="h-11 self-start"
+                  aria-haspopup="dialog"
+                  onClick={open}
+                >
+                  {next ? (
+                    <>
+                      Change the schedule{" "}
+                      <span className="sr-only">of {next.search.name}</span>
+                    </>
+                  ) : (
+                    "Schedule a search"
+                  )}
+                </Button>
+              )}
+            </ScheduleSearch>
+          ) : null}
         </div>
       ) : null}
     </TitledCard>
