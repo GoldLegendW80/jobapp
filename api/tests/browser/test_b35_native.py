@@ -5,11 +5,10 @@ container's limit and its 90 % guard as compose.yml sets them (2048m).
 The page holds its own weight (900 MiB, the application's state), then loads 25 results each time
 the list reaches its end, reading by script three answers of about 0.5 MB a result and keeping
 none of them: it never loads a new document. Before B35 the renderer kept every answer twice
-until the tab closed (Playwright's CDP session and browserd's own, `actions.Tab._watch`), and
-their garbage until its heap neared the machine's memory, so the guard closed the tab after a few
-scrolls, opened it again blank, and the search started over. Since B35 browserd's session keeps
-no answer (`actions.NO_BODIES`) and the guard collects every tab's garbage before it closes one
-(`chromium.collect_garbage`): the search reads 375 results and their links, no tab closed.
+until the tab closed (Playwright's CDP session and browserd's own, `actions.Tab._watch`), so the
+guard closed the tab after a few scrolls, opened it again blank, and the search started over.
+Since B35 browserd's session keeps no answer (`actions.NO_BODIES`, both buffers at 0): the search
+reads 375 results and their links, no tab closed. This row proves the buffers at 0 alone.
 
 Needs an existing BROWSER_TEST_IMAGE; never builds or pulls one."""
 
@@ -93,8 +92,6 @@ def test_a_results_list_that_grows_is_read_without_a_close_for_memory(b35: Stack
         print(
             "B35 working set MiB after each page of results:",
             figures,
-            "collections that spared the tab:",
-            log.count("rule=memory_relieved"),
         )
     finally:
         b35.release_left()

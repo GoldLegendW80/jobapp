@@ -942,48 +942,20 @@ def past_guard(figures: tuple[int, int], pct: int) -> bool:
 MEMORY_CLOSED: "weakref.WeakKeyDictionary[Any, int]" = weakref.WeakKeyDictionary()
 
 
-RELIEF_S = 5.0  # every tab's garbage collection before a close for memory, at most
-
-
-async def collect_garbage(browser: Any) -> int:
-    """B35: a full garbage collection in every tab, how many tabs collected. Chromium reads the
-    machine's memory, never the container's limit, so a page's garbage waits for its heap to
-    near the machine's."""
-
-    async def one(context: Any, page: Any) -> bool:
-        session = await context.new_cdp_session(page)
-        try:
-            await session.send("HeapProfiler.collectGarbage")
-        finally:
-            with contextlib.suppress(Exception):
-                await session.detach()
-        return True
-
-    tabs = [one(context, page) for context in browser.contexts for page in context.pages]
-    try:
-        done = await asyncio.wait_for(asyncio.gather(*tabs, return_exceptions=True), RELIEF_S)
-    except TimeoutError:
-        return 0
-    return sum(1 for collected in done if collected is True)
-
-
 async def guard_memory(
     browser: Any,
     pct: int,
     event: Any,
     reader: Any = memory,
     owner: Any = None,
-    relieve: Any = collect_garbage,
     closed_before: bool = False,
 ) -> bool:
-    """Closes the newest tab when the container is past `pct` % of its limit, and still past
-    it once every tab's garbage is collected (`relieve`, B35; a blank tab is opened first
-    when it was the only one). True when a tab was closed. `owner(context)` names the
-    (purpose, slot) of the lease whose tab it is: its event names that lease alone, and the
-    warning line counts it for `ops/remote.sh logs-browser` (`rule=tab_closed_memory`), as
-    `rule=memory_relieved` counts a collection that spared the tab and, at the sample after
-    a close (`closed_before`), `rule=memory_freed_by_close` or `rule=memory_held_after_close`
-    whether that close brought the container back under `pct`."""
+    """Closes the newest tab when the container is past `pct` % of its limit (a blank tab is
+    opened first when it was the only one). True when a tab was closed. `owner(context)` names
+    the (purpose, slot) of the lease whose tab it is: its event names that lease alone, and
+    the warning line counts it for `ops/remote.sh logs-browser` (`rule=tab_closed_memory`), as
+    at the sample after a close (`closed_before`, B35) `rule=memory_freed_by_close` or
+    `rule=memory_held_after_close` says whether that close brought the container under `pct`."""
     figures, sample = _observed_memory(reader, "guard")
     if closed_before and figures is not None:
         after = "held_after_close" if past_guard(figures, pct) else "freed_by_close"
@@ -995,23 +967,6 @@ async def guard_memory(
         )
     if figures is None or not past_guard(figures, pct):
         return False
-    if not any(context.pages for context in browser.contexts):
-        return False
-    collected = 0
-    with contextlib.suppress(Exception):
-        collected = await relieve(browser)
-    if collected:
-        relieved, _ = _observed_memory(reader, "relief")
-        if relieved is not None and not past_guard(relieved, pct):
-            log.warning(
-                "memory guard: garbage collected, no tab closed rule=memory_relieved "
-                "used_mib=%d after_mib=%d tabs=%d pct=%d",
-                figures[0] >> 20,
-                relieved[0] >> 20,
-                collected,
-                pct,
-            )
-            return False
     pages = [(context, page) for context in browser.contexts for page in context.pages]
     if not pages:
         return False

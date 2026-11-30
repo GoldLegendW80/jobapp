@@ -1,6 +1,6 @@
-"""B35: the memory guard collects every tab's garbage before it closes one, and says at the sample
-after a close whether that close brought the container back under its guard. Fakes for Playwright
-and the cgroup; the real Chromium is test_b35_native.py."""
+"""B35: the memory guard says at the sample after a close whether that close brought the
+container back under its guard, and the watcher hands it the last close. Fakes for Playwright and
+the cgroup; the real Chromium is test_b35_native.py."""
 
 import asyncio
 import logging
@@ -24,32 +24,13 @@ UNDER = LIMIT * 80 // 100
 
 
 class Memory:
-    """The container's working set: each tab's collection frees `freed` bytes."""
+    """The container's working set."""
 
-    def __init__(self, used: int, freed: int = 0) -> None:
-        self.used, self.freed, self.reads = used, freed, 0
+    def __init__(self, used: int) -> None:
+        self.used = used
 
     def __call__(self) -> tuple[int, int]:
-        self.reads += 1
         return self.used, LIMIT
-
-
-class Session:
-    def __init__(self, memory: Memory, fail: bool = False, hang: bool = False) -> None:
-        self.memory, self.fail, self.hang = memory, fail, hang
-        self.sent: list[str] = []
-        self.detached = False
-
-    async def send(self, method: str) -> None:
-        self.sent.append(method)
-        if self.hang:
-            await asyncio.Event().wait()
-        if self.fail:
-            raise RuntimeError("the renderer did not answer")
-        self.memory.used -= self.memory.freed
-
-    async def detach(self) -> None:
-        self.detached = True
 
 
 class Page:
@@ -61,15 +42,9 @@ class Page:
 
 
 class Context:
-    def __init__(self, memory: Memory, tabs: int = 2, **session: bool) -> None:
+    def __init__(self, memory: Memory, tabs: int = 2) -> None:
         self.pages = [Page(self) for _ in range(tabs)]
-        self.sessions: list[Session] = []
-        self.memory, self.session = memory, session
-
-    async def new_cdp_session(self, page: Page) -> Session:
-        made = Session(self.memory, **self.session)
-        self.sessions.append(made)
-        return made
+        self.memory = memory
 
     async def new_page(self) -> Page:
         page = Page(self)
@@ -91,58 +66,24 @@ def guarded(context: Context, **options) -> tuple[bool, list[dict]]:
     return closed, events
 
 
-def test_a_collection_that_brings_the_container_under_its_guard_closes_no_tab(caplog) -> None:
+def test_past_the_guard_the_newest_tab_closes(caplog) -> None:
     caplog.set_level(logging.WARNING, logger="browserd")
-    context = Context(Memory(PAST, freed=(PAST - UNDER) // 2))
-    tabs = list(context.pages)
-    assert guarded(context) == (False, [])
-    assert context.pages == tabs
-    assert [s.sent for s in context.sessions] == [["HeapProfiler.collectGarbage"]] * 2
-    assert all(s.detached for s in context.sessions)
-    assert context.memory.reads == 2
-    line = caplog.records[-1].getMessage()
-    assert "rule=memory_relieved" in line
-    assert f"used_mib={PAST >> 20} after_mib={UNDER >> 20} tabs=2 pct=90" in line
-
-
-@pytest.mark.parametrize(
-    ("memory", "session"),
-    [
-        (Memory(PAST, freed=1 << 20), {}),  # the garbage was not what holds the memory
-        (Memory(PAST, freed=PAST), {"fail": True}),  # no renderer collected
-    ],
-    ids=["still-past", "no-collection"],
-)
-def test_the_newest_tab_closes_when_the_collection_leaves_the_container_past(
-    memory: Memory, session: dict, caplog
-) -> None:
-    caplog.set_level(logging.WARNING, logger="browserd")
-    context = Context(memory, **session)
+    context = Context(Memory(PAST))
     oldest, _ = context.pages
     closed, events = guarded(context)
     assert closed
     assert context.pages == [oldest]
     assert [e["event"] for e in events] == ["tab_closed"]
-    assert events[0]["used_mib"] == PAST >> 20  # the deciding read, as before B35
+    assert events[0]["used_mib"] == PAST >> 20
     assert "rule=tab_closed_memory" in caplog.text
-    assert "rule=memory_relieved" not in caplog.text
-    assert memory.reads == (1 if session.get("fail") else 2)
+    assert "the sample after a close" not in caplog.text
 
 
-def test_a_collection_that_does_not_answer_in_time_closes_as_before(monkeypatch) -> None:
-    monkeypatch.setattr(chromium, "RELIEF_S", 0)
-    context = Context(Memory(PAST, freed=PAST), hang=True)
-    closed, events = guarded(context)
-    assert closed
-    assert len(context.pages) == 1
-    assert context.memory.reads == 1
-    assert [e["reason"] for e in events] == ["memory"]
-
-
-def test_under_the_guard_nothing_is_collected() -> None:
+def test_under_the_guard_no_tab_closes() -> None:
     context = Context(Memory(UNDER))
+    tabs = list(context.pages)
     assert guarded(context) == (False, [])
-    assert context.sessions == []
+    assert context.pages == tabs
 
 
 @pytest.mark.parametrize(
