@@ -7,6 +7,7 @@ import type { ApplySettings } from "@/features/apply/api/settings-api";
 import { useCvUpload } from "@/features/documents/api/use-cv-upload";
 
 import type { Wizard } from "@/features/onboarding/api/use-wizard";
+import { STEP_PURPOSE } from "@/features/onboarding/helpers/words";
 import {
   draftOf,
   STEP_IDS,
@@ -22,8 +23,10 @@ import { StepSites } from "../steps/step-sites";
 import { StepSummary } from "../steps/step-summary";
 import { StepWhere } from "../steps/step-where";
 import { StepWork } from "../steps/step-work";
+import { WizardBar } from "./wizard-progress";
 
-/** The open step in its card: "Step N of 10: Name", what went wrong, and the step's panel. */
+/** The open step in its card: "Step N of 10: Name", what it is for in one line, the bar, what
+ * went wrong, and the step's panel. */
 export function WizardStep({
   wizard,
   settings,
@@ -46,25 +49,35 @@ export function WizardStep({
   }, [step]);
 
   return (
-    <Card>
-      <CardContent>
+    <Card className="gap-0 py-0">
+      <CardContent className="p-5 sm:p-[1.375rem]">
         <section
           aria-labelledby="welcome-step"
+          aria-describedby="welcome-step-purpose"
           className="flex flex-col gap-5"
           data-step={step}
         >
-          <h2
-            id="welcome-step"
-            ref={heading}
-            tabIndex={-1}
-            className="flex flex-col gap-1 text-lg font-medium tracking-tight outline-none"
-          >
-            <span className="text-sm font-normal tracking-normal text-muted-foreground">
-              Step {index + 1} of {STEP_IDS.length}
-              <span className="sr-only">:</span>
-            </span>{" "}
-            {STEP_NAMES[step]}
-          </h2>
+          <div className="flex flex-col gap-3">
+            <h2
+              id="welcome-step"
+              ref={heading}
+              tabIndex={-1}
+              className="flex flex-col gap-1 text-xl font-semibold tracking-tight outline-none"
+            >
+              <span className="text-sm font-medium tracking-normal text-muted-foreground">
+                Step {index + 1} of {STEP_IDS.length}
+                <span className="sr-only">:</span>
+              </span>{" "}
+              {STEP_NAMES[step]}
+            </h2>
+            <p
+              id="welcome-step-purpose"
+              className="max-w-prose text-[15px] text-muted-foreground"
+            >
+              {STEP_PURPOSE[step]}
+            </p>
+            <WizardBar current={index} />
+          </div>
           {problem ? (
             <Alert id="welcome-problem" variant="destructive" role="alert">
               <CircleAlert aria-hidden="true" />
