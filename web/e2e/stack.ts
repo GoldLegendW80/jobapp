@@ -286,7 +286,9 @@ export async function setPassword(page: Page, password: string, name?: string) {
     .getByRole("button", { name: /Create account|Save password/ })
     .click();
   await finishWelcome(page);
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/overview$/);
+  // The Overview is the home; the journeys go on from Jobs, the home before it.
+  await page.goto("/jobs");
 }
 
 /**
@@ -309,7 +311,7 @@ export async function finishWelcome(page: Page) {
   );
   expect(done.status(), await done.text()).toBe(200);
   expect(((await done.json()) as { sweep: string }).sweep).toBe("no_websites");
-  await page.goto("/jobs");
+  await page.goto("/overview");
   await expect(root).toHaveAttribute("data-onboarding", "stay");
 }
 

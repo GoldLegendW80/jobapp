@@ -90,12 +90,14 @@ test("signed out: / to /privacy, the Limited Use sentence, /terms, sign in, and 
   await nav(page).getByRole("link", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await signIn(page, EMAIL, PASSWORD);
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/overview$/);
   await expect(menuButton(page, NAME)).toBeVisible();
 
   await page.goto("/");
-  await expect(page).toHaveURL(/\/jobs$/);
-  await expect(page.getByRole("heading", { name: "Jobs" })).toBeVisible();
+  await expect(page).toHaveURL(/\/overview$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^Welcome back/ }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
   await page.close();
 });
@@ -142,7 +144,7 @@ for (const { path, heading } of PAGES) {
 test("the three pages signed in: 200, no cookie set by them, the same content", async () => {
   const page = await members.newPage();
   await signIn(page, EMAIL, PASSWORD);
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/overview$/);
   const before = await members.cookies();
   expect(before.length).toBeGreaterThan(0);
   for (const target of ["/privacy", "/terms"]) {
@@ -155,7 +157,7 @@ test("the three pages signed in: 200, no cookie set by them, the same content", 
   await page.goto("/privacy");
   await expect(page.getByText(LIMITED_USE)).toBeVisible();
   await page.goto("/");
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/overview$/);
   await page.close();
 });
 

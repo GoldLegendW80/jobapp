@@ -64,7 +64,7 @@ describe("protected routes", () => {
     expect(screen.queryByRole("banner")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
   });
 
@@ -126,7 +126,7 @@ describe("roles", () => {
   it("hides the Admin entry from a member", async () => {
     fakeSession(member);
     renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
     expect(
       screen.queryByRole("link", { name: "Admin" }),
     ).not.toBeInTheDocument();
@@ -211,7 +211,7 @@ describe("user menu and sign out", () => {
       await screen.findByRole("heading", { name: "Sign in" });
       expect(screen.queryByRole("banner")).not.toBeInTheDocument();
       expect(
-        screen.queryByRole("heading", { name: "Jobs" }),
+        screen.queryByRole("heading", { level: 1, name: /^Welcome back/ }),
       ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("heading", { name: "Admin", level: 1 }),
@@ -232,7 +232,7 @@ describe("user menu and sign out", () => {
         /Sign out failed\. The app cannot reach the server\. Check your connection, then try again\./,
       ),
     ).toBeInTheDocument();
-    expect(location()).toBe("/jobs");
+    expect(location()).toBe("/overview");
     expect(screen.getByRole("banner")).toBeInTheDocument();
   });
 });
@@ -241,10 +241,10 @@ describe("global 401", () => {
   it("a 401 mid session sends the user to /login and keeps the page in next", async () => {
     const state = fakeSession(admin);
     const { client, location } = renderApp("/");
-    // "/" redirects to /jobs in a router transition: the router's location is /jobs at once, but
-    // the rendered tree (and useLocation in RequireAuth, which builds `next`) can still be "/"
-    // when the health dot already says "Server reachable". Wait for the jobs page itself to be on screen.
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
+    // "/" redirects to /overview in a router transition: the router's location is /overview at
+    // once, but the rendered tree (and useLocation in RequireAuth, which builds `next`) can still
+    // be "/" when the health dot already says "Server reachable". Wait for the Overview itself.
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
     await screen.findByText("Server reachable");
     // The session ends elsewhere (expired, disabled, signed out on another device).
     state.user = null;
@@ -255,7 +255,7 @@ describe("global 401", () => {
     expect(
       await screen.findByRole("heading", { name: "Sign in" }),
     ).toBeInTheDocument();
-    expect(location()).toBe("/login?next=/jobs");
+    expect(location()).toBe("/login?next=/overview");
     expect(client.getQueryData(["me"])).toBeNull();
     expect(client.getQueryData(["health"])).toBeUndefined();
     // The page says why the person is here, and that they go back once signed in.
@@ -321,7 +321,7 @@ describe("global 401", () => {
       }),
     );
     const { client, location } = renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
     await screen.findByText("Server reachable");
     state.user = null;
     server.use(http.get("*/api/health", () => unauthorized()));
@@ -337,6 +337,6 @@ describe("global 401", () => {
     await user.type(screen.getByLabelText("Password"), "correct horse");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Server reachable")).toBeInTheDocument();
-    expect(location()).toBe("/jobs");
+    expect(location()).toBe("/overview");
   });
 });

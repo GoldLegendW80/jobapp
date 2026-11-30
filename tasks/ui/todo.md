@@ -42,6 +42,35 @@ Issue #932. Depends on: none. Done on branch `ui/UI1-foundation`.
 The signed in home: what needs you, the key figures, the searches, the best matches, the
 applications under way, the next search, each with its action.
 
+Issue #933. Depends on: UI1 (merged). Branch `ui/UI2-overview`.
+
+- Its jobs for the person: (1) see at once what waits for them and act on it; (2) see how the
+  search goes (postings, open to apply, sent) and what to apply to next.
+- Key information, first and largest: "What needs you" (the applications waiting for an
+  answer, a review or a sign in, and the workflow runs that failed in the last two days, unless a
+  later run of the same work succeeded), then four key figures with today's change: Postings
+  (found today), Open to apply (postings with no application, not applied to, closed, rejected
+  or skipped; found today), Applications sent (sent today), Waiting for you (started today).
+- Then, in cards: postings found per search (the last six searches that ended, found and new);
+  best matches by blend (the open postings with the best fit, the hundred the list's first page
+  holds, ranked by blend); the applications under way with their state; the next search, the
+  other scheduled ones, and its schedule.
+- Main action: each row of What needs you leads to its place (the posting's Apply section, the
+  run's page). Every card has the one action that fits: a key figure opens the list it counts;
+  the searches open the newest one's postings; a match opens the posting or applies through the
+  Jobs list's own confirmation (`BulkApplyDialog`, no new step); the applications open
+  Applications; the next search opens its schedule (`ScheduleDialog`) in place.
+- What moves to a secondary place: nothing is removed. The sweep history stays in Jobs (More
+  actions, Past searches); each card names the page that holds the rest.
+- Home: `/`, sign in, an invitation, a reset and the brand lead to `/overview`; the phone's tab
+  bar is Overview, Jobs, Discover, Applications, Activity, and Profile moves to the account menu
+  on a phone. The sidebar's foot card opens the schedule of the next search (or of the main
+  search when none is scheduled) in place, instead of leading to `/jobs`.
+- Shared words: the pill of an application is the Applications page's own stage (`stageOf`,
+  UI5), a sign in named "Sign in"; Finish setting up shows on the Overview while the wizard is put
+  off.
+- Left to UI8: the wizard's "Skip for now" still ends on `/jobs` (UI8 removes the skip).
+
 ## UI3: Jobs, a posting's page, the map, Insights
 
 ## UI4: Discover

@@ -292,7 +292,7 @@ test("a new account starts empty, then holds the 433 rows with the CSV counts", 
     page.getByRole("heading", { level: 1, name: "Jobs" }),
   ).toBeVisible();
   await expect(page.getByText("No postings yet")).toBeVisible();
-  // The sidebar opens on Overview (UI1); Jobs, the home after sign in, is the current page.
+  // The sidebar opens on Overview, the home; Jobs, where the account helper ends, is current.
   const mainNav = page.getByRole("navigation", { name: "Main" });
   await expect(mainNav.getByRole("link").first()).toHaveText("Overview");
   await expect(
@@ -607,13 +607,19 @@ test("on a phone the list stands alone, its cards fit, and nothing overflows", a
   expect(errors).toEqual([]);
 });
 
-test("signing in lands on the jobs dashboard", async ({ browser }) => {
+test("signing in lands on the Overview, which counts the postings", async ({
+  browser,
+}) => {
   const other = await newContext(browser);
   try {
     const fresh = await other.newPage();
     await signIn(fresh, EMAIL, PASSWORD);
-    await expect(fresh).toHaveURL(/\/jobs$/);
-    await expect(summary(fresh)).toHaveText(`${TOTAL} postings`);
+    await expect(fresh).toHaveURL(/\/overview$/);
+    await expect(
+      fresh
+        .getByRole("region", { name: "Key figures" })
+        .getByRole("link", { name: /^Postings/ }),
+    ).toContainText(TOTAL.toLocaleString("en-GB"));
   } finally {
     await other.close();
   }

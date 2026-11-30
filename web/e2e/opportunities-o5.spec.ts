@@ -563,7 +563,7 @@ test("pay, how the app applies, the summary, and Start opens Find jobs on an emp
 test("signing in again lands on the home page, with no card", async () => {
   await signOut(pageN, N.name);
   await signIn(pageN, N.email, PASSWORD);
-  await expect(pageN).toHaveURL(/\/jobs$/);
+  await expect(pageN).toHaveURL(/\/overview$/);
   await expect(pageN.locator("html[data-onboarding]")).toHaveAttribute(
     "data-onboarding",
     "stay",

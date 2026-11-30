@@ -468,7 +468,7 @@ test("saving the same section from two browsers shows the conflict dialog", asyn
   const second = await other.newPage();
   const secondErrors = watchErrors(second);
   await signIn(second, EMAIL, PASSWORD);
-  await expect(second).toHaveURL(/\/jobs$/);
+  await expect(second).toHaveURL(/\/overview$/);
   await second.goto("/profile/contact");
   await page.goto("/profile/contact");
   await expect(second.getByLabel("City", { exact: true })).toHaveValue(
@@ -552,7 +552,7 @@ test("unsaved changes: another tab of the profile or another page asks first", a
 
   await page.getByRole("link", { name: "jobapp" }).click();
   await guard.getByRole("button", { name: "Discard changes" }).click();
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/overview$/);
   await page.goto("/profile/contact");
   await expect(page.getByLabel("Headline", { exact: true })).toHaveValue(
     "Senior Applied AI Engineer",

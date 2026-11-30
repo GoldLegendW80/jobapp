@@ -162,7 +162,7 @@ const CvPage = lazy(() =>
  * Every route of the app. Public: /, /privacy, /terms, /login, /invite/:token, /reset/:token.
  * Everything else sits behind RequireAuth, so an unknown path asks for a session before it says
  * "not found". /privacy and /terms make no api call at all; / checks the session once, to send a
- * signed in visitor to /jobs.
+ * signed in visitor to /overview, the home after sign in.
  * The shared providers and the scroll position are RootLayout's (root-layout.tsx).
  * RequireSetup holds a person who must finish the wizard on /welcome, which has its own frame
  * outside the shell: nothing leads out of it but Sign out.
