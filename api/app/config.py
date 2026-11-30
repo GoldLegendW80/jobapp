@@ -181,19 +181,16 @@ class Settings(BaseSettings):
     documents_messages_kept: int = Field(default=200, ge=20, le=2000)
     # Apply (SPEC-apply.md, app/apply/). Every setting of the module, added at once by task A2 so
     # that no later task edits this file. The kill switch of every submission (the administrator's
-    # pause in Redis is the other one); how long a person's approval is valid; Full auto's hold
-    # before each submit, never under 15 minutes (owner, docs/decisions.md).
+    # pause in Redis is the other one); how long a person's approval is valid.
     apply_submit_enabled: bool = True
     apply_agent_wait_s: int = Field(default=900, ge=60, le=1800)
     apply_approval_ttl_s: int = Field(default=86_400, ge=300, le=7 * 86_400)
-    apply_hold_s: int = Field(default=900, ge=900, le=86_400)
     # Full auto's guarded defaults (owner decisions 1 and 2): the runaway backstop of
     # submissions per day (no fixed daily number), the default fit threshold offered when the
-    # person turns it on, one application per company in this many days, the rehearsals first.
+    # person turns it on, one application per company in this many days.
     apply_full_auto_safety_ceiling: int = Field(default=30, ge=1, le=100)
     apply_full_auto_min_fit_default: int = Field(default=70, ge=0, le=100)
     apply_full_auto_company_days: int = Field(default=30, ge=1, le=365)
-    apply_rehearsals: int = Field(default=3, ge=1, le=20)
     # The pace per ATS host across all people (the Jetson's one address), and LinkedIn's own.
     apply_host_min_interval_s: int = Field(default=180, ge=10, le=86_400)
     apply_host_daily_max: int = Field(default=20, ge=1, le=500)
@@ -209,9 +206,6 @@ class Settings(BaseSettings):
     # address under it is read as the Ashby, Greenhouse or Lever form its path names. Refused in
     # production.
     apply_stub_base_url: str | None = None
-    # Tests only: the floor of Full auto's hold on a stack of the fake forms server, in place of
-    # APPLY_HOLD_S. Refused in production and without APPLY_STUB_BASE_URL.
-    test_apply_hold_s: int | None = Field(default=None, ge=60, le=899)
     # Tests only: shorter LinkedIn pacing on an explicitly configured fast fake forms stack.
     test_apply_linkedin_min_interval_s: int | None = Field(default=None, ge=60, le=599)
 
@@ -348,16 +342,6 @@ class Settings(BaseSettings):
                 "TEST_FAST_TIMERS shortens the schedule tick and the board timeouts for tests and "
                 "must not be set in production"
             )
-        if self.app_env == "production" and self.test_apply_hold_s is not None:
-            raise ValueError(
-                "TEST_APPLY_HOLD_S shortens the Full auto hold for tests and must not be set in "
-                "production"
-            )
-        if self.test_apply_hold_s is not None and self.apply_stub_base_url is None:
-            raise ValueError(
-                "TEST_APPLY_HOLD_S is for a stack of the fake forms server only: it needs "
-                "APPLY_STUB_BASE_URL"
-            )
         if self.app_env == "production" and self.model_api_base_url is not None:
             raise ValueError(
                 "MODEL_API_BASE_URL points the credential check at a test stub and must not be "
@@ -455,11 +439,6 @@ class Settings(BaseSettings):
         ):
             raise ValueError("CREDENTIALS_KEY_PREVIOUS must differ from CREDENTIALS_KEY")
         return self
-
-    @property
-    def apply_hold_floor_s(self) -> int:
-        """The shortest Full auto hold: APPLY_HOLD_S, or a test stack's TEST_APPLY_HOLD_S."""
-        return self.test_apply_hold_s or self.apply_hold_s
 
     @property
     def sqlalchemy_url(self) -> URL:

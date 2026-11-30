@@ -37,8 +37,8 @@ freezes a document: the freeze is in the transaction that records the click (`su
 A refusal by a kill switch, the authorisation, the caps or the documents leaves the application
 `ready`; a refusal by never apply or a duplicate ends it `blocked` with the code
 (`posting_closed` for a closed posting), as at the start (A2). In Full auto (`full_auto_like`,
-written by `full_auto.decide`) a pass moves the item to `held` with the end of its hold, and a
-refusal that leaves it `ready` sends it to the review queue (`full_auto.to_review`). One click
+written by `full_auto.decide`) a pass moves the item to `held`, with no hold (owner, 2026-11-30),
+and a refusal that leaves it `ready` sends it to the review queue (`full_auto.to_review`). One click
 Apply (`apply_click`, written by `direct.decide`, owner 2026-11-01) passes the same checks and
 `direct.checks`, then moves to `approved` at once, with no hold; a refusal that leaves it `ready`
 sends it to the review queue the same way, with its reason.
@@ -563,10 +563,8 @@ def decide(
     application.answers_hash = authorisation.answers_hash
     application.error_code = None
     to = State.held if application.mode is Mode.full_auto else State.approved
-    held: dict[str, Any] = {}
-    if to is State.held:
-        values = caps.settings_of(db, user_id)
-        held["until"] = full_auto.hold_end(values, application, now).isoformat()
+    # Full auto has no hold (owner, 2026-11-30): `until` is the decision's own time.
+    held: dict[str, Any] = {"until": now.isoformat()} if to is State.held else {}
     states.move(application, to, now, by_gate=True)
     _event(
         db,

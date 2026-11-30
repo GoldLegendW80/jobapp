@@ -38,12 +38,12 @@ holds that capability. On the last step the agent names the control that sends t
 
 Full auto on a form no adapter knows (A32, `assistant.py`) runs the same agent on the same lease,
 the item `full_auto` with FULL_AUTO_EVENT. Its held session waits for Full auto's decision (the
-tick's decision job, `full_auto.decide`, READY_WAIT_S at most) in place of the person's Confirm,
-then for the end of the hold (`held`; Cancel, the pauses and Full auto turned off stop it), then
-runs every check of the submit lease again under the gate's locks (`_arm_held`: the kill
-switches, `submit.recheck` with Full auto's lines, the pace of the host), and the gate clicks as
-above. A refusal hands it to Review first (`full_auto.hand_over` writes EVENT too), so the same
-held session then waits for the person's Confirm, as any item of this module.
+tick's decision job, `full_auto.decide`, READY_WAIT_S at most) in place of the person's Confirm;
+once `held` (no hold since the owner's answers of 2026-11-30), it runs every check of the submit
+lease again under the gate's locks (`_arm_held`: the kill switches, `submit.recheck` with Full
+auto's lines, the pace of the host), and the gate clicks as above. A refusal hands it to Review
+first (`full_auto.hand_over` writes EVENT too), so the same held session then waits for the person's
+Confirm, as any item of this module.
 
 Nothing of a value goes into a log or an event: they carry ids, codes and counts.
 """
@@ -243,11 +243,9 @@ def _state(db: Session, application_id: uuid.UUID) -> State | None:
     return db.scalar(sa.select(Application.state).where(Application.id == application_id))
 
 
-def _seen(db: Session, application_id: uuid.UUID, now: datetime) -> tuple[State | None, str]:
+def _seen(db: Session, application_id: uuid.UUID) -> tuple[State | None, str]:
     """The state, and for a Full auto item of the agent where it stands (A32): `deciding` while
-    `ready`, `holding` during the hold, `go` once it ended; "" for any other."""
-    from app.apply import full_auto
-
+    `ready`, `go` once decided (`held`: Full auto has no hold since 2026-11-30); "" otherwise."""
     application = db.get(Application, application_id, populate_existing=True)
     if application is None:
         return None, ""
@@ -256,8 +254,7 @@ def _seen(db: Session, application_id: uuid.UUID, now: datetime) -> tuple[State 
     if application.state is State.ready:
         return application.state, "deciding"
     if application.state is State.held:
-        until = full_auto.hold_until(db, application)
-        return application.state, "go" if until is not None and now >= until else "holding"
+        return application.state, "go"
     return application.state, ""
 
 
@@ -293,7 +290,7 @@ def _give_up(db: Session, application_id: uuid.UUID, now: datetime) -> str | Non
 
 
 def _arm_held(db: Session, application_id: uuid.UUID, now: datetime, code: str | None) -> str:
-    """A32, under the gate's locks just before the click of a Full auto item whose hold ended:
+    """A32, under the gate's locks just before the click of a decided (`held`) Full auto item:
     the kill switches, the submit lease's checks again (`submit.recheck`: the Like still valid,
     never apply, duplicates, the caps and the ceiling, the documents, Full auto still on and its
     checks), the list unchanged, then the host's slot; `submitting` with the gate's event, or the
@@ -388,14 +385,13 @@ async def hold(
     wanted: Callable[[], Awaitable[bool]] | None = None,
 ) -> str:
     """The held session after `apply_ready`: wait for the person's Confirm (or, in Full auto, the
-    decision and the end of the hold), Cancel, the bound or another application's need of the
-    browser (`wanted`), keeping the lease alive; then the gate clicks. Returns the state written
-    (or seen)."""
+    decision), Cancel, the bound or another application's need of the browser (`wanted`),
+    keeping the lease alive; then the gate clicks. Returns the state written (or seen)."""
     tools = session.tools
     start = last_keep = session.monotonic()
     auto = ""
     while True:
-        state, now_auto = await db(lambda s: _seen(s, application_id, clock()))
+        state, now_auto = await db(lambda s: _seen(s, application_id))
         if auto and not now_auto:
             start = session.monotonic()  # handed to Review first: the Confirm's wait begins
         auto = now_auto
@@ -410,7 +406,7 @@ async def hold(
         if state not in (State.ready, State.held):
             return state.value if state else "gone"
         now_m = session.monotonic()
-        if auto != "holding" and now_m - start >= READY_WAIT_S:
+        if now_m - start >= READY_WAIT_S:
             return await db(lambda s: _end_lost(s, application_id, clock()))
         if wanted is not None and await wanted():
             # Another application needs the browser: the hold never blocks it (the

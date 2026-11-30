@@ -3,8 +3,9 @@
 The Like the person gives while Full auto is on is the person's approval (owner, 2026-10-10;
 CLAUDE.md rule 4). `likes.on_like` creates the application with the mode `full_auto` at the Like,
 in the Like's own transaction, so the Like's time is the application's `created_at`; its `liked`
-event holds the settings in force. The first `APPLY_REHEARSALS` Likes (fewer Yes answers than
-that) are rehearsals (`dry_run`).
+event holds the settings in force. Since the owner's answers of 2026-11-30 a Full auto Like is
+never a rehearsal and no hold comes before the click: it is sent as soon as it was filled and
+every check passed.
 
 The order, after the documents and the fill (A5), every step through the gate:
 
@@ -17,14 +18,14 @@ The order, after the documents and the fill (A5), every step through the gate:
    `authorisation_expired` or `full_auto_off` and no authorisation row), then the `full_auto_like`
    authorisation written, bound to the hash of the filled answers and the documents, expiring 7 days
    after the Like, and `gate.decide` with it: the gate's checks, then `checks` (Full auto's own). A
-   pass spends the row and moves the item to `held`, the end of its hold in the `decision` event
-   (`hold_s`, never below `APPLY_HOLD_S`; a rehearsal has none).
-2. The hold: `submit.due` asks the submit lease only once it ended; Cancel (`gate.cancel`), the
-   person's pause and the administrator's pause stop it.
+   pass spends the row and moves the item to `held`, whose `decision` event writes its own time
+   as `until` (no hold: `submit.due` asks the submit lease at once).
+2. `held` waits only for the submit lease; Cancel (`gate.cancel`), the person's pause and the
+   administrator's pause stop it until the click.
 3. The submit lease: `submit.recheck` with Full auto's lines (`recheck`: Full auto still on, the
    Like valid, the documents, `checks` again) beside the kill switches, never apply, duplicates,
-   the caps and the pace, then the read back, then the click. A rehearsal ends `rehearsed`
-   before it.
+   the caps and the pace, then the read back, then the click. A dry run (any rehearsal left from
+   before 2026-11-30) ends `rehearsed` before it.
 
 Every refusal, and "Try again" after the click (`gate.retry`), sends the item to the review
 queue (`to_review`, `hand_over`): `ready` with its code (a stop for the person keeps
@@ -34,10 +35,12 @@ that end an application in every mode (never apply on the company or the title, 
 end it `blocked`. A never apply term found only in the posting's text sends it to the queue
 (`never_apply_text`).
 
-Rehearsals: the Yes (`confirm_rehearsal`) is the one way out of `rehearsed`, to `ready` with
-`mode` `review` and `dry_run` false, under the gate's locks, 409 when another live application
-took the posting or the form address since; it counts one rehearsal done. The No records itself
-and changes nothing: Full auto stays in rehearsal.
+Rehearsals left from before 2026-11-30: `assistant.wake` sends one still waiting for its answer
+on as a Full auto item while its Like is valid; otherwise the Yes (`confirm_rehearsal`) moves it
+out of `rehearsed`, to `ready` with `mode` `review` and `dry_run` false, under the gate's locks,
+409 when another live application took the posting or the form address since. The No records
+itself and changes nothing. A rehearsal's decision could not click, so its authorisation does
+not count as the Like's decision (`_decided`).
 
 Any free text the agent wrote (an answer of source `agent` and kind text or textarea) is judged
 by the check by model (A13c, `model_check`) before the decision, beside the answer agent's own
@@ -113,7 +116,6 @@ SENTENCES = {
     "rehearsal_taken": (
         "Another application to this posting or this form started since the rehearsal."
     ),
-    "hold_too_short": "The hold cannot be shorter than the server's minimum.",
     **model_check.SENTENCES,
 }
 
@@ -149,19 +151,13 @@ def mode_of_like(
     return Mode.review, "rules_unreadable" if rules is None else "never_apply_text"
 
 
-def is_rehearsal(values: caps.Values) -> bool:
-    return values.rehearsals_done < int(_setting("apply_rehearsals"))
-
-
 def settings_in_force(values: caps.Values) -> dict[str, Any]:
     """What the `liked` event of a Full auto Like records."""
     return {
         "min_fit": values.min_fit,
-        "hold_s": hold_s(values),
         "company_days": values.company_days,
         "safety_ceiling": values.safety_ceiling,
         "full_auto_since": values.full_auto_since.isoformat() if values.full_auto_since else None,
-        "rehearsals_done": values.rehearsals_done,
     }
 
 
@@ -169,10 +165,6 @@ def blocking_mode(mode: Mode) -> Mode:
     """The mode `guardrails.never_apply` refuses with: in Full auto the posting's text sends the
     item to the review queue (`checks`), it does not end it."""
     return Mode.review if mode is Mode.full_auto else mode
-
-
-def hold_s(values: caps.Values) -> int:
-    return max(values.hold_s, caps.hold_floor_s())
 
 
 # --- the review queue ----------------------------------------------------------------------------
@@ -338,18 +330,23 @@ def undecided(db: Session, application_id: uuid.UUID) -> bool:
     return found is not None and found[0] is State.ready and found[1] is Mode.full_auto
 
 
-def hold_end(values: caps.Values, application: Application, now: datetime) -> datetime:
-    return now if application.dry_run else now + timedelta(seconds=hold_s(values))
-
-
 def _decided(db: Session, application: Application) -> bool:
-    """Whether this Like was already decided once: it authorises one decision, ever."""
+    """Whether this Like was already decided once: it authorises one decision, ever. A rehearsal's
+    decision is not counted: a dry run never reaches the click (`states`)."""
+    rehearsed = sa.select(ApplicationEvent.data["authorisation_id"].astext).where(
+        ApplicationEvent.application_id == application.id,
+        ApplicationEvent.user_id == application.user_id,
+        ApplicationEvent.kind == "decision",
+        ApplicationEvent.data["dry_run"].as_boolean().is_(True),
+        ApplicationEvent.data["authorisation_id"].astext.isnot(None),
+    )
     found = db.scalar(
         sa.select(Authorisation.id)
         .where(
             Authorisation.application_id == application.id,
             Authorisation.user_id == application.user_id,
             Authorisation.kind == AuthorisationKind.full_auto_like,
+            sa.cast(Authorisation.id, sa.Text).not_in(rehearsed),
         )
         .limit(1)
     )
@@ -460,7 +457,7 @@ def held_over(now: datetime | None) -> sa.Select[Any]:
     )
 
 
-# --- the person's switch and rehearsals ----------------------------------------------------------
+# --- the person's switch and the rehearsals left from before 2026-11-30 -------------------------
 
 
 def turn(db: Session, user_id: uuid.UUID, on: bool, now: datetime) -> list[uuid.UUID]:
@@ -523,13 +520,6 @@ def confirm_rehearsal(
             db.flush()
     except IntegrityError:
         raise gate.RefusedError("rehearsal_taken") from None
-    stmt = insert(ApplySettings).values(user_id=user_id, rehearsals_done=1, updated_at=now)
-    db.execute(
-        stmt.on_conflict_do_update(
-            index_elements=["user_id"],
-            set_={"rehearsals_done": ApplySettings.rehearsals_done + 1, "updated_at": now},
-        )
-    )
     gate._event(db, application, "rehearsal_yes", now)
     return application
 

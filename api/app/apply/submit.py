@@ -51,14 +51,15 @@ application to `approved`. No model is called anywhere here.
    its freeze included.
 
 One click Apply (`direct.py`, owner 2026-11-01) goes the same way as Full auto below, with
-`direct.decide` and `direct.recheck`, no hold and no rehearsal.
+`direct.decide` and `direct.recheck`.
 
-Full auto (A13a, `full_auto.py`): the job of a `ready` Full auto item (`decision`, which the
-worker runs on the agents queue) runs the check by model of the agent's free text first when it
-needs one (A13c, `model_check.before_decision`), then its decision (`full_auto.decide`), and
-ends; a `held` item is asked only once its hold ended (`due`), and goes the same way as an
-`approved` one, with Full auto's lines in `recheck`. Any stop before the click sends it to the
-review queue (`mode` `review`), a kill switch included, never to the bin.
+Full auto (A13a, `full_auto.py`): the job of a `ready` Full auto item (`decision`, which the worker
+runs on the agents queue) runs the check by model of the agent's free text first when it needs one
+(A13c, `model_check.before_decision`), then its decision (`full_auto.decide`), and ends; a `held`
+item is asked once the `until` of its decision passed (`due`: at once since the owner's answers of
+2026-11-30, which removed the hold), and goes the same way as an `approved` one, with Full auto's
+lines in `recheck`. Any stop before the click sends it to the review queue (`mode` `review`), a kill
+switch included, never to the bin.
 
 A Review first approval that only the pace per host holds back stays valid past
 `APPLY_APPROVAL_TTL_S`, at most 7 days after it was given (`full_auto.expired`, planner default

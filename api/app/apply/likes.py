@@ -20,14 +20,13 @@ plans. A Like is the application itself:
    rendered, or written by a running generation or a click, is not asked again: all of it is
    read under the locks of the posting's documents, so no run settles between the read and
    the ask.
-3. `service.start` with the mode in force (`full_auto.mode_of_like`: Full auto when it is on,
-   unless a never apply term is in the posting's text alone, which makes a Review first item
-   with that reason; a Full auto item is a rehearsal while fewer than `APPLY_REHEARSALS` were
-   answered Yes): its refusals (no address, duplicates) roll
-   the ask back with them; else the application is created `queued` and committed with the ask
-   in one transaction, so the fill (A5's tick) never reads the application before its documents
-   were asked. The fill waits for them with their reason (`needs` = `documents:<reason>`) and
-   ends `blocked` with `no_documents` when none come.
+3. `service.start` with the mode in force (`full_auto.mode_of_like`: Full auto when it is on, unless
+   a never apply term is in the posting's text alone, which makes a Review first item with that
+   reason; never a rehearsal since the owner's answers of 2026-11-30): its refusals (no address,
+   duplicates) roll the ask back with them; else the application is created `queued` and committed
+   with the ask in one transaction, so the fill (A5's tick) never reads the application before its
+   documents were asked. The fill waits for them with their reason (`needs` = `documents:<reason>`)
+   and ends `blocked` with `no_documents` when none come.
 4. A `liked` event (the mode in force, the kinds asked, and for a Full auto Like the settings in
    force, `full_auto.settings_in_force`), in a second transaction: the timeline's only, so a
    failure there leaves the Like as it is. The Like's time that Full auto reads is the
@@ -219,8 +218,7 @@ def on_like(
     if other is not None:
         raise service.RefusedError(guardrails.Refusal("same_role_live", other))
     asked = ask_documents(db, user_id, posting.id, now)
-    rehearsal = mode is Mode.full_auto and full_auto.is_rehearsal(values)
-    started = service.start(db, user_id, posting.id, mode, rehearsal, now=now, stub_base=stub_base)
+    started = service.start(db, user_id, posting.id, mode, False, now=now, stub_base=stub_base)
     application = started.application
     extra = {"full_auto": full_auto.settings_in_force(values)} if mode is Mode.full_auto else {}
     try:

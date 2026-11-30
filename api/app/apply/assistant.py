@@ -3,8 +3,9 @@
 The owner, 2026-11-30, about Full auto applications that waited on the Applications page with no
 button: "on me demande de valider quelque chose mais il n'y a aucun bouton nulle part"; asked what
 the app should do when a Full auto Like meets a form it does not know, he chose: the assistant
-fills it, the app checks everything and sends after Full auto's hold; the Like stays the only
-approval ([decisions](../../../docs/decisions.md), "The short path to Full auto").
+fills it, the app checks everything and sends; the Like stays the only approval
+([decisions](../../../docs/decisions.md), "The short path to Full auto"). The same day he removed
+Full auto's rehearsals and its hold ("Browser and apply").
 
 - `take_over`: the adapters' fill (`run._unknown`) found no form it knows, in Full auto and not a
   rehearsal: the application goes back to `queued` with the event TAKEN (`confirm.FULL_AUTO_EVENT`),
@@ -12,14 +13,17 @@ approval ([decisions](../../../docs/decisions.md), "The short path to Full auto"
   finds the form from the posting page, fills it and names the send (`apply_ready`), and never
   clicks it. The decision job then decides the `ready` item as any Full auto item
   (`full_auto.decide`: the check by model of what the agent typed, every check of the gate, the
-  caps, the safety ceiling, then `held`), and the held session clicks once the hold ended and
-  everything was checked again (`confirm.hold`, `confirm._arm_held`). No model clicks Submit.
-- `wake`, a step of the apply tick (`resend.run` calls it): each application an unknown form
-  parked before this change (Full auto at its start and not a rehearsal, `needs_person` with
-  `no_adapter`, handed to Review first with that code) goes back to Full auto and `queued`, the
-  same way, while its Like is valid: less than `full_auto.LIKE_VALID` old, Full auto on since
-  before it, never decided. Any other is marked KEPT with why, and stays as it is. Either event
-  marks it read: a second tick moves nothing. A cancelled or ended one is never read.
+  caps, the safety ceiling, then `held`), and the held session clicks once everything was
+  checked again (`confirm.hold`, `confirm._arm_held`). No model clicks Submit.
+- `wake`, a step of the apply tick (`resend.run` calls it), for the Likes given before this
+  change, while each Like is valid (less than `full_auto.LIKE_VALID` old, Full auto on since
+  before it, never decided but as a rehearsal): an application an unknown form parked (Full auto
+  at its start, a rehearsal or not, `needs_person` with `no_adapter`, handed to Review first with
+  that code) goes back to Full auto and `queued` with TAKEN, the same way; a rehearsal still
+  waiting for its answer (`rehearsed` in Full auto, no No) goes to `ready` as a Full auto item
+  that is not a rehearsal, with WOKEN, so the decision job decides it again and the submit lease
+  sends it. Any other is marked KEPT with why, and stays as it is. Each event marks it read: a
+  second tick moves nothing. A cancelled or ended one (a rehearsal aside) is never read.
 
 Nothing of a value goes into a log or an event: ids and codes.
 """
@@ -29,6 +33,7 @@ import uuid
 from datetime import datetime
 
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from app.apply import states
@@ -39,6 +44,7 @@ logger = logging.getLogger(__name__)
 
 TAKEN = "agent_full_auto"  # confirm.FULL_AUTO_EVENT
 KEPT = "assistant_kept"
+WOKEN = "rehearsal_woken"
 PARKED = "no_adapter"
 
 
@@ -81,19 +87,25 @@ def _last_hand_over(db: Session, application: Application) -> str | None:
 
 def parked() -> sa.Select[tuple[uuid.UUID, uuid.UUID]]:
     """(application, person) of every application `wake` has still to read."""
-    marker = aliased(ApplicationEvent)
+    marker, answer = aliased(ApplicationEvent), aliased(ApplicationEvent)
     read = sa.exists().where(
-        marker.application_id == Application.id, marker.kind.in_((TAKEN, KEPT))
+        marker.application_id == Application.id, marker.kind.in_((TAKEN, KEPT, WOKEN))
+    )
+    answered = sa.exists().where(
+        answer.application_id == Application.id, answer.kind == "rehearsal_no"
+    )
+    unknown_form = sa.and_(
+        Application.state == State.needs_person,
+        Application.needs == PARKED,
+        Application.mode == Mode.review,
+        Application.ats != "email",
+    )
+    rehearsal = sa.and_(
+        Application.state == State.rehearsed, Application.mode == Mode.full_auto, ~answered
     )
     return (
         sa.select(Application.id, Application.user_id)
-        .where(
-            Application.state == State.needs_person,
-            Application.needs == PARKED,
-            Application.mode == Mode.review,
-            Application.ats != "email",
-            ~read,
-        )
+        .where(sa.or_(unknown_form, rehearsal), ~read)
         .order_by(Application.updated_at, Application.id)
     )
 
@@ -103,10 +115,12 @@ def why_not(db: Session, application: Application, now: datetime) -> str | None:
     gate's locks."""
     from app.apply import caps, full_auto
 
-    created = _created(db, application)
-    if created.get("mode") != Mode.full_auto.value or created.get("dry_run") is not False:
+    if application.state is State.rehearsed:
+        if not application.dry_run:
+            return "not_parked"
+    elif _created(db, application).get("mode") != Mode.full_auto.value:
         return "not_full_auto"
-    if _last_hand_over(db, application) != PARKED:
+    elif _last_hand_over(db, application) != PARKED:
         return "not_parked"
     if full_auto._decided(db, application):
         return "authorisation_used"
@@ -120,8 +134,8 @@ def why_not(db: Session, application: Application, now: datetime) -> str | None:
 def wake_one(
     db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datetime
 ) -> str | None:
-    """One parked item under the gate's locks, read again: TAKEN, KEPT, or None when it no longer
-    waits as the old fill left it."""
+    """One parked item under the gate's locks, read again: TAKEN, WOKEN, KEPT, or None when it no
+    longer waits as the old fill left it."""
     from app.apply import gate
 
     try:
@@ -133,6 +147,8 @@ def wake_one(
     if (code := why_not(db, application, now)) is not None:
         gate._event(db, application, KEPT, now, code=code)
         return KEPT
+    if application.state is State.rehearsed:
+        return _rehearsal_on(db, application, now)
     states.move(application, State.queued, now)
     application.mode = Mode.full_auto
     application.dry_run = False
@@ -140,6 +156,26 @@ def wake_one(
     application.updated_at = now
     gate._event(db, application, TAKEN, now, woken=True)
     return TAKEN
+
+
+def _rehearsal_on(db: Session, application: Application, now: datetime) -> str:
+    """`rehearsed` to `ready`, a Full auto item that is not a rehearsal; KEPT with
+    `rehearsal_taken` when another live application took the posting or its form since."""
+    from app.apply import gate
+
+    try:
+        with db.begin_nested():
+            states.move(application, State.ready, now)
+            application.dry_run = False
+            application.needs = application.error_code = None
+            application.updated_at = now
+            db.flush()
+    except IntegrityError:
+        db.refresh(application)
+        gate._event(db, application, KEPT, now, code="rehearsal_taken")
+        return KEPT
+    gate._event(db, application, WOKEN, now)
+    return WOKEN
 
 
 def wake(sessions: sessionmaker[Session], now: datetime) -> int:
