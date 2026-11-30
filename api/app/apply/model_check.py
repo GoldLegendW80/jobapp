@@ -468,6 +468,33 @@ def texts_of(rows: list[ApplicationAnswer]) -> list[Text]:
     ]
 
 
+def texts_for(db: Session, application: Application) -> tuple[list[Text], str] | None:
+    """A32: for a Full auto item the apply agent filled, every value it typed (its list, as the
+    person would read it) and the hash of that list; None for any other item."""
+    from app.apply import confirm, gate  # gate imports full_auto, which imports this module
+
+    if not confirm.full_auto_agent(db, application):
+        return None
+    listed = confirm.fields_of(db, application) or {}
+    fields = listed.get("fields") if isinstance(listed.get("fields"), list) else []
+    texts = [
+        Text(f"{confirm.FIELDS_KEY}:{n}", str(entry.get("label") or ""), str(entry["value"]))
+        for n, entry in enumerate(fields)
+        if isinstance(entry, dict) and entry.get("kind") == "text" and entry.get("value")
+    ]
+    return texts, gate.current_hash(db, application).hex()
+
+
+def _texts(db: Session, application: Application) -> tuple[list[Text], str]:
+    """What the check reads on this item now, and the hash it is stored for."""
+    from app.apply import gate  # gate imports full_auto, which imports this module
+
+    if (agent_texts := texts_for(db, application)) is not None:
+        return agent_texts
+    answers = gate.rows_of(db, application)
+    return texts_of(answers), gate.answers_hash(answers, application.document_versions).hex()
+
+
 def _stored(db: Session, application: Application) -> dict[str, Any] | None:
     found: dict[str, Any] | None = db.scalar(
         sa.select(ApplicationEvent.data)
@@ -486,18 +513,16 @@ def code(db: Session, application: Application, rows: list[Any]) -> str | None:
     """The gate's reading (module docstring): None when the item has no free text by the agent
     or its check passed for the current answers hash and for exactly the free texts it holds now,
     else the review queue's code. `rows` are the item's answers as (kind, source)."""
-    from app.apply import gate  # gate imports full_auto, which imports this module
-
-    if not any(source is AnswerSource.agent and kind in FREE_TEXT for kind, source in rows):
-        return None
-    answers = gate.rows_of(db, application)
-    texts = texts_of(answers)
-    stored = _stored(db, application)
-    if (
-        stored is None
-        or stored.get("hash") != gate.answers_hash(answers, application.document_versions).hex()
-        or stored.get("read") != read_digest(texts)
+    agent_texts = texts_for(db, application)
+    if agent_texts is None and not any(
+        source is AnswerSource.agent and kind in FREE_TEXT for kind, source in rows
     ):
+        return None
+    texts, digest = agent_texts or _texts(db, application)
+    if agent_texts is not None and not texts:
+        return None
+    stored = _stored(db, application)
+    if stored is None or stored.get("hash") != digest or stored.get("read") != read_digest(texts):
         return NOT_RUN_CODE
     if unread(texts) is not None:
         return CODE_OF[Verdict.failed]
@@ -527,7 +552,7 @@ def request_for(db: Session, application_id: uuid.UUID, now: datetime) -> tuple[
     """What one run reads, with the answers hash it covers, both from one read of the answers,
     or why no run is needed. The cheap refusals of the decision come first: no call is spent on
     an item the decision refuses anyway."""
-    from app.apply import caps, direct, full_auto, gate  # they import this module
+    from app.apply import caps, direct, full_auto  # they import this module
 
     application = db.get(Application, application_id)
     if application is None:
@@ -552,8 +577,7 @@ def request_for(db: Session, application_id: uuid.UUID, now: datetime) -> tuple[
         return "refused_anyway"
     if lane.checks(db, application, posting) != NOT_RUN_CODE:
         return "not_needed"
-    answers = gate.rows_of(db, application)
-    texts = texts_of(answers)
+    texts, digest = _texts(db, application)
     if not texts:
         return "no_text"
     profile = profile_service.get_profile(db, application.user_id, now)
@@ -567,7 +591,7 @@ def request_for(db: Session, application_id: uuid.UUID, now: datetime) -> tuple[
         posting_text=posting.posting_text or "",
         flow=agent.application_flow(application.id, application.mode),
     )
-    return request, gate.answers_hash(answers, application.document_versions).hex()
+    return request, digest
 
 
 def record(
@@ -582,16 +606,13 @@ def record(
     """The verdict as the event `model_check` and the tokens on the application's `cost`, under
     the application's row lock. `read` is the `read_digest` of the texts the model read: a pass
     for texts the item no longer holds is stored `not_run`. The caller commits."""
-    from app.apply import gate  # gate imports full_auto, which imports this module
 
     application = db.execute(
         sa.select(Application).where(Application.id == application_id).with_for_update()
     ).scalar_one_or_none()
     if application is None:
         return "gone"
-    if outcome.verdict is Verdict.passed and read != read_digest(
-        texts_of(gate.rows_of(db, application))
-    ):
+    if outcome.verdict is Verdict.passed and read != read_digest(_texts(db, application)[0]):
         outcome = Outcome(Verdict.not_run, "answers_changed")
     spent = {
         "verdict": outcome.verdict.value,

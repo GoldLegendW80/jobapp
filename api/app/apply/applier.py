@@ -1155,14 +1155,19 @@ class Brief:
 
 
 def runs_agent(db: Session, application: Application) -> bool:
-    """The application is the apply agent's: One click Apply (`direct`, A19), or Review first
-    from the Apply button with the box ticked (A20, `confirm.review_agent`). Never a rehearsal,
-    never an e-mail application (hard rule 3)."""
+    """The application is the apply agent's: One click Apply (`direct`, A19), Review first
+    from the Apply button with the box ticked (A20, `confirm.review_agent`), or Full auto on a
+    form no adapter knows (A32, `confirm.full_auto_agent`, on Review first's lease). Never a
+    rehearsal, never an e-mail application (hard rule 3)."""
     from app.apply import confirm
 
     if application.dry_run or application.ats == "email":
         return False
-    return application.mode is Mode.direct or confirm.review_agent(db, application)
+    return (
+        application.mode is Mode.direct
+        or confirm.review_agent(db, application)
+        or confirm.full_auto_agent(db, application)
+    )
 
 
 def _questions(db: Session, application: Application) -> list[ApplicationAnswer]:
@@ -1224,7 +1229,8 @@ def ran_agent(db: Session, application: Application) -> bool:
     if application.mode is Mode.direct:
         said = (_last(db, application, kind) for kind in ("agent_submit", SAID_SENT_EVENT))
         return any(found is not None for found in said)
-    return confirm.review_agent(db, application) and _sent(db, application) is not None
+    agent = confirm.review_agent(db, application) or confirm.full_auto_agent(db, application)
+    return agent and _sent(db, application) is not None
 
 
 def retry(db: Session, application: Application, now: datetime) -> None:
@@ -1257,7 +1263,7 @@ def prepare(
     application, posting = found
     if (
         application.state is not State.queued
-        or application.mode not in (Mode.direct, Mode.review)
+        or application.mode not in (Mode.direct, Mode.review, Mode.full_auto)
         or application.ats == "email"
     ):
         return "not_queued"
@@ -1265,7 +1271,8 @@ def prepare(
         return "dry_run"  # a rehearsal never runs an agent that clicks Submit (worker.apply_fill)
     if not runs_agent(db, application):
         return "not_queued"  # Review first of a Like, or of the 2026-11-01 build
-    review = application.mode is Mode.review
+    # Full auto's agent (A32) fills on Review first's lease: the gate clicks after its hold.
+    review = application.mode is not Mode.direct
     if _clicked_before(db, application):
         return "already_run"  # never by construction: one click gives one run
     user_id = application.user_id
@@ -1924,10 +1931,12 @@ def interrupted(db: Session, application_id: uuid.UUID, now: datetime) -> str:
             return sent_before_confirm(db, application, now)  # A20: after a traced step act
         run._end(db, application, State.failed, run.INTERRUPTED, now)
         return State.failed.value
-    if application.state in (State.ready, State.approved) and application.mode is Mode.review:
-        from app.apply import confirm
+    from app.apply import confirm
 
-        return confirm.lost(db, application, now)  # A20: the held session is gone
+    if application.state in (State.ready, State.approved, State.held) and (
+        application.mode is Mode.review or confirm.full_auto_agent(db, application)
+    ):
+        return confirm.lost(db, application, now)  # A20, A32: the held session is gone
     return "kept"
 
 
@@ -1946,13 +1955,15 @@ def reset_interrupted(db: Session, now: datetime) -> int:
         count += 1
     ids = db.scalars(
         sa.select(Application.id).where(
-            Application.mode == Mode.review,
-            Application.state.in_((State.filling, State.ready, State.approved)),
+            Application.mode.in_((Mode.review, Mode.full_auto)),
+            Application.state.in_((State.filling, State.ready, State.approved, State.held)),
         )
     ).all()
     for application_id in ids:
         found = run_locked(db, application_id)
-        if found is None or not confirm.review_agent(db, found):
+        if found is None or not (
+            confirm.review_agent(db, found) or confirm.full_auto_agent(db, found)
+        ):
             continue
         if found.state is State.filling and not stepped(db, found):
             continue  # run.reset_interrupted's: `failed` with `interrupted`

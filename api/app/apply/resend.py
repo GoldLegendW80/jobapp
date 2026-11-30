@@ -219,6 +219,9 @@ def run(sessions: sessionmaker[Session], now: datetime) -> int:
             logger.info(
                 "apply.resend", extra={"application_id": str(application_id), "outcome": written}
             )
+    from app.apply import assistant  # A32: the Full auto items an unknown form parked
+
+    assistant.wake(sessions, now)
     return done
 
 

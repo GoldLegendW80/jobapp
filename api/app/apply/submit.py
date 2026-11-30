@@ -538,6 +538,10 @@ def due(db: Session, now: datetime | None = None) -> list[uuid.UUID]:
     agent_review = sa.select(ApplicationEvent.application_id).where(
         ApplicationEvent.kind == confirm.EVENT
     )
+    # A32: a held Full auto item of the apply agent is clicked by its own held session.
+    agent_full_auto = sa.select(ApplicationEvent.application_id).where(
+        ApplicationEvent.kind == confirm.FULL_AUTO_EVENT
+    )
     return list(
         db.execute(
             sa.select(Application.id)
@@ -549,7 +553,13 @@ def due(db: Session, now: datetime | None = None) -> list[uuid.UUID]:
                             Application.mode != Mode.review, Application.id.not_in(agent_review)
                         ),
                     ),
-                    Application.id.in_(full_auto.held_over(now)),
+                    sa.and_(
+                        Application.id.in_(full_auto.held_over(now)),
+                        sa.or_(
+                            Application.mode != Mode.full_auto,
+                            Application.id.not_in(agent_full_auto),
+                        ),
+                    ),
                     sa.and_(Application.state == State.ready, Application.mode.in_(AUTOMATIC)),
                 )
             )

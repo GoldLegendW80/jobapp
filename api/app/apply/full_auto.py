@@ -46,8 +46,15 @@ fact check (`agent.judge` keeps only what passes it): `checks` lets it go on onl
 the queue (`model_check_not_run`).
 
 The generic agent may replace a changed known ATS form only with its code-owned strategy
-binding. Unknown sites and unbound agent designations still go to the review queue.
+binding. Unbound agent designations still go to the review queue.
 - any field left, optional ones and widgets the app cannot fill included, goes to the queue.
+
+A form no adapter knows goes to the apply agent (A32, owner 2026-11-30, `assistant.py`): the item
+stays `full_auto`, the agent fills it on Review first's lease and names the send, and this
+module decides it as any other, every check above but the supported source (the agent's list of
+what it typed is what the check by model reads, `model_check.texts_for`); its held session
+clicks once the hold ended (`confirm.hold`). A hand over to the review queue makes it Review
+first's agent item (`confirm.EVENT`), so the person's Confirm sends it from that session.
 """
 
 import uuid
@@ -187,6 +194,11 @@ def hand_over(
         return
     if application.mode not in (Mode.full_auto, Mode.direct):
         return
+    from app.apply import confirm
+
+    if confirm.full_auto_agent(db, application):
+        # A32: no adapter refills this form; its held session waits for the person's Confirm.
+        service._event(db, application, confirm.EVENT, now)
     application.mode = Mode.review
     application.dry_run = False
     application.updated_at = now
@@ -205,12 +217,19 @@ def to_review(db: Session, application: Application, code: str, now: datetime) -
 
 
 def _captcha_seen(db: Session, application: Application) -> bool:
+    """A captcha the fill saw, or one the apply agent asked the person about (A32)."""
     found = db.scalar(
         sa.select(ApplicationEvent.id)
         .where(
             ApplicationEvent.application_id == application.id,
             ApplicationEvent.user_id == application.user_id,
-            ApplicationEvent.data["needs"].astext == "captcha",
+            sa.or_(
+                ApplicationEvent.data["needs"].astext == "captcha",
+                sa.and_(
+                    ApplicationEvent.kind == "agent_asked",
+                    ApplicationEvent.data["kind"].astext == "captcha",
+                ),
+            ),
         )
         .limit(1)
     )
@@ -239,7 +258,9 @@ def checks(
         )
         if selected not in addresses(posting) or not own_company(posting, selected):
             return "email_company_domain"
-    if application.ats not in FULL_AUTO_SOURCES:
+    from app.apply import confirm
+
+    if application.ats not in FULL_AUTO_SOURCES and not confirm.full_auto_agent(db, application):
         return "unsupported_source"
     if caps.linkedin_daily(db, application, now or application.updated_at):
         return "linkedin_daily"

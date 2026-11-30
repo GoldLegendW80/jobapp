@@ -295,6 +295,14 @@ def rows_of(db: Session, application: Application) -> list[ApplicationAnswer]:
 
 
 def current_hash(db: Session, application: Application) -> bytes:
+    """The hash an authorisation binds: the form's rows, or for a Full auto item the apply agent
+    filled (A32) the list of what it filled, the send it named and the documents."""
+    from app.apply import confirm
+
+    if confirm.full_auto_agent(db, application):
+        found = confirm.list_hash(db, application)
+        if found is not None:
+            return found
     return answers_hash(rows_of(db, application), application.document_versions)
 
 
@@ -1010,7 +1018,10 @@ def retry(db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datet
     if application.state is State.submit_unknown and applier.ran_agent(db, application):
         # The apply agent's run (One click Apply, A19; Review first's, A20): one more run of
         # the agent, which looks on the site for the earlier send first; never an empty
-        # Review first item, nor the old list with a Confirm no held session waits for.
+        # Review first item, nor the old list with a Confirm no held session waits for. A Full
+        # auto one (A32) spent its Like on the gate's click: the run is Review first's.
+        if application.mode is Mode.full_auto:
+            full_auto.hand_over(db, application, "authorisation_used", now)
         applier.retry(db, application, now)
         return application
     if application.ats == "email" and application.mail_send_id is not None:

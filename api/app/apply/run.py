@@ -205,6 +205,7 @@ class Plan:
     letter_text: str
     pdfs: dict[str, bytes] = field(repr=False, default_factory=dict)
     mode: Mode = Mode.review
+    dry_run: bool = False
     person_answers: dict[str, ats_base.PersonAnswer] = field(default_factory=dict, repr=False)
     person_shapes: dict[str, str] = field(default_factory=dict, repr=False)
     person_target: str = field(default="", repr=False)
@@ -223,6 +224,7 @@ class Result:
     company_url: str | None = None
     strategy: dict[str, Any] | None = None
     review_reason: str | None = None
+    to_assistant: bool = False  # A32: Full auto hands a form no adapter knows to the apply agent
 
 
 class _Watched:
@@ -763,6 +765,7 @@ def prepare(
         letter_text=letter_text,
         pdfs=pdfs,
         mode=application.mode,
+        dry_run=application.dry_run,
         person_answers={
             r.field_key: ats_base.PersonAnswer(r.label, r.kind, tuple(r.options or ()), r.value)
             for r in person_rows
@@ -1067,6 +1070,10 @@ def finish(
         from app.apply.linkedin import follow_company
 
         return follow_company(db, application, posting, result.company_url, now)
+    if result.to_assistant:
+        from app.apply import assistant
+
+        return assistant.take_over(db, application, now)
     # The person's own answers (A6, `gate.set_answer`) outlive a refill: the agent never
     # replaces them, for a field the form still has.
     mine = (
@@ -1432,12 +1439,13 @@ async def _drive_generic(
     previous_cost: dict[str, Any] | None = None,
     previous_report: ats_base.Report | None = None,
 ) -> Result:
-    """Unknown forms require Review first. Known fallback keeps its remaining allowance,
-    original lease and gate checks; an unverified frame is handed to Review."""
+    """An unknown form: the form agent in Review first and one click Apply, the apply agent in
+    Full auto (A32, `_unknown`). Known fallback keeps its remaining allowance, original lease and
+    gate checks; an unverified frame is handed to Review."""
     if strategy is None and (
         plan.mode not in (Mode.review, Mode.direct) or services.form_agent is None
     ):
-        return Result(State.needs_person, needs="no_adapter", shot=await shots.take(tools))
+        return await _unknown(plan, tools)
     adapter.person_answers = plan.person_answers
     factory = _FallbackSession if strategy is not None else forms.FormSession
     session = factory(adapter, tools, plan.context, str(plan.user_id))
@@ -1575,6 +1583,16 @@ async def _drive_generic(
     )
 
 
+async def _unknown(plan: Plan, tools: RunTools) -> Result:
+    """A page no adapter fills. Full auto hands it to the apply agent, whose run finds the form
+    from a posting page as One click Apply's does, on Review first's lease: the gate clicks after
+    Full auto's decision and hold (A32, owner 2026-11-30). A rehearsal and the other modes need
+    the person."""
+    if plan.mode is Mode.full_auto and not plan.dry_run:
+        return Result(State.queued, to_assistant=True)
+    return Result(State.needs_person, needs="no_adapter", shot=await shots.take(tools))
+
+
 async def _known_fallback(
     services: Services,
     plan: Plan,
@@ -1665,7 +1683,7 @@ async def _drive(
             plan.form_url, str(shot.get("snapshot") or ""), stub_base=services.stub_base
         )
         if adapter is None:
-            return Result(State.needs_person, needs="no_adapter", shot=await shots.take(tools))
+            return await _unknown(plan, tools)
         if isinstance(adapter, generic.Generic):
             return await _drive_generic(services, plan, adapter, tools)
     else:
