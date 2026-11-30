@@ -89,19 +89,19 @@ describe("where an application stands", () => {
   it("names the person's turn and its button", () => {
     const [review, signIn, unknown] = overviewQueue(NOW);
     expect(stateWords(review!)).toEqual({
-      label: "To review",
+      label: "Ready to approve",
       tone: "warning",
     });
     expect(answerWord(review!)).toBe("Review");
     expect(stateWords(signIn!).label).toBe("Sign in");
     expect(answerWord(signIn!)).toBe("Sign in");
-    expect(stateWords(unknown!).label).toBe("Check it");
+    expect(stateWords(unknown!).label).toBe("May have been sent");
     expect(answerWord(unknown!)).toBe("Check");
     const rehearsal = queueItem(8, "ready", {
       rehearsal: true,
       mode: "full_auto",
     });
-    expect(stateWords(rehearsal).label).toBe("Your answer");
+    expect(stateWords(rehearsal).label).toBe("Needs your answer");
     expect(answerWord(rehearsal)).toBe("Answer");
   });
 
@@ -113,13 +113,18 @@ describe("where an application stands", () => {
     expect(needsPerson(line)).toBe(true);
     expect(
       underWay(overviewQueue(NOW)).map((item) => stateWords(item).label),
-    ).toEqual(["Writing documents", "Filling", "Full auto", "In the queue"]);
+    ).toEqual([
+      "Writing documents",
+      "Filling the form",
+      "Sending",
+      "Place 2 in line",
+    ]);
   });
 
   it("reads a state it does not know as under way, never as the person's turn", () => {
     expect(stateWords(queueItem(11, "brand_new_state"))).toEqual({
       label: "Under way",
-      tone: "neutral",
+      tone: "info",
     });
   });
 });

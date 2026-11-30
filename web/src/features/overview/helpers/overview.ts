@@ -5,8 +5,8 @@
 import type { WorkflowRun } from "@/features/agents/api/activity-api";
 import type { Application } from "@/features/apply/api/apply-api";
 import type { QueueItem } from "@/features/apply/api/queue-api";
-import { agentWaits } from "@/features/apply/helpers/agent-wait";
-import { isDeciding, isWaiting } from "@/features/apply/helpers/queue-state";
+import { stageOf, type Tone } from "@/features/apply/helpers/queue-groups";
+import { isWaiting } from "@/features/apply/helpers/queue-state";
 import type { JobListItem } from "@/features/jobs/api/jobs-api";
 import type { Sweep } from "@/features/jobs/api/sweeps-api";
 import {
@@ -133,10 +133,10 @@ export function bestByBlend(items: readonly JobListItem[]): JobListItem[] {
     .slice(0, BEST_MATCHES);
 }
 
-/** Where an application stands, in two or three words, with the tint of its pill. */
+/** Where an application stands, in the Applications page's words, with the tint of its pill. */
 export interface StateWords {
   label: string;
-  tone: "neutral" | "warning" | "info" | "danger";
+  tone: Tone;
 }
 
 const SIGN_IN = new Set(["signin", "browser_signin"]);
@@ -144,35 +144,11 @@ const SIGN_IN = new Set(["signin", "browser_signin"]);
 /** The application waits for a sign in only the person can make. */
 const asksSignIn = (item: QueueItem) => SIGN_IN.has(item.needs ?? "");
 
+/** The stage pill of Applications (`stageOf`), a sign in named as such. */
 export function stateWords(item: QueueItem): StateWords {
   if (asksSignIn(item)) return { label: "Sign in", tone: "danger" };
-  if (item.rehearsal === true) return { label: "Your answer", tone: "warning" };
-  if (isDeciding(item)) return { label: "Checking", tone: "info" };
-  if (agentWaits(item)) return { label: "Needs you", tone: "danger" };
-  switch (item.state) {
-    case "ready":
-      return { label: "To review", tone: "warning" };
-    case "needs_person":
-      return { label: "Needs you", tone: "danger" };
-    case "submit_unknown":
-    case "refused_by_site":
-      return { label: "Check it", tone: "danger" };
-    case "queued":
-      return item.needs?.startsWith("documents:")
-        ? { label: "Writing documents", tone: "warning" }
-        : { label: "In the queue", tone: "neutral" };
-    case "filling":
-      return { label: "Filling", tone: "info" };
-    case "held":
-      return { label: "Full auto", tone: "info" };
-    case "approved":
-    case "submitting":
-      return { label: "Sending", tone: "info" };
-    default:
-      return isWaiting(item)
-        ? { label: "Needs you", tone: "danger" }
-        : { label: "Under way", tone: "neutral" };
-  }
+  const stage = stageOf(item);
+  return { label: stage.text, tone: stage.tone };
 }
 
 /** The word of the button that answers an application waiting for the person. */

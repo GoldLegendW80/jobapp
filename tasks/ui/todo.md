@@ -66,6 +66,9 @@ Issue #933. Depends on: UI1 (merged). Branch `ui/UI2-overview`.
   bar is Overview, Jobs, Discover, Applications, Activity, and Profile moves to the account menu
   on a phone. The sidebar's foot card opens the schedule of the next search (or of the main
   search when none is scheduled) in place, instead of leading to `/jobs`.
+- Shared words: the pill of an application is the Applications page's own stage (`stageOf`,
+  UI5), a sign in named "Sign in"; Finish setting up shows on the Overview while the wizard is put
+  off.
 - Left to UI8: the wizard's "Skip for now" still ends on `/jobs` (UI8 removes the skip).
 
 ## UI3: Jobs, a posting's page, the map, Insights
