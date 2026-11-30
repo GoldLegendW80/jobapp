@@ -5,14 +5,27 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { describeError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+import { useApplySettings } from "@/features/apply/api/use-apply-settings";
 import { useLikePostings } from "@/features/apply/api/use-like-postings";
 import type { JobListItem } from "@/features/jobs/api/jobs-api";
 import { usePassPosting } from "@/features/jobs/api/use-pass-posting";
 import { canChoose } from "@/features/jobs/helpers/jobs-list";
-import { refusedOf } from "@/features/opportunities/api/opportunities-api";
+
+/** What a Like will do, said before the click, in the mode the person's settings give it. */
+const LIKE_WORDS: Record<string, { name: string; title: string }> = {
+  full_auto: {
+    name: "Like and apply",
+    title:
+      "In Full auto, your Like is your approval: the app fills the form and submits it as soon as every check passes.",
+  },
+  review: {
+    name: "Like and prepare for review",
+    title:
+      "In Review first, your Like prepares the application: the app fills the form, then waits for your approval.",
+  },
+};
 
 type Chosen = Pick<JobListItem, "id" | "title" | "company" | "status">;
 
@@ -39,8 +52,12 @@ export function PostingChoices({
   const likePostings = useLikePostings();
   const [liking, setLiking] = useState(false);
   const pass = usePassPosting();
+  const mode = useApplySettings().data?.mode_after_like;
   if (!canChoose(job.status)) return null;
   const named = `${job.title} at ${job.company}`;
+
+  const likeWords = LIKE_WORDS[mode ?? ""];
+  const likeName = likeWords ? `${likeWords.name}: ${named}` : `Like ${named}`;
 
   const like = async () => {
     setLiking(true);
@@ -65,36 +82,7 @@ export function PostingChoices({
   };
 
   const passIt = () => {
-    pass.mutate(
-      { id: job.id },
-      {
-        onSuccess: () => {
-          toast.success(`Passed ${named}. It is now Skipped.`, {
-            duration: 10_000,
-            action: {
-              label: "Undo",
-              onClick: () => {
-                pass.mutate(
-                  { id: job.id, undo: true },
-                  {
-                    onError: (error) => {
-                      toast.error(
-                        `The Pass could not be undone: ${refusedOf(error)?.detail ?? describeError(error)}`,
-                      );
-                    },
-                  },
-                );
-              },
-            },
-          });
-        },
-        onError: (error) => {
-          toast.error(
-            `Not passed: ${refusedOf(error)?.detail ?? describeError(error)}`,
-          );
-        },
-      },
-    );
+    pass.mutate({ id: job.id, named });
   };
 
   const tabIndex = focusable ? 0 : -1;
@@ -107,7 +95,8 @@ export function PostingChoices({
         className={compact ? "rounded-full" : undefined}
         tabIndex={tabIndex}
         disabled={liking}
-        aria-label={compact ? `Like ${named}` : undefined}
+        aria-label={likeName}
+        title={likeWords?.title}
         onClick={() => {
           void like();
         }}

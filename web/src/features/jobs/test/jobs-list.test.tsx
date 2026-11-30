@@ -7,7 +7,7 @@ import { fakeApplication } from "@/test/apply";
 import { admin, fakeSession } from "@/test/auth";
 import { fakeJobsApi, makeDetail, makeJob } from "@/test/jobs";
 import { renderApp } from "@/test/render";
-import { server } from "@/test/server";
+import { defaultApplySettings, server } from "@/test/server";
 
 /** The items of the list, in order. */
 const items = () =>
@@ -242,7 +242,7 @@ describe("what a row says first, and what it acts on in place", () => {
     const [first, second] = items();
     await user.click(
       within(first!).getByRole("button", {
-        name: "Like Data engineer at Example Robotics",
+        name: "Like and prepare for review: Data engineer at Example Robotics",
       }),
     );
     expect(
@@ -267,10 +267,127 @@ describe("what a row says first, and what it acts on in place", () => {
       ]);
     });
     expect(
-      within(second!).queryByRole("button", { name: /^Like / }),
+      within(second!).queryByRole("button", { name: /^Like/ }),
     ).not.toBeInTheDocument();
     expect(
       within(second!).queryByRole("button", { name: /^Pass / }),
     ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["full_auto", "Like and apply: Data engineer at Example Robotics"],
+    [
+      "review",
+      "Like and prepare for review: Data engineer at Example Robotics",
+    ],
+  ])(
+    "says before the click what a Like does in %s, in the button's name and title",
+    async (mode, name) => {
+      server.use(
+        http.get("*/api/apply/settings", () =>
+          HttpResponse.json({ ...defaultApplySettings, mode_after_like: mode }),
+        ),
+      );
+      fakeJobsApi([
+        makeJob(1, { title: "Data engineer", company: "Example Robotics" }),
+      ]);
+      await openJobs();
+      const button = await within(items()[0]!).findByRole("button", { name });
+      expect(button).toHaveAttribute(
+        "title",
+        mode === "full_auto"
+          ? expect.stringMatching(/^In Full auto, your Like is your approval/)
+          : expect.stringMatching(/^In Review first, your Like prepares/),
+      );
+    },
+  );
+
+  it("sends one call for a double click on Like, and one for a double click on Pass", async () => {
+    const calls: string[] = [];
+    server.use(
+      http.post("*/api/postings/:id/like", async ({ params }) => {
+        calls.push("like");
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return HttpResponse.json(
+          {
+            application: fakeApplication("queued", {
+              posting_id: String(params.id),
+            }),
+            documents: ["cv"],
+          },
+          { status: 201 },
+        );
+      }),
+      http.post("*/api/postings/:id/pass", async ({ params }) => {
+        calls.push("pass");
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return HttpResponse.json({
+          id: String(params.id),
+          status: "skipped",
+          changed: true,
+        });
+      }),
+    );
+    fakeJobsApi([
+      makeJob(1, { title: "Platform engineer", company: "Example Freight" }),
+    ]);
+    const user = userEvent.setup();
+    await openJobs();
+    const row = items()[0]!;
+    await user.dblClick(
+      await within(row).findByRole("button", { name: /^Like/ }),
+    );
+    await screen.findByText(/^Liked Platform engineer/);
+    await user.dblClick(within(row).getByRole("button", { name: /^Pass/ }));
+    await screen.findByText(/^Passed Platform engineer/);
+    expect(calls).toEqual(["like", "pass"]);
+  });
+
+  it("says the Pass could not be undone even after the row left the list", async () => {
+    server.use(
+      http.post("*/api/postings/:id/pass", ({ params }) =>
+        HttpResponse.json({
+          id: String(params.id),
+          status: "skipped",
+          changed: true,
+        }),
+      ),
+      http.delete("*/api/postings/:id/pass", () =>
+        HttpResponse.json(
+          { detail: "It was closed meanwhile." },
+          { status: 409 },
+        ),
+      ),
+    );
+    fakeJobsApi([
+      makeJob(1, { title: "Support engineer", company: "Example Labs" }),
+      makeJob(2, { title: "Other role", company: "Example Works" }),
+    ]);
+    const user = userEvent.setup();
+    await openJobs();
+    fakeJobsApi([
+      makeJob(2, { title: "Other role", company: "Example Works" }),
+    ]);
+    await user.click(
+      within(items()[0]!).getByRole("button", {
+        name: "Pass Support engineer at Example Labs",
+      }),
+    );
+    const toast = (await screen.findByText(/^Passed Support engineer/)).closest(
+      "li",
+    )!;
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", {
+          name: "Pass Support engineer at Example Labs",
+        }),
+      ).not.toBeInTheDocument();
+    });
+    await user.click(within(toast).getByRole("button", { name: "Undo" }));
+    expect(
+      await screen.findByText(
+        "The Pass could not be undone: It was closed meanwhile.",
+      ),
+    ).toBeInTheDocument();
   });
 });

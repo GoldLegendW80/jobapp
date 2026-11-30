@@ -85,7 +85,7 @@ export function JobPosting({
 /**
  * In the order of weight: what the posting is (the header, with Like and Pass), why it fits or
  * not (its notices, then the fit, the blend, career and culture), the application and its
- * documents (the rail, first on a phone after those), then its text, the career and culture
+ * documents (the rail's lead, first on a phone after those), then its text, the career and culture
  * reading, the offer from the interview on, the person's notes and files; its history and imported
  * fields are folded away. The rail goes on with the status and fit, the interview, the
  * assessments, the dates and sources, and whether it is still open.
@@ -119,11 +119,15 @@ function JobDetailView({
       <ListedNotice job={job} />
       <PostingFitSummary job={job} />
       <PageBody
-        lead={<ApplySection job={job} />}
+        lead={
+          <>
+            <ApplySection job={job} />
+            <PostingDocumentsSection job={job} />
+          </>
+        }
         aside={
           <>
             <FollowUpLine jobId={job.id} />
-            <PostingDocumentsSection job={job} />
             <StatusAndFit job={job} save={save} />
             <InterviewPrepSection job={job} />
             <AssessSection job={job} />

@@ -7,7 +7,7 @@ import { MATCH } from "@/design-system/fixtures/posting-match";
 import { admin, fakeSession } from "@/test/auth";
 import { csvJobs, fakeJobDetail, fakeJobsApi, makeDetail } from "@/test/jobs";
 import { renderApp } from "@/test/render";
-import { emptySweeps, server } from "@/test/server";
+import { defaultApplySettings, emptySweeps, server } from "@/test/server";
 import { crumb } from "@/test/breadcrumb";
 
 import type { JobFile } from "../api/jobs-api";
@@ -162,8 +162,11 @@ describe("job detail", () => {
     // It opens the rail and comes before the posting in the page, so a phone shows it first.
     expect(rail()).not.toContainElement(application);
     expect(before(application, region("Posting"))).toBe(true);
+    // The documents follow it before the posting's text, and lead the rail on a wide page.
+    expect(rail()).not.toContainElement(region("Documents"));
+    expect(before(application, region("Documents"))).toBe(true);
+    expect(before(region("Documents"), region("Posting"))).toBe(true);
     const inRail = [
-      region("Documents"),
       region("Status and fit"),
       region("Agent assessment"),
       region("Details"),
@@ -238,13 +241,34 @@ describe("job detail", () => {
   it("offers Like and Pass in the header of an open posting, and neither once it is applied", async () => {
     fakeJobDetail(makeDetail({ status: "found" }));
     const app = await openDetail();
-    expect(screen.getByRole("button", { name: "Like" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", {
+        name: /^Like and prepare for review: /,
+      }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pass" })).toBeInTheDocument();
     app.unmount();
     fakeJobDetail(makeDetail({ status: "applied" }));
     await openDetail();
-    expect(screen.queryByRole("button", { name: "Like" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Like/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Pass" })).toBeNull();
+  });
+
+  it("says in the header, before the click, that a Like applies in Full auto", async () => {
+    server.use(
+      http.get("*/api/apply/settings", () =>
+        HttpResponse.json({
+          ...defaultApplySettings,
+          mode_after_like: "full_auto",
+        }),
+      ),
+    );
+    fakeJobDetail(makeDetail({ status: "found", title: "Data Engineer" }));
+    await openDetail();
+    const like = await screen.findByRole("button", {
+      name: /^Like and apply: Data Engineer at /,
+    });
+    expect(like).toHaveAttribute("title", expect.stringMatching(/Full auto/));
   });
 
   it("shows the career and culture reading under the posting, in the main column", async () => {
