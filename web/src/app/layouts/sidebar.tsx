@@ -1,8 +1,10 @@
-import { ArrowRight, Search } from "lucide-react";
+import { CalendarClock, Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { Brand } from "@/components/blocks/brand";
+import { ScheduleSearch } from "@/components/shared/jobs/schedule-search";
+import { Button } from "@/components/ui/button";
 import {
   InputGroup,
   InputGroupAddon,
@@ -10,12 +12,12 @@ import {
 } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
 import { useSavedSearches } from "@/features/jobs/api/use-saved-searches";
+import { nextSearch } from "@/features/overview/helpers/next-search";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { TabCounts } from "./bottom-nav";
 import { ADMIN, isCurrent, NAV_GROUPS, type NavItem } from "./main-tabs";
-import { nextSearch } from "./next-search";
 
 /** Focus on the dark: a yellow ring, with a dark gap so it shows on the yellow pill too. */
 const FOCUS =
@@ -31,7 +33,7 @@ export function Sidebar({ admin }: { admin: boolean }) {
   return (
     <div className="flex h-full flex-col gap-5 px-3 py-4 text-sidebar-foreground">
       <Brand
-        to="/jobs"
+        to="/overview"
         className={cn(
           "bg-transparent px-1.5 text-lg text-sidebar-foreground",
           FOCUS,
@@ -165,7 +167,8 @@ function SidebarSearch() {
   );
 }
 
-/** The foot card: the search that runs next and when, or that none is scheduled; it opens the searches. */
+/** The foot card: the search that runs next and when, or that none is scheduled; it opens that
+ * search's schedule in place, or the main search's when none is scheduled. */
 function NextSearchCard() {
   const id = useId();
   const searches = useSavedSearches();
@@ -191,16 +194,27 @@ function NextSearchCard() {
             {next ? formatDateTime(next.at) : "Searches run when you ask"}
           </span>
         </div>
-        <Link
-          to="/jobs"
-          aria-label={next ? "Open your searches" : "Schedule a search"}
-          className={cn(
-            "flex size-11 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-sidebar-accent-foreground",
-            FOCUS,
+        <ScheduleSearch search={next?.search}>
+          {(open) => (
+            <Button
+              type="button"
+              size="icon-lg"
+              aria-haspopup="dialog"
+              aria-label={
+                next
+                  ? `Change the schedule of ${next.name}`
+                  : "Schedule a search"
+              }
+              onClick={open}
+              className={cn(
+                "shrink-0 rounded-full bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent/90",
+                FOCUS,
+              )}
+            >
+              <CalendarClock aria-hidden="true" className="size-4" />
+            </Button>
           )}
-        >
-          <ArrowRight aria-hidden="true" className="size-4" />
-        </Link>
+        </ScheduleSearch>
       </div>
     </section>
   );

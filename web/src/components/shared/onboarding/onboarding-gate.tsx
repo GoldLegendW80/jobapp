@@ -19,7 +19,7 @@ import { useOnboarding } from "@/features/onboarding/api/use-onboarding";
 
 export const WELCOME = "/welcome";
 /** The home page: no need to come back to it after the wizard, it is where the wizard ends. */
-const HOME = "/jobs";
+const HOME = "/overview";
 const checkedKey = (userId: string) => `welcome:checked:${userId}`;
 
 function isWelcome(pathname: string): boolean {

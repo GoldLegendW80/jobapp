@@ -79,13 +79,14 @@ export const ADMIN: NavItem = {
   icon: ShieldCheck,
 };
 
-/** The phone's bottom tab bar: five pages at most; the settings and Admin are in the account menu. */
+/** The phone's bottom tab bar: five pages at most; Profile, the settings and Admin are in the
+ * account menu. */
 export const PHONE_TABS: readonly NavItem[] = [
+  OVERVIEW,
   JOBS,
   DISCOVER,
   APPLICATIONS,
   ACTIVITY,
-  PROFILE,
 ];
 
 /** Whether `item` is the page at `pathname`, or the area it opens. */
