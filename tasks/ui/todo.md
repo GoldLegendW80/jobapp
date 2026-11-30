@@ -399,3 +399,28 @@ Accounts then Invites, which `users.spec.ts` and `users-section.test.tsx` hold).
 - Key information: which step this is, "Step N of 3" over the step's heading, and the steps as
   three cards with the open one in the accent; the documents beside the step.
 - Main action: the step's own (Choose files, Start, Accept), unchanged.
+
+## UI10: wide screens and the follow ups of the redesign
+
+Issue #952. Depends on: UI1 to UI9, merged. Branch `ui/UI10-wide-and-follow-ups`. The owner's
+words, 2026-11-30: "oui corrige tout maintenant". Presentation only, except the two reads below.
+
+- Jobs: the List's two panes take the height the panel leaves (`Page`, `PageTabs`, `PageBody` and
+  `JobsFrame` gain `fill`; the shell's `main` is a column), 24 rem at least, so the page fits the
+  window at 1440, 1920 and 2560 px with each pane scrolling inside; was `100dvh - 6rem`.
+- The wizard: the header and the step sit in a centred 80 rem block; from a 64 rem wide panel the
+  step card (56 rem) has a side card, "Up next" (the next step and what it is for, the steps left;
+  "Last step" says what Start does).
+- The Overview: "What needs you" runs in two columns from a 56 rem wide card.
+- The bar chart's tooltip rides in the margin above the bars (`position y`), clear of a neighbour.
+- Discover on a phone: the card's height follows the window (`clamp(20rem, 100dvh - 32rem, 27rem)`),
+  Pass and Like are 4 rem, and the "After a Like" strip is compact, so the card, Pass, Like and the
+  strip share the first view of a 390 by 844 px phone. The card's Matches and Gap rows are clipped
+  there (More and Why it fits hold them).
+- Applications sent: the total is the postings whose newest application was sent (the Jobs
+  list's count); its change counts postings too, by their newest application among the 200
+  newest (`sentToday`), so the change never exceeds the figure. Two sends to one posting count once.
+- Apply: `useApplyOffer` (features/apply/hooks) holds the conditions shared by the Jobs list's
+  rows and the Overview's best matches: an application under way, LinkedIn allowed, the text of a
+  posting seen only in a list, the apply settings and applications read.
+- A test reads Discover's `GET /api/jobs/{id}` and counts one per card on top.

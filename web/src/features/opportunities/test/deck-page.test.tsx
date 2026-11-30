@@ -312,6 +312,27 @@ describe("why it fits", () => {
     expect(await within(panel).findByText(WHY_IT_FITS.notRead)).toBeVisible();
   });
 
+  it("reads one posting per card on top, no more", async () => {
+    const reads: string[] = [];
+    // A listener, not a handler: the deck's own handlers answer first.
+    server.events.on("request:start", ({ request }) => {
+      const { pathname } = new URL(request.url);
+      if (request.method === "GET" && /\/api\/jobs\/0{8}-/.test(pathname))
+        reads.push(pathname.split("/").pop()!);
+    });
+    await open();
+    await why();
+    await waitFor(() => {
+      expect(reads).toEqual([makeCard(1).id]);
+    });
+    await userEvent.click(passButton());
+    await onTop("Example Role 2");
+    await waitFor(() => {
+      expect(reads).toEqual([makeCard(1).id, makeCard(2).id]);
+    });
+    server.events.removeAllListeners();
+  });
+
   it("follows the card on top after a swipe", async () => {
     await open(undefined, {
       postings: {

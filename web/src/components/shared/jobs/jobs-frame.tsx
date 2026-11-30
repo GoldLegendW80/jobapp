@@ -18,17 +18,20 @@ export function JobsFrame({
   query,
   description,
   actions,
+  fill = false,
   children,
 }: {
   /** The canonical filter query of the view, without `?`. */
   query: string;
   description: ReactNode;
   actions: ReactNode;
+  /** The view takes the height the panel leaves (the List's panes), instead of its own. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   const suffix = query ? `?${query}` : "";
   return (
-    <Page>
+    <Page fill={fill}>
       <PageHeader
         title="Jobs"
         description={
@@ -40,13 +43,14 @@ export function JobsFrame({
         actions={actions}
       />
       <PageTabs
+        fill={fill}
         label="Jobs views"
         tabs={[
           { to: `/jobs${suffix}`, label: "List" },
           { to: `/jobs/map${suffix}`, label: "Map" },
         ]}
       >
-        <PageBody className="gap-4">
+        <PageBody fill={fill} className="gap-4">
           <FinishSetupCard />
           {children}
         </PageBody>

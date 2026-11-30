@@ -16,19 +16,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useLinkedIn } from "@/features/browser/api/use-linkedin";
 import type { JobListItem } from "@/features/jobs/api/jobs-api";
 
-import type { Application } from "@/features/apply/api/apply-api";
-import { useRecentApplications } from "@/features/apply/api/use-recent-applications";
-import { useApplySettings } from "@/features/apply/api/use-apply-settings";
-import {
-  applyDoesFromList,
-  applyWaits,
-  linkedInOf,
-} from "@/features/apply/helpers/apply-offer";
-import { phaseOf, type Phase } from "@/features/apply/helpers/apply-state";
-import { isListed, LISTED_WAITS } from "@/features/jobs/helpers/listed-words";
+import { applyDoesFromList } from "@/features/apply/helpers/apply-offer";
+import type { Phase } from "@/features/apply/helpers/apply-state";
+import { useApplyOffer } from "@/features/apply/hooks/use-apply-offer";
 
 /** What a row says once an application is under way, by its phase. */
 const UNDER_WAY: Partial<Record<Phase, string>> = {
@@ -41,11 +33,6 @@ const UNDER_WAY: Partial<Record<Phase, string>> = {
   refused: "Check it",
   submitted: "Sent",
 };
-
-/** The newest application of each posting, from the person's newest ones. */
-function latestOf(items: Application[], postingId: string) {
-  return items.find((item) => item.posting_id === postingId) ?? null;
-}
 
 export function ApplyRow({
   job,
@@ -61,14 +48,9 @@ export function ApplyRow({
   /** Opens the list's confirmation for this posting. */
   onApply: (postingId: string) => void;
 }) {
-  const recent = useRecentApplications();
-  const settings = useApplySettings();
-  const { onLinkedIn } = linkedInOf(job.url);
-  const linkedin = useLinkedIn({ enabled: onLinkedIn });
-  const latest = recent.data ? latestOf(recent.data, job.id) : null;
-  const phase = phaseOf(latest);
-  if (recent.data && phase !== "idle") {
-    const words = UNDER_WAY[phase];
+  const offer = useApplyOffer(job);
+  if (offer.kind === "under-way") {
+    const words = UNDER_WAY[offer.phase];
     return words ? (
       <Link
         to={`/jobs/${job.id}`}
@@ -83,17 +65,8 @@ export function ApplyRow({
       </Link>
     ) : null;
   }
-  // The posting page offers no Apply on LinkedIn until LinkedIn is read and allowed.
-  if (onLinkedIn && !linkedin.data?.allowed) return null;
-
-  // Jobs J31: a posting seen only in a list waits for its text, whatever the settings.
-  const waits = isListed(job)
-    ? LISTED_WAITS
-    : recent.data
-      ? applyWaits(settings)
-      : recent.isError
-        ? "Your applications could not be read. Open the posting to apply."
-        : "Reading your applications";
+  if (offer.kind === "hidden") return null;
+  const { waits, settings } = offer;
   const disabled = waits !== null;
   return (
     <Tooltip>
@@ -118,7 +91,7 @@ export function ApplyRow({
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-xs motion-reduce:animate-none!">
-        {waits ?? (settings.data ? applyDoesFromList(settings.data) : "")}
+        {waits ?? (settings ? applyDoesFromList(settings) : "")}
       </TooltipContent>
     </Tooltip>
   );
