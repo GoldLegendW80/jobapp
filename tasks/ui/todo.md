@@ -138,8 +138,9 @@ lives on the Jobs page (each search's menu, Schedule), and UI2 opens it in place
 - Key information: the word lists, the place, the contracts, the minimum fit; the automatic
   search, read only, with its link to Jobs where it is scheduled.
 - Main action: each section's Save.
-- Secondary: the history of the settings, in the header. The sections are UI6's folder
-  (`features/profile/components/`); this task only gives the page its line.
+- Secondary: the history of the settings, in the header. Unchanged beyond UI1's look: the
+  sections are UI6's folder (`features/profile/components/`) and the frame
+  (`components/shared/profile/settings-frame.tsx`) is shared with UI5's application settings.
 
 ### `/admin/users`, `/admin/agents`, `/admin/agents/:name`
 
@@ -147,7 +148,9 @@ lives on the Jobs page (each search's menu, Schedule), and UI2 opens it in place
   run.
 - Key information: the accounts and the links still open; each agent's category, model and last
   run.
-- Main action: Invite someone.
+- Main action: Invite someone, in the header of Invites.
+- Layout: unchanged beyond UI1's look: the accounts stay above the invites (an order its tests
+  hold), the agents by category with their workflow drawn above.
 - Secondary: an account's actions stay in its menu; an agent's editable parts stay on its page.
 
 ### `/`, `/privacy`, `/terms`, `/login`, `/invite/:token`, `/reset/:token`, the not found page
