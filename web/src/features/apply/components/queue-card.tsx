@@ -3,8 +3,10 @@ import { useId, useRef } from "react";
 import { Link } from "react-router";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { StatusPill } from "@/components/blocks/status-pill";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -19,6 +21,7 @@ import { useQueueCardActions } from "../api/use-queue-card-actions";
 import { useQueueCardAnswers } from "../api/use-queue-card-answers";
 import { statusLine } from "../helpers/apply-state";
 import { DECISIONS } from "../helpers/decisions";
+import { stageOf } from "../helpers/queue-groups";
 import {
   cancelAsk,
   isHeld,
@@ -44,8 +47,8 @@ import { SameCompany } from "@/components/shared/apply/same-company";
 import { ShotView } from "@/components/shared/apply/shot-view";
 
 /**
- * One application of the review queue (SPEC-apply.md, "Frontend", `/applications`): the posting,
- * where the application stands, why it came back, then on wide screens the documents with their
+ * One application of the review queue (SPEC-apply.md, "Frontend", `/applications`): the posting
+ * with its stage in a pill, the sentence of what happened, why it came back, then on wide screens the documents with their
  * check, what is left and the form before the click on one side, and the answers to read and
  * correct on the other, then its actions, the primary first. Approve goes through the same
  * gate route and confirmation as the posting's Apply section, with the hash of the form shown
@@ -101,6 +104,7 @@ export function QueueCard({
   const left = leftLine(item);
   // The answers, and a rehearsal's question about them, take the wide column beside the facts.
   const aside = withAnswers || rehearsal;
+  const stage = stageOf(item);
 
   return (
     <article ref={article} aria-labelledby={titleId}>
@@ -122,10 +126,13 @@ export function QueueCard({
             </h3>
           </CardTitle>
           <CardDescription>{item.company}</CardDescription>
+          <CardAction>
+            <StatusPill tone={stage.tone}>{stage.text}</StatusPill>
+          </CardAction>
         </CardHeader>
 
         <CardContent className="@container flex flex-col gap-4">
-          <p className="text-sm">
+          <p className="text-[15px] font-medium">
             {sawLine(item, summary) ?? statusLine(item, agentList)}
           </p>
           {asking || works ? (

@@ -18,7 +18,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "How the app applies for the person: what Apply does (the review box, unticked by default), what a Like does (Review first or Full auto), the pause switch, the fit thresholds, the company caps and the saved answers. Route /settings/applications.",
+          "How the app applies for the person: the settings at a glance first, then what Apply does (the review box, unticked by default), what a Like does (Review first or Full auto, which sends from the first Like as soon as a form is filled and checked, the assistant filling a form the app does not know), the pause switch, the fit thresholds, the company caps and the saved answers. Route /settings/applications.",
       },
     },
   },

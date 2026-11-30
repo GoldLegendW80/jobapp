@@ -74,7 +74,48 @@ Issue #933. Depends on: UI1 (merged). Branch `ui/UI2-overview`.
 
 ## UI5: Applications and the application settings
 
-After Apply A32 (#930).
+Issue #936. Depends on: UI1 (#932), Apply A32 (#930), both merged. Branch `ui/UI5-applications`.
+Presentation only: no api change, no gate change, every button does what it did; no e2e selector
+changes (the region names "Waiting for you (n)", "Under way (n)", "Full auto today", "Turn on
+Full auto", "Full auto is on" and each card's article name stay).
+
+### `/applications`, the queue
+
+- Jobs: act on what needs the person; follow what the app does for them.
+- Key information: what waits for the person, in one sentence per card (what happened) with the
+  one action that fits; what is under way, with its place in line; what ended (sent, cancelled,
+  closed, failed); a count for each group.
+- Main action: each waiting card's own primary button, first in its footer (Approve and submit,
+  Confirm, It was sent, Try again, Does this look right).
+- Layout: the header with a link to the application settings; three key figures (Waiting for you,
+  Under way, Ended); the group Waiting for you, then Under way; Full auto today and Follow ups
+  after them; then Ended, the newest ended applications (from `GET /api/applications`, the names
+  from each posting), ten at a time. Each card shows its stage as a pill beside its title (Ready
+  to approve, Needs your answer, May have been sent, Next in line, Sending, ...).
+- Secondary: Full auto's day, the follow ups and the ended applications move below the two live
+  groups. A `submit_unknown` item stays under Waiting for you: it waits for the person's word
+  (It was sent, It was not sent), and ends under Ended once said.
+
+### `/settings/applications`
+
+- Jobs: choose what Apply and a Like do; set the guards.
+- Key information: what Full auto does today, in plain words (it sends from the first Like, as
+  soon as a form is filled and checked; a form the app does not know is filled by the assistant;
+  the person can cancel until it is sent), and what waits for the person instead.
+- Main action: the choice after a Like (Review first or Full auto), with Turn on Full auto.
+- Layout: a summary card first (what Apply does, what a Like does, paused or not, the threshold),
+  then When you click Apply, After a Like, Pause, Fit thresholds, then the guards a person sets
+  (company caps, saved answers).
+- Secondary: the safety ceiling stays in Advanced.
+
+### `/site-profiles/:id`
+
+- Jobs: review each section the assistant filled on a site and approve or skip it; know where the
+  run stands.
+- Key information: the run's state as a pill and how many sections are reviewed, in the rail with
+  the screenshots.
+- Main action: Approve on the next section to review; Stop in the header.
+- Secondary: the screenshots, in the rail.
 
 ## UI6: Profile, the CV pages, Fill, Templates, a posting's documents, Interview prep
 
