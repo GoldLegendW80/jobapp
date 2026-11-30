@@ -7,16 +7,16 @@ import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
 import { formatCount } from "@/lib/format";
 
 import type { Insights } from "../../api/insights-api";
-import { BENCHMARKS, fewApplications, rateText } from "../../helpers/insights";
+import { BENCHMARKS, fewApplications } from "../../helpers/insights";
 
 const CONFIG = {
   count: { label: "Postings", color: "var(--brand)" },
 } satisfies ChartConfig;
 
 /**
- * Found, Liked, Applied, Answered and Interview as bars of a shadcn Chart, the rates under them
- * from 20 applications only, then the dated benchmarks beside those rates, and the counts that
- * leave the funnel (rejected, passed, waiting).
+ * Found, Liked, Applied, Answered and Interview as bars of a shadcn Chart, the counts that leave
+ * the funnel (rejected, waiting, passed), then the dated benchmarks beside the rates the key
+ * figures above show from 20 applications only.
  */
 export function FunnelSection({ funnel }: { funnel: Insights["funnel"] }) {
   const stages = [
@@ -73,11 +73,7 @@ export function FunnelSection({ funnel }: { funnel: Insights["funnel"] }) {
               </Bar>
             </BarChart>
           </ChartContainer>
-          <Facts className="sm:grid-cols-4">
-            <Fact label="Answer rate">{rateText(funnel.answer_rate)}</Fact>
-            <Fact label="Interview rate">
-              {rateText(funnel.interview_rate)}
-            </Fact>
+          <Facts className="sm:grid-cols-3">
             <Fact label="Rejected">{formatCount(funnel.rejected)}</Fact>
             <Fact label="Waiting for an answer">
               {formatCount(funnel.waiting)}
