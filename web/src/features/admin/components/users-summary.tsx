@@ -25,7 +25,7 @@ export function UsersSummary() {
   return (
     <section
       aria-label="Accounts and links at a glance"
-      className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-3"
+      className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-3 [&>:last-child:nth-child(odd)]:col-span-2 lg:[&>:last-child:nth-child(odd)]:col-span-1"
     >
       {users ? (
         <>
