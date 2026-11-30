@@ -38,7 +38,6 @@ import {
 } from "../api/admin-api";
 import { useInvites, useRevokeInvite } from "../api/use-invites";
 import { message } from "../helpers/errors";
-import { InviteDialog } from "./invite-dialog";
 import { ListPager } from "./list-pager";
 
 const STATUS: Record<InviteStatus, { label: string; className: string }> = {
@@ -70,8 +69,7 @@ export function InvitesSection() {
   return (
     <Section
       title="Invites"
-      description="One-time links to create an account or reset a password."
-      actions={<InviteDialog />}
+      description="One-time links to create an account or reset a password. Invite someone, at the top of the page, makes one."
     >
       {invites.isPending ? (
         <LoadingCard>Loading invites</LoadingCard>
