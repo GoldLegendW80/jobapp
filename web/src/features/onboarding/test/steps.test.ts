@@ -7,6 +7,7 @@ import {
 } from "@/features/profile/api/profile-api";
 
 import {
+  ESSENTIAL,
   answersWith,
   draftOf,
   nextPage,
@@ -265,28 +266,39 @@ describe("progress", () => {
     expect(UNSTORED.has("building")).toBe(true);
     expect(UNSTORED.has("sites")).toBe(true);
   });
+  it("lets no one skip Model access, the roles or the summary", () => {
+    expect([...ESSENTIAL].sort()).toEqual(["access", "looking", "summary"]);
+  });
   it("opens the step asked for, never one after the roles while none is saved", () => {
-    expect(openStep("pay", ["looking"], [])).toBe("pay");
-    expect(openStep(null, [], ["access", "profile", "building"])).toBe(
+    expect(openStep("pay", ["looking"], [], true)).toBe("pay");
+    expect(openStep(null, [], ["access", "profile", "building"], true)).toBe(
       "looking",
     );
     // typed in the address, with no role saved: the first step left instead
-    expect(openStep("summary", [], ["access", "profile", "building"])).toBe(
-      "looking",
-    );
-    expect(openStep("apply", [], [])).toBe("access");
+    expect(
+      openStep("summary", [], ["access", "profile", "building"], true),
+    ).toBe("looking");
+    expect(openStep("apply", [], [], true)).toBe("access");
     // a role removed since: passing it once is not enough
     expect(
       openStep(
         "summary",
         ["where"],
         ["access", "profile", "building", "looking", "where"],
+        true,
       ),
     ).toBe("looking");
-    expect(openStep("profile", [], [])).toBe("profile");
+    expect(openStep("profile", [], [], true)).toBe("profile");
     expect(
-      openStep("nowhere", ["looking"], ["access", "profile", "building"]),
+      openStep("nowhere", ["looking"], ["access", "profile", "building"], true),
     ).toBe("where");
+  });
+  it("opens Model access, whatever the address asks, while no credential is saved", () => {
+    for (const asked of ["summary", "pay", "profile", null])
+      expect(
+        openStep(asked, ["looking", "where"], ["access", "profile"], false),
+      ).toBe("access");
+    expect(openStep("profile", [], ["access"], true)).toBe("profile");
   });
 });
 

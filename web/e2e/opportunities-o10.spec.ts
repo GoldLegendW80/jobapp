@@ -33,6 +33,15 @@ test.beforeAll(async ({ browser }) => {
   page = await context.newPage();
   errors = watchErrors(page);
   await signUp(page, person);
+  // Model access is required in the wizard (2026-11-30): its later steps open once a key is saved.
+  const saved = await context.request.put("/api/me/model-credential", {
+    headers: { "X-Requested-With": "jobapp" },
+    data: {
+      kind: "anthropic_api_key",
+      secret: `sk-ant-api03-e2egood${"Ob7q".repeat(20)}Tk10`,
+    },
+  });
+  expect(saved.status()).toBe(200);
   postingId = await deckPosting(context.request, person, {
     title: "Example data engineer",
     ats: null,

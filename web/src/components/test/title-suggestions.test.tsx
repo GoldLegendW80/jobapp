@@ -688,6 +688,15 @@ describe("in the wizard", () => {
       http.get("*/api/apply/settings", () =>
         HttpResponse.json(defaultApplySettings),
       ),
+      // Model access is required (2026-11-30): the later steps open once a credential is saved.
+      http.get("*/api/me/model-credential", () =>
+        HttpResponse.json({
+          kind: "anthropic_api_key",
+          last4: "WXyz",
+          verified_at: null,
+          updated_at: "2026-11-30T08:00:00Z",
+        }),
+      ),
     );
   }
 

@@ -1,5 +1,4 @@
 import { useId } from "react";
-import { Link } from "react-router";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -95,13 +94,11 @@ export function StepApply({
               <span className="font-medium">{WORDING.fullAuto}</span>
               <span id={`${id}-full-text`} className="text-muted-foreground">
                 A Like is enough. The app applies as soon as the form is filled
-                and checked, only above your threshold. It is turned on in{" "}
-                <Link
-                  className="font-medium text-foreground underline underline-offset-4"
-                  to="/settings/applications"
-                >
+                and checked, only above your threshold. Once your setup is done,
+                turn it on in{" "}
+                <span className="font-medium text-foreground">
                   {WORDING.applicationSettings}
-                </Link>
+                </span>
                 , with its own checks.
               </span>
             </span>

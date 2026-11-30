@@ -39,6 +39,26 @@ import {
 export const WELCOME_LINE =
   "A few short answers, and the app looks for postings that fit. You can change every answer later in your profile.";
 
+/** What each step is for, in one line under its name. */
+export const STEP_PURPOSE: Record<StepId, string> = {
+  access:
+    "Save the Claude access your agents run on: reading, writing and searching wait for it.",
+  profile:
+    "Add your CV and any file about your work, so the app knows what you have done.",
+  building: "The app reads your files and fills your profile from them.",
+  looking: "Name the roles you want, so the app knows which postings to find.",
+  where: "Say where you want to work, and how much from home.",
+  sites: "Choose the websites the app searches for postings.",
+  work: "Choose your contracts, and give the answers application forms ask for.",
+  pay: "Give the pay you expect: the cards and the application forms use it.",
+  apply: "Choose what happens after a Like, and whether you check each form.",
+  summary: "Check your answers, then start your first search.",
+};
+
+/** Under Next on Model access while no credential is saved. */
+export const NEEDS_KEY =
+  "Save a token or a key above to go on: the app cannot work without one.";
+
 /** What "Start" says once the first search was asked for, by the api's answer. */
 export const SWEEP_SENTENCE = {
   started:
