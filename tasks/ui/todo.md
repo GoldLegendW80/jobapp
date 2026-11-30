@@ -56,4 +56,25 @@ After Apply A32 (#930).
 
 ## UI8: the onboarding wizard in the new look, and no way to leave it before it is done
 
-After Apply A32, which touches one of its steps.
+Issue #939. Depends on: UI1 and Apply A32 (both merged). Branch `ui/UI8-onboarding`. The owner's
+answer on the two skippable steps is in docs/decisions.md, "the wizard cannot be skipped"
+(2026-11-30), under Opportunities and Full auto.
+
+- The wizard's page, `/welcome`:
+  - main jobs: finish the open step and move on, until Start ends the setup;
+  - key information: which step this is (Step N of 10, in the card's heading and the bar, and the
+    ten names in the dark column on a wide screen) and what it is for, in one line under its name;
+  - main action: Next (Start on the summary), first and largest in the bar under the step;
+  - secondary: Skip this step (where a step is optional), Back, the steps already passed (the
+    dark column), Sign out (the column's foot, the header on a phone); the long explanations of
+    Model access and Your profile move under their controls.
+- No way out: a route guard beside RequireAuth (`RequireSetup`, features/onboarding) sends a member
+  whose wizard is not done to `/welcome` from every app page, the page asked for kept in `?next=`
+  for the end; the wizard has its own frame without the shell's navigation, search, account menu
+  or footer; "Skip for now" is gone; the steps' links to other pages are plain names.
+- Model access: no Skip; Next waits for a saved credential (one saved before the wizard opened
+  counts); while none is saved every `?step=` opens Model access. Analyze your computer stays
+  optional (under Advanced in Your profile, which keeps its Skip).
+- Journeys: `e2e/stack.ts` finishes the wizard through its route for every account it creates
+  (`finishWelcome`, was `skipWelcome`); `opportunities-o5` and `opportunities-o10` follow the new
+  flow.

@@ -188,6 +188,23 @@ choice made by the build that stands until the owner says otherwise.
   (a deviation from "nothing is written before the person reviews it", for additions in the
   wizard only). And "put the analyze the computer step under advenced in your profile step":
   the prompt lives under Advanced in Your profile, its answer pasted with the other files.
+- 2026-11-30, the wizard cannot be skipped (#931, #939): "pendant l'onboarding, je ne veux pas
+  pouvoir le passer, l'utilisateur est obligé de le faire". Asked about the two steps that could
+  be skipped, the owner chose: **Model access becomes required** (no agent works without a token
+  or a key): no Skip, its Next waits for a saved credential, one saved before the wizard opened
+  still counting, and no address opens a later step while none is saved; **Analyze your computer
+  stays optional within the wizard**, which must still be finished (it lives under Advanced in
+  Your profile, and Your profile keeps its "Skip this step"). So a signed in person whose wizard
+  is not done is sent to `/welcome` from every page of the app, deep links kept for the end;
+  "Skip for now" is gone and nothing leads out of the wizard but Sign out; the public pages and
+  the sign in pages are not guarded. The web guards the routes; the api refuses nothing new, and
+  the wizard's own steps keep their rules. Planner defaults the owner may change (UI8): "not
+  done" means a member (admins are still never held, 2026-10-20) without `completed_at` whose
+  profile is empty or who passed a step of the wizard, so an account whose profile was filled
+  before the wizard existed keeps the "Finish setting up" card (2026-10-21) instead of being
+  held; a `dismissed_at` recorded before no longer lets anyone out; a step's link to another page
+  (Search options, Fill my profile, Application settings, the converted CV) becomes its name in
+  plain text.
 
 ## Mail (2026-10-13; paused 2026-10-14 after M4)
 
