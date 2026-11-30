@@ -24,8 +24,8 @@ const BOTTOM_BAR = "calc(3.5rem + 1px + env(safe-area-inset-bottom))";
  * dark sidebar (the navigation, the search of postings, the next search) and the white content
  * panel, whose header holds the theme switch and the account menu. A phone (below `sm`): a header
  * with the app's name, the theme switch and the account menu (which then holds Profile and Admin
- * too), and a bottom tab bar. On every page, a toast says when one of the person's workflow runs ends, and
- * when the apply agent asks for them.
+ * too), and a bottom tab bar. On every page, a toast says when one of the person's workflow runs
+ * ends, and when the apply agent asks for them.
  */
 export function AppShell() {
   const { data: user } = useMe();
