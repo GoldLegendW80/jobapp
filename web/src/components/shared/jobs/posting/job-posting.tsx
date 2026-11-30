@@ -36,7 +36,8 @@ import { PostingMatch } from "./posting-match";
 import { PostingNotices } from "./posting-notices";
 import { ListedNotice } from "./listed-notice";
 
-/** What few people open: the posting's history and what an import brought, folded away. */
+/** What few people open: the posting's history and what an import brought, folded away; once
+ * opened it stays open on every posting, in this browser. */
 const RARE = "History and imported fields";
 
 /** The rhythm of Page between the header and the body, for the pane that has no Page. */
@@ -138,7 +139,7 @@ function JobDetailView({
         <OfferNotesSection job={job} />
         <NotesEditor key={job.id} job={job} save={save} />
         <FilesSection jobId={job.id} files={job.files} />
-        <AdvancedSection title={RARE}>
+        <AdvancedSection title={RARE} pageKey="posting-history">
           <PostingHistory job={job} />
           {legacy.length > 0 ? <ImportedFields fields={legacy} /> : null}
         </AdvancedSection>

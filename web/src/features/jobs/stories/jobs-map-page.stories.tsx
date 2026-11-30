@@ -20,7 +20,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The Map view of Jobs: the postings of the current filters on a world map, a pin per city or country their location names, the places listed beside it, and the locations no place matches. Route /jobs/map, under the same header, tabs and toolbar as the list, with the same filters in the address.",
+          "The Map view of Jobs: the postings of the current filters on a world map, a pin per city or country their location names, the places listed beside it with the action said (pick a place to see its postings), and the locations no place matches, in cards of the new look. Route /jobs/map, under the same header, tabs and toolbar as the list, with the same filters in the address.",
       },
     },
   },
