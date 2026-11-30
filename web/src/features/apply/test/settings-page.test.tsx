@@ -382,6 +382,48 @@ describe("the Applications page", () => {
     expect(screen.getByRole("radio", { name: "Review first" })).toBeChecked();
   });
 
+  it("says the settings at a glance first, as saved", async () => {
+    fakeSettings({ mode_after_like: "full_auto", paused: true, min_fit: 72 });
+    fakeCaps([]);
+    fakeBank([]);
+    await openPage();
+    const glance = screen.getByRole("region", {
+      name: "Your application settings at a glance",
+    });
+    expect(
+      [...glance.querySelectorAll("[data-slot=key-figure]")].map(
+        (one) => one.textContent,
+      ),
+    ).toEqual([
+      "When you click ApplySent for you",
+      "After a LikeFull autoSent from your first Like",
+      "Automatic applicationsPaused",
+      "Full auto applies from72fit score, 0 to 100",
+    ]);
+    // It comes before every group of settings.
+    const first = screen.getAllByRole("heading", { level: 2 })[0];
+    expect(
+      glance.compareDocumentPosition(first as Node) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(glance.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("says the assistant fills a form the app does not know, in Full auto", async () => {
+    fakeSettings({ mode_after_like: "full_auto" });
+    fakeCaps([]);
+    fakeBank([]);
+    await openPage();
+    expect(
+      screen.getByRole("region", { name: "Full auto is on" }),
+    ).toHaveTextContent(
+      "A form the app does not know is filled by the assistant, then checked and sent the same way.",
+    );
+    expect(
+      screen.getByRole("radio", { name: "Full auto" }),
+    ).toHaveAccessibleDescription(/from your first Like/);
+  });
+
   it("speaks of no rehearsal and no hold once Full auto is on", async () => {
     fakeSettings({ mode_after_like: "full_auto" });
     fakeCaps([]);
