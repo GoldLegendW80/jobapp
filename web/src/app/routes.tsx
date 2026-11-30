@@ -142,6 +142,11 @@ const WelcomePage = lazy(() =>
     default: m.WelcomePage,
   })),
 );
+const OverviewPage = lazy(() =>
+  import("@/features/overview/pages/overview-page").then((m) => ({
+    default: m.OverviewPage,
+  })),
+);
 const ProfilePage = lazy(() =>
   import("@/features/profile/pages/profile-page").then((m) => ({
     default: m.ProfilePage,
@@ -193,6 +198,7 @@ export const routes: RouteObject[] = [
               </OnboardingGate>
             ),
             children: [
+              { path: "overview", element: <OverviewPage /> },
               { path: "jobs", element: <JobsPage /> },
               { path: "jobs/map", element: <JobsMapPage /> },
               { path: "jobs/insights", element: <InsightsPage /> },

@@ -17,7 +17,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "One family, Instrument Sans: a precise, slightly narrow grotesk, so long job titles and dense lists keep their line. Headings are medium (500), never bold: hierarchy comes from size first, then weight, never from a second typeface, color or capitals. Numbers that are compared (fit, pay, counts, times) use tabular figures; this face keeps commas, points and colons narrow when it does.",
+          "One family, Outfit (400, 500, 600 and 700), served by the app itself: a round geometric sans. A page title is 30 px semibold, a card title 18 to 20 px, a key figure 26 to 32 px semibold, body text 15 px, secondary text in the muted grey. Hierarchy comes from size first, then weight, never from a second typeface or color; small capitals only for the sidebar's group labels. Numbers that are compared (fit, pay, counts, times) use tabular figures; this face keeps commas, points and colons narrow when it does.",
       },
     },
   },

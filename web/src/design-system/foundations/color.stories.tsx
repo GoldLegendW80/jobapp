@@ -12,7 +12,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Neutral greys carry the app: a grey canvas, white cards, near-black for the action. One orange is spent on what matters: the featured figure, a chart, progress, a count that waits. Focus is a neutral ring, so it never reads as an error. Meaning colors say how a posting or an application is doing, always with words beside them. Switch the theme in the toolbar: every ratio is measured live.",
+          "Neutral greys carry the app: a light grey ground, the dark frame and sidebar, a white panel and white cards, near-black for the action. One yellow is spent on what matters, always under dark text: the current section, a chart, progress, a count that waits. Focus is a neutral ring on the panel and a yellow one on the dark sidebar, so it never reads as an error. Meaning colors say how a posting or an application is doing, always with words beside them. Switch the theme in the toolbar: every ratio is measured live.",
       },
     },
   },
@@ -22,7 +22,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const ROLES = [
-  ["Canvas", "The grey every screen sits on", "background", "foreground"],
+  ["Ground", "The light grey around the frame", "canvas", "foreground"],
+  ["Panel", "The white panel every page sits on", "background", "foreground"],
   ["Card", "Postings, panels, forms", "card", "card-foreground"],
   ["Popover", "Menus, tooltips, dialogs", "popover", "popover-foreground"],
   ["Primary", "The one action of a group", "primary", "primary-foreground"],
@@ -36,9 +37,33 @@ const ROLES = [
   ["Accent", "Hovered rows and menu items", "accent", "accent-foreground"],
   [
     "Brand",
-    "The featured figure, charts, progress",
+    "The yellow: charts, progress, counts",
     "brand",
     "brand-foreground",
+  ],
+  [
+    "Sidebar",
+    "The dark frame and its navigation",
+    "sidebar",
+    "sidebar-foreground",
+  ],
+  [
+    "Sidebar label",
+    "Group labels, the next search's time",
+    "sidebar",
+    "sidebar-muted-foreground",
+  ],
+  [
+    "Sidebar field",
+    "The search, the next search card",
+    "sidebar-muted",
+    "sidebar-foreground",
+  ],
+  [
+    "Current section",
+    "The yellow pill of the sidebar",
+    "sidebar-accent",
+    "sidebar-accent-foreground",
   ],
   [
     "Mark",
@@ -139,7 +164,7 @@ export const Meaning: Story = {
   ),
 };
 
-/** The soft orange mark: a skill that matches the profile, the sentence a proposal quotes, a CV that is ready, selected text. Never for decoration or a button. */
+/** The soft yellow mark: a skill that matches the profile, the sentence a proposal quotes, a CV that is ready, selected text. Never for decoration or a button. */
 export const Mark: Story = {
   render: () => (
     <div className="flex max-w-prose flex-col gap-4">
@@ -170,7 +195,8 @@ export const Palette: Story = {
           [
             "Canvas and text",
             [
-              ["background", "Canvas"],
+              ["canvas", "Ground"],
+              ["background", "Panel"],
               ["card", "Cards, dialogs"],
               ["foreground", "All body text"],
               ["muted-foreground", "Secondary text"],
@@ -180,10 +206,22 @@ export const Palette: Story = {
             "Accent",
             [
               ["primary", "The action"],
-              ["brand", "Orange"],
+              ["brand", "Yellow"],
               ["ring", "Focus ring"],
               ["secondary", "Grey pill"],
               ["accent", "Hover"],
+            ],
+          ],
+          [
+            "Sidebar",
+            [
+              ["frame", "The dark frame"],
+              ["sidebar", "Sidebar"],
+              ["sidebar-muted", "Search field, next search"],
+              ["sidebar-muted-foreground", "Group labels"],
+              ["sidebar-border", "Shortcut, hairlines"],
+              ["sidebar-accent", "Current section"],
+              ["sidebar-ring", "Focus on the dark"],
             ],
           ],
           [

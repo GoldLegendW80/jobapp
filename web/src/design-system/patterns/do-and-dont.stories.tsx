@@ -106,11 +106,11 @@ export const WordsNotColorAlone: Story = {
   ),
 };
 
-/** Orange means "this matters". Spent on every button, it stops meaning anything. */
-export const OrangeIsRare: Story = {
+/** Yellow means "this matters". Spent on every button, it stops meaning anything. */
+export const YellowIsRare: Story = {
   render: () => (
     <Pair
-      rule="Orange marks what matters, never an ordinary action"
+      rule="Yellow marks what matters, never an ordinary action"
       good={
         <>
           <Button>Apply</Button>

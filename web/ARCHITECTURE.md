@@ -22,7 +22,7 @@ src/
     app.tsx               the router
     routes.tsx            every route; each page is loaded on demand (React.lazy)
     root-layout.tsx       what every page shares: session, tooltips, toasts, scroll
-    layouts/              the signed in frame: header, navigation, user menu, phone tab bar
+    layouts/              the signed in frame: dark frame, sidebar, header, theme, user menu, phone tab bar
     test/                 the tests of app/
   components/
     ui/                   shadcn primitives, restyled by the design system

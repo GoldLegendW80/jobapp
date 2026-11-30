@@ -1,12 +1,16 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/instrument-sans";
+@import "@fontsource/outfit/400.css";
+@import "@fontsource/outfit/500.css";
+@import "@fontsource/outfit/600.css";
+@import "@fontsource/outfit/700.css";
 /* Storybook runs Vite from another root, where automatic detection misses this folder. */
 @source "./";
 
 /*
  * The jobapp design system: tokens below, documented in Storybook (pnpm storybook, Foundations).
- * A calm grey canvas, white cards, near-black for the action, one orange for what matters.
+ * A dark frame with its sidebar on a light grey ground, a white panel, near-black for the action,
+ * one yellow for what matters.
  * Dark mode follows the operating system unless <html data-theme> pins a theme (Storybook's toolbar).
  */
 @custom-variant dark {
@@ -37,37 +41,42 @@
 @custom-variant focus-visible (&:focus-visible, &[data-preview~="focus"]);
 @custom-variant active (&:active, &[data-preview~="active"]);
 
+/* The new look (#931): a light grey ground, the app in one dark frame holding a dark sidebar and a
+   white content panel; near-black text, one yellow accent with dark text on it. */
 :root {
   color-scheme: light;
-  --radius: 1rem;
+  --radius: 0.875rem;
 
-  /* Canvas and cards */
-  --background: oklch(0.965 0 0);
-  --foreground: oklch(0.22 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0 0);
+  /* The ground around the frame, the frame and its sidebar, and the content panel inside it */
+  --canvas: #eceef2;
+  --frame: #151515;
+  --background: #ffffff;
+  --foreground: #151515;
+  --card: #ffffff;
+  --card-foreground: #151515;
+  --popover: #ffffff;
+  --popover-foreground: #151515;
 
   /* Near-black is the action: the primary button, the active tab */
-  --primary: oklch(0.22 0 0);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.945 0 0);
-  --secondary-foreground: oklch(0.22 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.5 0 0);
-  --accent: oklch(0.95 0 0);
-  --accent-foreground: oklch(0.22 0 0);
-  --border: oklch(0.925 0 0);
-  --input: oklch(0.66 0 0);
+  --primary: #151515;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f3f5;
+  --secondary-foreground: #151515;
+  --muted: #f4f4f6;
+  --muted-foreground: #5f636b;
+  --accent: #f2f3f5;
+  --accent-foreground: #151515;
+  --border: #e6e7eb;
+  --input: #8a8e96;
 
-  /* Orange, spent on what matters: the featured figure, charts, progress, counts that wait */
-  --brand: oklch(0.585 0.19 35);
-  --brand-foreground: oklch(1 0 0);
+  /* Yellow, spent on what matters: the active section, charts, progress, counts that wait.
+     Always dark text on it; never yellow text on a light ground. */
+  --brand: #ffd60a;
+  --brand-foreground: #151515;
   /* Neutral, so a focused field never reads as an invalid (red) one */
   --ring: oklch(0.45 0 0);
 
-  /* Meaning: each reads at 4.5:1 as text on the canvas, on a card, and on its own 10% tint over either */
+  /* Meaning: each reads at 4.5:1 as text on the panel, on a card, and on its own 10% tint over either */
   --destructive: oklch(0.52 0.2 25);
   --destructive-foreground: oklch(1 0 0);
   --success: oklch(0.49 0.13 152);
@@ -78,9 +87,20 @@
   --info: oklch(0.5 0.14 255);
   --info-foreground: oklch(1 0 0);
 
-  /* A soft orange mark: matched skills, cited quotes, selected text, a CV that is ready */
-  --highlight: oklch(0.93 0.05 45);
-  --highlight-foreground: oklch(0.22 0 0);
+  /* A soft yellow mark: matched skills, cited quotes, selected text, a CV that is ready */
+  --highlight: #fff1a8;
+  --highlight-foreground: #151515;
+
+  /* The dark sidebar: its text, its quiet surfaces (the search field, the next search), its labels,
+     the yellow pill of the current section, and a yellow focus ring that shows on the dark */
+  --sidebar: #151515;
+  --sidebar-foreground: #f4f4f5;
+  --sidebar-muted: #26262a;
+  --sidebar-muted-foreground: #a1a1aa;
+  --sidebar-border: #3a3a3d;
+  --sidebar-accent: #ffd60a;
+  --sidebar-accent-foreground: #151515;
+  --sidebar-ring: #ffd60a;
 
   --shadow-ink: oklch(0 0 0 / 0.08);
 }
@@ -88,24 +108,26 @@
 :root {
   @variant dark {
     color-scheme: dark;
-    --background: oklch(0.17 0 0);
-    --foreground: oklch(0.96 0 0);
-    --card: oklch(0.215 0 0);
-    --card-foreground: oklch(0.96 0 0);
-    --popover: oklch(0.24 0 0);
-    --popover-foreground: oklch(0.96 0 0);
-    --primary: oklch(0.96 0 0);
-    --primary-foreground: oklch(0.17 0 0);
-    --secondary: oklch(0.27 0 0);
-    --secondary-foreground: oklch(0.96 0 0);
-    --muted: oklch(0.25 0 0);
-    --muted-foreground: oklch(0.72 0 0);
-    --accent: oklch(0.28 0 0);
-    --accent-foreground: oklch(0.96 0 0);
-    --border: oklch(0.29 0 0);
-    --input: oklch(0.5 0 0);
-    --brand: oklch(0.7 0.18 40);
-    --brand-foreground: oklch(0.17 0 0);
+    --canvas: #08080a;
+    --frame: #151515;
+    --background: #1e1e21;
+    --foreground: #f4f4f5;
+    --card: #1e1e21;
+    --card-foreground: #f4f4f5;
+    --popover: #26262a;
+    --popover-foreground: #f4f4f5;
+    --primary: #f4f4f5;
+    --primary-foreground: #151515;
+    --secondary: #2c2c31;
+    --secondary-foreground: #f4f4f5;
+    --muted: #27272b;
+    --muted-foreground: #a8a8b0;
+    --accent: #2c2c31;
+    --accent-foreground: #f4f4f5;
+    --border: #34343a;
+    --input: #74747c;
+    --brand: #ffd60a;
+    --brand-foreground: #151515;
     --ring: oklch(0.72 0 0);
     --destructive: oklch(0.7 0.18 25);
     --destructive-foreground: oklch(0.17 0 0);
@@ -116,16 +138,24 @@
     --warning-muted: oklch(0.32 0.06 70 / 50%);
     --info: oklch(0.75 0.12 255);
     --info-foreground: oklch(0.17 0 0);
-    --highlight: oklch(0.36 0.08 45);
-    --highlight-foreground: oklch(0.96 0 0);
+    --highlight: #5a4a00;
+    --highlight-foreground: #f4f4f5;
+    --sidebar: #151515;
+    --sidebar-foreground: #f4f4f5;
+    --sidebar-muted: #26262a;
+    --sidebar-muted-foreground: #a1a1aa;
+    --sidebar-border: #3a3a3d;
+    --sidebar-accent: #ffd60a;
+    --sidebar-accent-foreground: #151515;
+    --sidebar-ring: #ffd60a;
     --shadow-ink: oklch(0 0 0 / 0.5);
   }
 }
 
 @theme {
-  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
 
-  /* Depth: cards are white on the grey canvas, without border or shadow; only what floats casts one. */
+  /* Depth: cards are white on the white panel with a hairline border; only what floats casts a shadow. */
   --shadow-xs: 0 0 #0000;
   --shadow-sm: 0 1px 2px var(--shadow-ink);
   --shadow-md: 0 6px 16px -4px var(--shadow-ink), 0 1px 2px var(--shadow-ink);
@@ -143,6 +173,8 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
+  --color-canvas: var(--canvas);
+  --color-frame: var(--frame);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -173,6 +205,14 @@
   --color-brand-foreground: var(--brand-foreground);
   --color-highlight: var(--highlight);
   --color-highlight-foreground: var(--highlight-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-muted-foreground: var(--sidebar-muted-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-ring: var(--sidebar-ring);
 }
 
 @layer base {
@@ -180,7 +220,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background font-sans text-foreground antialiased;
+    @apply bg-canvas font-sans text-foreground antialiased;
   }
   h1,
   h2,
