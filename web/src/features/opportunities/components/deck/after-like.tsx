@@ -41,17 +41,19 @@ export function AfterLike({ mode }: { mode: Mode }) {
       >
         <Icon className="size-4" />
       </span>
-      <div className="flex min-w-0 flex-col gap-1">
-        <p className="text-[15px] font-semibold">{MODE_HEADLINES[mode]}</p>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <p className="text-[15px] font-semibold">{MODE_HEADLINES[mode]}</p>
+          <Link
+            to="/settings/applications"
+            className="text-sm font-medium underline underline-offset-4 hover:text-foreground"
+          >
+            {WORDING.changeTheMode}
+          </Link>
+        </div>
         <p className="text-[13px] leading-snug text-muted-foreground sm:text-sm">
           {MODE_SENTENCES[mode]}
         </p>
-        <Link
-          to="/settings/applications"
-          className="w-fit text-sm font-medium underline underline-offset-4 hover:text-foreground"
-        >
-          {WORDING.changeTheMode}
-        </Link>
       </div>
     </section>
   );

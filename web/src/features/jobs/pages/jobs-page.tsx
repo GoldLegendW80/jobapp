@@ -49,9 +49,9 @@ import { useSelection } from "../hooks/use-selection";
 /** Below Tailwind's `lg` (1024px): the list alone, without the detail pane. */
 const NARROW_QUERY = "(max-width: 1023px)";
 
-/** The panes take what the panel leaves under the toolbar, 30rem at least; the group is laid over
+/** The panes take what the panel leaves under the toolbar, 24rem at least; the group is laid over
  * the box so its content never stretches the box. */
-const PANES = "relative min-h-[30rem] flex-1";
+const PANES = "relative min-h-[24rem] flex-1";
 
 /**
  * /jobs, the home page, the List view of Jobs: a toolbar (search, status toggles with their
