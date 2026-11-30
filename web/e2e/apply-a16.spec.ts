@@ -314,7 +314,7 @@ test("unknown questions and expired sign-in go to review, company links use thei
 });
 
 test("a checkpoint pauses LinkedIn for seven days and the card says the form needs the person", async () => {
-  // The move of held work to review is tested in api/tests/apply/test_a16_linkedin.py::test_checkpoint_commits_seven_day_pause_and_moves_held_to_review.
+  // The move of held work to review is covered by the api test of the checkpoint in tests/apply.
   const checkpoint = await posting(4100000110, "checkpoint");
   expect(
     (
