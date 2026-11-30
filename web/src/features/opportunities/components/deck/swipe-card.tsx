@@ -512,7 +512,7 @@ export function SwipeCard({
         aria-hidden="true"
         data-stamp="like"
         style={{ opacity: 0 }}
-        className="pointer-events-none absolute top-7 left-6 -rotate-12 rounded-xl border-[3px] border-brand bg-card/80 px-3 py-0.5 text-3xl font-bold text-brand backdrop-blur-sm"
+        className="pointer-events-none absolute top-7 left-6 -rotate-12 rounded-xl border-[3px] border-brand-foreground bg-brand px-3 py-0.5 text-3xl font-bold text-brand-foreground"
       >
         {WORDING.like}
       </div>

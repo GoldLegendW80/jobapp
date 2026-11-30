@@ -3,12 +3,24 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { formatDateTime } from "@/lib/format";
 import { admin, fakeSession, member } from "@/test/auth";
 import { phoneScreen } from "@/test/media";
 import { renderApp } from "@/test/render";
+import { makeSearch } from "@/test/searches";
 import { server } from "@/test/server";
 
-const TABS = ["Jobs", "Discover", "Applications", "Profile", "Activity"];
+const TABS = ["Jobs", "Discover", "Applications", "Activity", "Profile"];
+const SIDEBAR = [
+  "Overview",
+  "Jobs",
+  "Discover",
+  "Applications",
+  "Activity",
+  "Profile",
+  "Search settings",
+  "Applying",
+];
 
 const mainNav = () => screen.getByRole("navigation", { name: "Main" });
 const tabs = () =>
@@ -28,14 +40,24 @@ async function openJobs(path = "/jobs") {
 }
 
 describe("the shell on a wide screen", () => {
-  it("keeps the main navigation in the header, with no bottom bar", async () => {
+  it("keeps the main navigation in the sidebar, in its two groups, with no bottom bar", async () => {
     fakeSession(member);
     await openJobs();
     expect(screen.getAllByRole("navigation", { name: "Main" })).toHaveLength(1);
-    expect(within(screen.getByRole("banner")).getByRole("navigation")).toBe(
-      mainNav(),
-    );
-    expect(tabs()).toEqual(TABS);
+    expect(
+      within(screen.getByRole("banner")).queryByRole("navigation"),
+    ).not.toBeInTheDocument();
+    expect(tabs()).toEqual(SIDEBAR);
+    expect(
+      within(
+        within(mainNav()).getByRole("group", { name: "Search" }),
+      ).getAllByRole("link"),
+    ).toHaveLength(5);
+    expect(
+      within(
+        within(mainNav()).getByRole("group", { name: "Settings" }),
+      ).getAllByRole("link"),
+    ).toHaveLength(3);
     expect(
       screen
         .getByRole("main")
@@ -43,7 +65,7 @@ describe("the shell on a wide screen", () => {
     ).toBe("");
   });
 
-  it("has Activity in the main navigation, not in the account menu, and Admin in the header", async () => {
+  it("has Activity in the main navigation, not in the account menu, and Admin in the sidebar", async () => {
     fakeSession(admin);
     const user = userEvent.setup();
     await openJobs();
@@ -125,7 +147,7 @@ describe("the shell on a wide screen", () => {
 });
 
 describe("the shell on a phone", () => {
-  it("shows a bottom tab bar with the four main pages, and no navigation in the header", async () => {
+  it("shows a bottom tab bar with five pages, and no navigation or sidebar in the header", async () => {
     phoneScreen();
     fakeSession(admin);
     await openJobs();
@@ -137,8 +159,11 @@ describe("the shell on a phone", () => {
     ).toBeVisible();
     expect(screen.getAllByRole("navigation", { name: "Main" })).toHaveLength(1);
     expect(banner).not.toContainElement(mainNav());
-    // Admin is in the account menu on a phone, never in the bar.
+    // Admin is in the account menu on a phone, never in the bar; no sidebar.
     expect(tabs()).toEqual(TABS);
+    expect(
+      screen.queryByRole("searchbox", { name: "Search jobs" }),
+    ).not.toBeInTheDocument();
   });
 
   it("marks the current page in the bar, and moves it on a tap", async () => {
@@ -234,7 +259,7 @@ describe("the shell on a phone", () => {
     const user = userEvent.setup();
     await openJobs();
     const order: string[] = [];
-    for (let i = 0; i < 3 + TABS.length; i += 1) {
+    for (let i = 0; i < 4 + TABS.length; i += 1) {
       await user.tab();
       const focused = document.activeElement as HTMLElement;
       order.push(focused.getAttribute("aria-label") ?? focused.textContent);
@@ -242,6 +267,7 @@ describe("the shell on a phone", () => {
     expect(order).toEqual([
       "Skip to content",
       "jobapp",
+      "Theme, as the system",
       expect.stringMatching(/^Account menu/),
       ...TABS,
     ]);
@@ -260,5 +286,142 @@ describe("the shell on a phone", () => {
       "env(safe-area-inset-bottom)",
     );
     expect(frame.className).toContain("pb-(--bottom-bar)");
+  });
+});
+
+describe("the sidebar", () => {
+  it("searches postings: the words open the Jobs list, which asks for them", async () => {
+    fakeSession(member);
+    const asked: (string | null)[] = [];
+    server.use(
+      http.get("*/api/jobs", ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get("q"));
+      }),
+    );
+    const user = userEvent.setup();
+    const { location } = renderApp("/activity");
+    await screen.findByRole("heading", { level: 1, name: "Activity" });
+    const search = screen.getByRole("searchbox", { name: "Search jobs" });
+    await user.type(search, "  data engineer {Enter}");
+    await waitFor(() => {
+      expect(location()).toBe("/jobs?q=data+engineer");
+    });
+    await waitFor(() => {
+      expect(asked).toContain("data engineer");
+    });
+    expect(search).toHaveValue("");
+  });
+
+  it("reaches the search with Ctrl K or Command K", async () => {
+    fakeSession(member);
+    const user = userEvent.setup();
+    await openJobs();
+    const search = screen.getByRole("searchbox", { name: "Search jobs" });
+    expect(search).not.toHaveFocus();
+    await user.keyboard("{Control>}k{/Control}");
+    expect(search).toHaveFocus();
+    search.blur();
+    await user.keyboard("{Meta>}k{/Meta}");
+    expect(search).toHaveFocus();
+  });
+
+  it("shows the search that runs next, the earliest of those scheduled", async () => {
+    fakeSession(member);
+    const schedule = (next_run: string | null, active = true) => ({
+      enabled: true,
+      days: ["monday"],
+      times: ["09:30"],
+      timezone: "Europe/Paris",
+      active,
+      next_run,
+    });
+    server.use(
+      http.get("*/api/jobs/searches", () =>
+        HttpResponse.json({
+          items: [
+            makeSearch(
+              "main",
+              "Main search",
+              {},
+              {
+                schedule: schedule("2026-12-03T08:30:00Z"),
+              },
+            ),
+            makeSearch(
+              "s1",
+              "Remote roles",
+              {},
+              {
+                schedule: schedule("2026-12-01T08:30:00Z"),
+              },
+            ),
+            makeSearch(
+              "s2",
+              "Paused search",
+              {},
+              {
+                schedule: schedule("2026-11-30T08:30:00Z", false),
+              },
+            ),
+          ],
+          running_sweep_id: null,
+        }),
+      ),
+    );
+    await openJobs();
+    const card = await screen.findByRole("region", { name: "Next search" });
+    expect(card).toHaveTextContent("Remote roles");
+    expect(card).toHaveTextContent(formatDateTime("2026-12-01T08:30:00Z"));
+    expect(
+      within(card).getByRole("link", { name: "Open your searches" }),
+    ).toHaveAttribute("href", "/jobs");
+  });
+
+  it("says when no search is scheduled", async () => {
+    fakeSession(member);
+    await openJobs();
+    const card = await screen.findByRole("region", { name: "Next search" });
+    expect(card).toHaveTextContent("None scheduled");
+    expect(
+      within(card).getByRole("link", { name: "Schedule a search" }),
+    ).toHaveAttribute("href", "/jobs");
+  });
+
+  it("marks Overview current on its placeholder page", async () => {
+    fakeSession(member);
+    renderApp("/overview");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Overview" }),
+    ).toBeInTheDocument();
+    expect(
+      within(mainNav()).getByRole("link", { name: "Overview" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Open Jobs" })).toHaveAttribute(
+      "href",
+      "/jobs",
+    );
+  });
+});
+
+describe("the theme switch", () => {
+  it("pins dark or light, keeps it for the next visit, and follows the system again", async () => {
+    fakeSession(member);
+    const user = userEvent.setup();
+    await openJobs();
+    const root = document.documentElement;
+    await user.click(
+      screen.getByRole("button", { name: "Theme, as the system" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "Dark" }),
+    );
+    expect(root).toHaveAttribute("data-theme", "dark");
+    expect(window.localStorage.getItem("jobapp.theme")).toBe("dark");
+    await user.click(screen.getByRole("button", { name: "Theme, dark" }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "As the system" }),
+    );
+    expect(root).not.toHaveAttribute("data-theme");
+    expect(window.localStorage.getItem("jobapp.theme")).toBeNull();
   });
 });

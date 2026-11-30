@@ -18,7 +18,7 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
         link: "text-primary underline-offset-4 hover:underline",
-        // A white control on the grey canvas: icon buttons and chips of the header.
+        // A white control on a grey ground: icon buttons and chips.
         surface: "bg-card text-card-foreground hover:bg-accent",
       },
       size: {

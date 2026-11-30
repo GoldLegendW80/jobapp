@@ -18,7 +18,7 @@ import { initials } from "./initials";
 
 /**
  * The account menu at the right of the header: Account, Settings, Admin for an admin on a phone
- * (a wide screen has it in the header), and Sign out. Activity is in the main navigation.
+ * (a wide screen has it in the sidebar), and Sign out. Activity is in the main navigation.
  */
 export function UserMenu({
   user,
@@ -34,16 +34,18 @@ export function UserMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="surface"
-          className="h-11 max-w-60 gap-2 pr-1.5 pl-1.5 sm:pr-4"
+          variant="ghost"
+          className="h-11 max-w-60 gap-2.5 pr-1.5 pl-1 sm:pr-4"
           aria-label={`Account menu, ${label}`}
         >
-          <Avatar aria-hidden="true">
-            <AvatarFallback className="text-xs font-medium">
+          <Avatar aria-hidden="true" className="size-9">
+            <AvatarFallback className="bg-frame text-xs font-semibold text-brand">
               {initials(user)}
             </AvatarFallback>
           </Avatar>
-          <span className="hidden truncate sm:inline">{label}</span>
+          <span className="hidden truncate text-[15px] font-semibold sm:inline">
+            {label}
+          </span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

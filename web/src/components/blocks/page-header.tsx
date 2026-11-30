@@ -59,12 +59,12 @@ export function PageHeader({
             id={titleId}
             ref={titleRef}
             tabIndex={titleRef ? -1 : undefined}
-            className="text-3xl font-medium tracking-tight outline-none [overflow-wrap:anywhere]"
+            className="text-[1.875rem] leading-tight font-semibold tracking-tight outline-none [overflow-wrap:anywhere]"
           >
             {title}
           </h1>
           {description ? (
-            <p className="max-w-prose text-sm text-muted-foreground">
+            <p className="max-w-prose text-[15px] text-muted-foreground">
               {description}
             </p>
           ) : null}

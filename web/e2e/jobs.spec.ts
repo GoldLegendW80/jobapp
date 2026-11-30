@@ -292,9 +292,12 @@ test("a new account starts empty, then holds the 433 rows with the CSV counts", 
     page.getByRole("heading", { level: 1, name: "Jobs" }),
   ).toBeVisible();
   await expect(page.getByText("No postings yet")).toBeVisible();
+  // The sidebar opens on Overview (UI1); Jobs, the home after sign in, is the current page.
+  const mainNav = page.getByRole("navigation", { name: "Main" });
+  await expect(mainNav.getByRole("link").first()).toHaveText("Overview");
   await expect(
-    page.getByRole("navigation", { name: "Main" }).getByRole("link").first(),
-  ).toHaveText("Jobs");
+    mainNav.getByRole("link", { name: "Jobs", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("contentinfo").getByRole("status")).toContainText(
     "Server reachable",
   );

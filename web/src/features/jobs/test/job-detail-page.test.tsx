@@ -652,7 +652,9 @@ describe("job detail", () => {
     let calls = 0;
     const job = makeDetail();
     server.use(
-      http.get("*/api/jobs/:id", () => {
+      // The shell's sidebar reads /api/jobs/searches: only the posting's own reads count.
+      http.get("*/api/jobs/:id", ({ params }) => {
+        if (params.id === "searches") return;
         calls += 1;
         return calls === 1
           ? HttpResponse.json({ detail: "boom" }, { status: 500 })

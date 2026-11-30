@@ -9,7 +9,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Soft and round, one rule: every action is a pill, fields are 12 px, cards 20 px, dialogs 24 px. Depth comes from white on grey: cards sit on the canvas without a border or a shadow, and only what floats above the page casts one.",
+          "Soft and round, one rule: every action is a pill, fields 10 px, cards 18 px, the content panel 22 px, the dark frame 28 px. Depth comes from a hairline: cards are white on the white panel with a 1 px border, and only what floats above the page casts a shadow.",
       },
     },
   },
@@ -19,18 +19,19 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const RADII = [
-  ["rounded-sm", "8px", "Menu items, Kbd, small tiles"],
-  ["rounded-md", "12px", "Input, Select, Textarea, menus, tooltips"],
-  ["rounded-lg", "16px", "Table, Alert, Empty, panels inside a card"],
-  ["rounded-xl", "20px", "Card"],
-  ["rounded-2xl", "24px", "Dialog, AlertDialog"],
+  ["rounded-sm", "6px", "Menu items, Kbd, a delta pill"],
+  ["rounded-md", "10px", "Input, Select, Textarea, menus, tooltips"],
+  ["rounded-lg", "14px", "Table, Alert, Empty, a sidebar item"],
+  ["rounded-xl", "18px", "Card, TitledCard, KeyFigure"],
+  ["rounded-2xl", "22px", "Dialog, AlertDialog, the content panel"],
+  ["rounded-[1.75rem]", "28px", "The dark frame"],
   ["rounded-full", "pill", "Button, Toggle, Tabs, Badge, Switch, Avatar"],
 ] as const;
 
 /** The same box at every step, with the components that use it. */
 export const Radius: Story = {
   render: () => (
-    <div className="grid gap-6 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid gap-6 sm:grid-cols-3 lg:grid-cols-7">
       {RADII.map(([token, value, users]) => (
         <figure key={token} className="flex flex-col gap-3">
           <div className={cn("h-20 border-2 border-primary bg-card", token)} />
