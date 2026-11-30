@@ -348,7 +348,7 @@ NAMED_OTHERWISE = [
     "Easy Apply", "Bewerbung starten", "Solliciteer direct", "Candidatura rápida",
     "Je suis intéressé", "Postuler en un clic", "Enviar", "Invia", "Inoltra", "Verstuur",
     "Verzenden", "Indienen", "Inscribirme en esta oferta", "Reageer direct", "OK", "Start",
-    "Aceptar", "続ける", "",
+    "Aceptar", "続ける", "", "Continue 提交", "Next ✉",
 ]  # fmt: skip
 
 
@@ -417,6 +417,8 @@ NAMES_OTHERWISE = [
     "No", "Show more", "See the offer", "Details", "Read more", "Mehr erfahren", "Back",
     "Retour", "C\u200bandidature", "Ｃａｎｄｉｄａｔｕｒｅ", "C\u0430ndidature", "CANDIDATURE",
     "candidature-simplifiee", "Quick-Apply", "Próximo", "Dalej", "Продолжить", "   ",
+    "Continue 提交", "Next 送信", "Suivant 応募する", "Continue (지원하기)", "Continuer إرسال",
+    "Siguiente שלח", "Review 申请", "Next ł", "Next ✉", "Continue 📨",
     "Next" + " " * 2000, "Next " * 300,
 ]  # fmt: skip
 

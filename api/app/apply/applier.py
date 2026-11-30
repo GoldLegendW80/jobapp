@@ -1878,13 +1878,20 @@ def spaced(name: str) -> str:
 
 
 STEP_NAMES = STEP_PHRASES | {spaced(name) for name in VIEW_NAMES}
+PLAIN_NAME = re.compile(r"[a-z0-9\s.,'\u2019:;!?()&/<>\u2192\u00bb\u203a\-]*")
 
 
 def names_a_step(name: str) -> bool:
     """A34: the name the snapshot gave a step act's button is, folded (case, accents, hidden
     characters, look alike letters) and spaced, one of STEP_PHRASES or VIEW_NAMES. Any other
-    name, an empty one or one the snapshot did not give is not (fail closed)."""
-    return len(name) <= NAME_READ and spaced(name) in STEP_NAMES
+    name, an empty one or one the snapshot did not give is not (fail closed); nor is a name
+    with a character the fold leaves outside plain Latin letters, digits and common punctuation
+    (a word in another script, a symbol, an emoji); the arrows of a next button are plain."""
+    return (
+        len(name) <= NAME_READ
+        and PLAIN_NAME.fullmatch(fold_seen(name)) is not None
+        and spaced(name) in STEP_NAMES
+    )
 
 
 def on_review_lease(db: Session, application: Application) -> bool:
