@@ -93,6 +93,66 @@ Full auto", "Full auto is on" and each card's article name stay).
 
 ## UI6: Profile, the CV pages, Fill, Templates, a posting's documents, Interview prep
 
+Issue #937. Depends on: UI1 (#932), merged. Branch `ui/UI6-profile`. Presentation only: no api
+change, every button does what it did, no feature removed; no version of a document is approved
+anywhere (owner, 2026-11-29, D33). No e2e selector changes: the headings, buttons and fields the
+journeys find keep their names.
+
+### `/profile` and its tabs
+
+- Jobs: see what the search, the CVs and the forms still lack, and fix it; keep each part of the
+  profile up to date.
+- Key information: how complete the profile is, and for each use (scoring postings, writing CVs,
+  filling forms) whether it is ready and what is missing, in words.
+- Main action: the fix of the first use that is not ready (Add your skills, Add your experience,
+  Add your contact details, ...), the primary button of the card that opens the page.
+- Layout: the card "What your profile still needs" first, above the tabs and at every width (it
+  was at the foot of the page on a phone): the share complete as a bar, then one row per use with
+  its state as a pill, what it lacks and its fix. Once every use is ready it shrinks to "Your
+  profile is ready" with the bar. The tabs (CVs, Experience, About you, Contact) under it.
+- Secondary: the person at a glance (photo, name, headline) and the link to Settings, Search stay
+  in the side rail; History, Export and Import stay under More actions.
+
+### `/profile/cv/:id`, one base CV
+
+- Jobs: read and change the CV every document for a posting starts from; make it the default.
+- Key information: whether it is the default, where it comes from, the version shown.
+- Main action: unchanged in place (Make default, or Rename for the default), the CV below.
+- Layout: a line on what the CV is for; Default as a pill in the accent beside its source.
+
+### `/profile/fill`
+
+- Jobs: give the agent what to read, start a run, then accept or refuse what it proposes.
+- Key information: the step the person is at, and their documents.
+- Main action: the step's own (Choose files, Start, Accept).
+- Kept as it was: the stepper already puts the step and its one action first, and the documents
+  sit beside it; it takes the new look from UI1's tokens.
+
+### `/documents/templates`
+
+- Jobs: compare the looks a CV and its letter can take; choose one for a document.
+- Key information: each template's preview, name and what helps choose (columns, photo, easy for
+  hiring software to read).
+- Main action: opened from a document, Use on a template; opened alone, Open my CVs in the
+  header, since a look is chosen from a document.
+
+### `/jobs/:id/documents/:kind`
+
+- Jobs: read the CV or letter written for a posting; change it by hand or through the chat.
+- Key information: the version shown and whether it is the latest, which is the one an
+  application sends.
+- Main action: Download PDF, first in the header.
+- Layout: a line under the title says the latest version is the one an application sends.
+
+### `/jobs/:id/interview`
+
+- Jobs: get ready for an interview at this posting; practise answering.
+- Key information: how many questions to expect, gaps, stories and questions to ask, at a glance.
+- Main action: Start practice, which now opens the side rail and comes first on a phone (it was
+  last, under the Debrief).
+- Layout: a line on what the page is for; four key figures; then the questions, the gaps, the
+  stories, the questions to ask and the Debrief as before.
+
 ## UI7: Activity, a workflow run, Account, Search settings, Admin, the pages before sign in
 
 ## UI8: the onboarding wizard in the new look, and no way to leave it before it is done

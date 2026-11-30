@@ -5,8 +5,9 @@
  * education), About you (the skills, the answers and the facts, as text; without a model key the
  * skills and the answers are forms), Contact (the identity form, with the languages and the
  * photo). Advanced matching is gone (owner, 2026-11-08): skills stored as regular expressions
- * keep scoring, and About you says they stay. The side rail is the person at a glance and what the
- * profile is Ready for. History, Export and Import are under More actions. The search is in Settings, Search. Each
+ * keep scoring, and About you says they stay. What the profile still lacks for each use, with the
+ * fix, opens the page above the tabs; the side rail is the person at a glance. History,
+ * Export and Import are under More actions. The search is in Settings, Search. Each
  * form saves on its own; leaving a tab or the page with one unsaved asks first.
  */
 import { FileUp } from "lucide-react";
@@ -29,6 +30,7 @@ import { AboutDocument } from "../components/about-document";
 import { ExperienceForm } from "../components/experience-form";
 import { IdentityForm } from "../components/identity-form";
 import { ProfileMenu } from "../components/profile-menu";
+import { ProfileNeeds } from "../components/profile-needs";
 import { ProfileRail } from "../components/profile-rail";
 import { YourCvs } from "../components/your-cvs";
 import { ABOUT_WORDS } from "../helpers/about-words";
@@ -154,6 +156,7 @@ function OneProfilePage() {
         }
       />
       <PageBody aside={<ProfileRail profile={profile} />}>
+        <ProfileNeeds profile={profile} />
         <PageTabs label="Parts of your profile" tabs={TABS}>
           {tab === "cvs" ? (
             <Anchor id={PROFILE_ANCHORS.cvs}>
@@ -207,7 +210,7 @@ function OneProfilePage() {
   );
 }
 
-/** Where Ready for and the links of the page land, clear of the shell's sticky header. */
+/** Where the fixes of What your profile still needs and the links of the page land, clear of the shell's sticky header. */
 function Anchor({ id, children }: { id: string; children: ReactNode }) {
   return (
     <div id={id} className="scroll-mt-24">
