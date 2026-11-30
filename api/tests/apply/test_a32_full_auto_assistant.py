@@ -545,7 +545,6 @@ def _ceiling(db: Session, person: Person) -> None:
         (_outside, "outside_criteria"),
         (_passed, "passed"),
         (_never, "never_apply_role"),
-        (_ceiling, "safety_ceiling"),
     ],
 )
 def test_a_parked_item_the_decision_would_refuse_is_kept_and_costs_no_fill(
@@ -566,6 +565,23 @@ def test_a_parked_item_the_decision_would_refuse_is_kept_and_costs_no_fill(
     marks = [e.data.get("code") for e in events(db, app_id) if e.kind == assistant.KEPT]
     assert marks == [code]
     assert assistant.TAKEN not in kinds(db, app_id)
+
+
+def test_a_parked_item_refused_by_a_ceiling_that_lifts_is_left_unmarked_then_taken(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    turn_on(db, person_a)
+    app_id = started(db, person_a)
+    parked(factory, app_id)
+    _ceiling(db, person_a)
+    db.commit()
+    wake(factory, AT + timedelta(days=1))
+    assert not {assistant.TAKEN, assistant.KEPT} & set(kinds(db, app_id))
+    assert application(db, app_id).state is State.needs_person
+    # The day's ceiling is over within the Like's 7 days: a later tick reads it again.
+    wake(factory, AT + timedelta(days=3))
+    assert assistant.TAKEN in kinds(db, app_id)
+    assert assistant.KEPT not in kinds(db, app_id)
 
 
 def test_a_parked_item_of_a_paused_person_waits_for_the_resume(

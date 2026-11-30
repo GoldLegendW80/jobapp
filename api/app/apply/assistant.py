@@ -21,9 +21,12 @@ Full auto's rehearsals and its hold ("Browser and apply").
   rehearsal or not, `needs_person` with `no_adapter`, handed to Review first with that code, never
   an e-mail application) goes back to Full auto and `queued` with TAKEN, the same way, once the
   decision's checks that no fill changes passed (`refusal`), so a refused one costs no fill. Any
-  other is marked KEPT with why, and stays as it is. Each event marks it read: a second tick moves
-  nothing. A cancelled or ended one is never read, nor a rehearsal still waiting for its answer
-  (`rehearsed`): it keeps its Yes and No (the orchestrator, round 2 of the review of #930).
+  other is marked KEPT with why, and stays as it is, unless the refusal can lift within the
+  Like's 7 days (`TRANSIENT`: the person's pause, a company cap window, LinkedIn's pause, the
+  day's ceiling): then it stays unmarked and a later tick reads it again.
+  Each event marks it read: a second tick moves nothing. A cancelled or ended one is never read,
+  nor a rehearsal still waiting for its answer (`rehearsed`):
+  it keeps its Yes and No (the orchestrator, round 2 of the review of #930).
 
 Nothing of a value goes into a log or an event: ids and codes.
 """
@@ -44,6 +47,17 @@ logger = logging.getLogger(__name__)
 
 TAKEN = "agent_full_auto"  # confirm.FULL_AUTO_EVENT
 KEPT = "assistant_kept"
+# Refusals that can lift within the Like's 7 days: the item stays unmarked and is read again.
+TRANSIENT = frozenset(
+    {
+        "paused_by_you",
+        "company_cap",
+        "company_cap_role",
+        "safety_ceiling",
+        "linkedin_off",
+        "linkedin_paused",
+    }
+)
 PARKED = "no_adapter"
 
 
@@ -174,8 +188,8 @@ def wake_one(
     application.mode = Mode.full_auto
     if (code := refusal(db, application, posting, now)) is not None:
         application.mode = Mode.review
-        if code == "paused_by_you":
-            return None  # the person's pause: read again at a later tick, the Like's 7 days apart
+        if code in TRANSIENT:
+            return None  # read again at a later tick, until the Like's 7 days end
         gate._event(db, application, KEPT, now, code=code)
         return KEPT
     states.move(application, State.queued, now)
