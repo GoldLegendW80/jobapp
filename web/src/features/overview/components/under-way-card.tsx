@@ -23,7 +23,7 @@ export function UnderWayCard() {
       title="Applications under way"
       action={
         <Button asChild variant="outline" className="h-11">
-          <Link to="/applications">Applications</Link>
+          <Link to="/applications">See all</Link>
         </Button>
       }
     >

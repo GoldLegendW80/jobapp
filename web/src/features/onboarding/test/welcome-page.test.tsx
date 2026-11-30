@@ -302,7 +302,8 @@ describe("the first login redirect", () => {
     fakeSession(member);
     fakeProfile(null);
     fakeOnboarding();
-    const first = renderApp("/jobs");
+    // The home: no page to come back to after the wizard.
+    const first = renderApp("/overview");
     await waitFor(() => {
       expect(first.location()).toBe("/welcome");
     });

@@ -15,6 +15,12 @@ import { makeSearch } from "@/test/searches";
 import { server } from "@/test/server";
 
 const HOUR = 60 * 60 * 1000;
+/** 08:30 UTC, `days` after the day of `now`: a scheduled run's time. */
+const morning = (now: number, days: number) => {
+  const day = new Date(now + days * 24 * HOUR);
+  day.setUTCHours(8, 30, 0, 0);
+  return day.toISOString();
+};
 const at = (now: number, hours: number) =>
   new Date(now + hours * HOUR).toISOString();
 
@@ -146,13 +152,13 @@ export function overviewSearches(now: number): SavedSearch[] {
         schedule: {
           ...schedule,
           days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
-          next_run: at(now, 16),
+          next_run: morning(now, 1),
         },
       },
     ),
     {
       ...REMOTE,
-      schedule: { ...schedule, days: ["monday"], next_run: at(now, 64) },
+      schedule: { ...schedule, days: ["monday"], next_run: morning(now, 3) },
     },
   ];
 }
@@ -303,7 +309,7 @@ export function fakeOverview(now = Date.now()) {
   );
 }
 
-/** A new account: nothing found, nothing scheduled, no application, no run. */
+/** A new account: nothing found, nothing scheduled, no application, no run (the default fakes). */
 export function fakeEmptyOverview() {
   server.use(
     http.get("*/api/apply/queue", () =>

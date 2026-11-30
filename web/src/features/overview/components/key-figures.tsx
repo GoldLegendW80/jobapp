@@ -105,7 +105,7 @@ export function KeyFigures({ now }: { now: Date }) {
       <h2 id={id} className="sr-only">
         Key figures
       </h2>
-      <ul className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-3 sm:gap-3.5 xl:grid-cols-4">
         {figures.map((figure) => (
           <li key={figure.label} className="flex">
             <Link

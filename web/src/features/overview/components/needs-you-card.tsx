@@ -82,11 +82,8 @@ export function NeedsYouCard({ now }: { now: number }) {
               action={
                 <Button asChild variant="outline" className="h-11">
                   <Link to={`/activity/runs/${run.id}`}>
-                    See why
-                    <span className="sr-only">
-                      {" "}
-                      {run.workflow_title} failed
-                    </span>
+                    See why{" "}
+                    <span className="sr-only">{run.workflow_title} failed</span>
                   </Link>
                 </Button>
               }

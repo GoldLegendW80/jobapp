@@ -251,7 +251,7 @@ test("the CLI link sets up the admin, who lands signed in on /", async ({
   await page
     .getByRole("button", { name: /Create account|Save password/ })
     .click();
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/overview$/);
   await expect(menuButton(page)).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Main" }).getByRole("link", {
@@ -294,13 +294,15 @@ test("sign out lands on /login and the back button shows nothing protected", asy
     page.getByRole("heading", { name: "Admin", level: 1 }),
   ).toBeVisible();
   await signOut(page);
-  // History: /login was replaced by /jobs on sign in (/ redirects there), then /admin/users by
-  // /login on sign out. Back reaches /jobs, which must not render: it sends to sign in again.
+  // History: /login was replaced by /overview on sign in (/ redirects there), then /admin/users
+  // by /login on sign out. Back reaches /overview, which must not render: it sends to sign in again.
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page).toHaveURL(/\/login\?next=\/jobs$/);
+  await expect(page).toHaveURL(/\/login\?next=\/overview$/);
   await expect(page.getByRole("banner")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Jobs" })).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^Welcome back/ }),
+  ).toHaveCount(0);
   // The session is gone on the server too: a reload stays signed out.
   await page.goto("/admin/users");
   await expect(page).toHaveURL(/\/login\?next=\/admin\/users$/);
@@ -347,7 +349,7 @@ test("sign in with a mixed case email, reload keeps the session, deep link as ad
 
   // Signed in, /login sends back home.
   await page.goto("/login");
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/overview$/);
   await expect(menuButton(page)).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -366,7 +368,7 @@ test("wrong password and unknown email get the same generic error", async ({
   // An unsafe next is ignored after a good sign in.
   await page.goto("/login?next=//evil.example");
   await signIn(page, EMAIL, PASSWORD);
-  await expect(page).toHaveURL(new RegExp(`^${caddyUrl ?? ""}/jobs$`));
+  await expect(page).toHaveURL(new RegExp(`^${caddyUrl ?? ""}/overview$`));
   await expect(menuButton(page)).toBeVisible();
 });
 
@@ -414,7 +416,7 @@ test("a reset link from the CLI sets a new password and ends the old session", a
   await page.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
   await page.getByLabel("Confirm password", { exact: true }).fill(NEW_PASSWORD);
   await page.getByRole("button", { name: "Save password" }).click();
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/overview$/);
   await expect(menuButton(page)).toBeVisible();
 
   // The other browser's session ended with the reset: it lands on /login, keeping its page.

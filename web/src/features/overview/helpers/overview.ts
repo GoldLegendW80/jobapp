@@ -109,6 +109,16 @@ export function searchBars(sweeps: readonly Sweep[]): SearchBar[] {
     });
 }
 
+/** The index of the bar that found most (the first of equals), or none. */
+export function peak(bars: readonly SearchBar[]): number | undefined {
+  let best: number | undefined;
+  bars.forEach((bar, index) => {
+    if (best === undefined || bar.value > (bars[best]?.value ?? 0))
+      best = index;
+  });
+  return best;
+}
+
 /** How many matches the card shows. */
 export const BEST_MATCHES = 5;
 

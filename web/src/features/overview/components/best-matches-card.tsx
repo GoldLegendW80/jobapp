@@ -69,10 +69,17 @@ export function BestMatchesCard() {
         />
       ) : null}
       {best.length ? (
-        <ul aria-label="Best matches" className="flex flex-col gap-5">
+        <ul
+          aria-label="Best matches"
+          className="@container flex flex-col gap-5"
+        >
           {best.map((job) => (
-            <li key={job.id} className="flex flex-col gap-2.5">
+            <li
+              key={job.id}
+              className="flex flex-col gap-2.5 @lg:flex-row @lg:items-end @lg:gap-5"
+            >
               <ProgressBar
+                className="min-w-0 flex-1"
                 label={job.title}
                 detail={[job.company, job.location, `fit ${String(job.fit)}`]
                   .filter(Boolean)
@@ -80,12 +87,11 @@ export function BestMatchesCard() {
                 value={job.blend ?? job.fit ?? 0}
                 valueText={job.blend === null ? "No blend" : String(job.blend)}
               />
-              <div className="flex flex-wrap gap-2">
+              <div className="flex shrink-0 flex-wrap gap-2 @lg:max-w-60">
                 <Button asChild variant="outline" className="h-11">
                   <Link to={`/jobs/${job.id}`}>
-                    Open
+                    Open{" "}
                     <span className="sr-only">
-                      {" "}
                       {job.title} at {job.company}
                     </span>
                   </Link>

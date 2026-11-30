@@ -24,7 +24,7 @@ export function NextSearchCard() {
   const runs = scheduledRuns(searches.data?.items ?? []);
   const [next, ...later] = runs;
   return (
-    <TitledCard title="Next search">
+    <TitledCard title="Scheduled searches">
       {searches.isError ? (
         <LoadError query={searches}>Your searches could not be read.</LoadError>
       ) : null}
@@ -77,8 +77,8 @@ export function NextSearchCard() {
               >
                 {next ? (
                   <>
-                    Change the schedule
-                    <span className="sr-only"> of {next.search.name}</span>
+                    Change the schedule{" "}
+                    <span className="sr-only">of {next.search.name}</span>
                   </>
                 ) : (
                   "Schedule a search"

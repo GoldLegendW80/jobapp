@@ -435,7 +435,7 @@ test("a reload, a fresh visit of /welcome and another device open the step left"
   try {
     const page = await other.newPage();
     await signIn(page, N.email, PASSWORD);
-    await expect(page).toHaveURL(/\/jobs$/);
+    await expect(page).toHaveURL(/\/overview$/);
     await page.goto("/welcome");
     await step(page, 8);
   } finally {
@@ -553,7 +553,7 @@ test("pay, how the app applies, the summary, and Start opens Find jobs on an emp
 test("signing in again lands on the home page, with no card", async () => {
   await signOut(pageN, N.name);
   await signIn(pageN, N.email, PASSWORD);
-  await expect(pageN).toHaveURL(/\/jobs$/);
+  await expect(pageN).toHaveURL(/\/overview$/);
   await expect(pageN.locator("html[data-onboarding]")).toHaveAttribute(
     "data-onboarding",
     "stay",
@@ -575,7 +575,7 @@ test("person B still gets the wizard, puts it off, and then sees only the card",
   await expect(pageB).toHaveURL(/\/jobs$/);
   await signOut(pageB, B.name);
   await signIn(pageB, B.email, PASSWORD);
-  await expect(pageB).toHaveURL(/\/jobs$/);
+  await expect(pageB).toHaveURL(/\/overview$/);
   await expect(pageB.locator("html[data-onboarding]")).toHaveAttribute(
     "data-onboarding",
     "stay",

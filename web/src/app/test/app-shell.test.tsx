@@ -10,7 +10,7 @@ import { renderApp } from "@/test/render";
 import { makeSearch } from "@/test/searches";
 import { server } from "@/test/server";
 
-const TABS = ["Jobs", "Discover", "Applications", "Activity", "Profile"];
+const TABS = ["Overview", "Jobs", "Discover", "Applications", "Activity"];
 const SIDEBAR = [
   "Overview",
   "Jobs",
@@ -174,15 +174,15 @@ describe("the shell on a phone", () => {
     const link = (name: string) =>
       within(mainNav()).getByRole("link", { name });
     expect(link("Jobs")).toHaveAttribute("aria-current", "page");
-    for (const name of ["Discover", "Applications", "Profile"])
+    for (const name of ["Overview", "Discover", "Applications"])
       expect(link(name)).not.toHaveAttribute("aria-current");
-    await user.click(link("Profile"));
+    await user.click(link("Overview"));
     await waitFor(() => {
-      expect(location()).toBe("/profile");
+      expect(location()).toBe("/overview");
     });
-    // The bar moves when the Profile page has loaded (pages are lazy; the old page stays till then).
+    // The bar moves when the Overview has loaded (pages are lazy; the old page stays till then).
     await waitFor(() => {
-      expect(link("Profile")).toHaveAttribute("aria-current", "page");
+      expect(link("Overview")).toHaveAttribute("aria-current", "page");
     });
     expect(link("Jobs")).not.toHaveAttribute("aria-current");
   });
@@ -248,6 +248,10 @@ describe("the shell on a phone", () => {
     expect(
       within(menu).getByRole("menuitem", { name: "Account" }),
     ).toBeInTheDocument();
+    // Profile left the bar for the Overview: the account menu holds it on a phone.
+    expect(
+      within(menu).getByRole("menuitem", { name: "Profile" }),
+    ).toHaveAttribute("href", "/profile");
     expect(
       within(menu).queryByRole("menuitem", { name: "Admin" }),
     ).not.toBeInTheDocument();
@@ -368,37 +372,49 @@ describe("the sidebar", () => {
         }),
       ),
     );
+    const user = userEvent.setup();
     await openJobs();
     const card = await screen.findByRole("region", { name: "Next search" });
     expect(card).toHaveTextContent("Remote roles");
     expect(card).toHaveTextContent(formatDateTime("2026-12-01T08:30:00Z"));
+    // Its button opens that search's own schedule, in place.
+    await user.click(
+      within(card).getByRole("button", {
+        name: "Change the schedule of Remote roles",
+      }),
+    );
     expect(
-      within(card).getByRole("link", { name: "Open your searches" }),
-    ).toHaveAttribute("href", "/jobs");
+      await screen.findByRole("dialog", { name: /Remote roles/ }),
+    ).toBeVisible();
   });
 
   it("says when no search is scheduled", async () => {
     fakeSession(member);
+    const user = userEvent.setup();
     await openJobs();
     const card = await screen.findByRole("region", { name: "Next search" });
     expect(card).toHaveTextContent("None scheduled");
+    // With none scheduled, its button opens the main search's schedule.
+    await user.click(
+      within(card).getByRole("button", { name: "Schedule a search" }),
+    );
     expect(
-      within(card).getByRole("link", { name: "Schedule a search" }),
-    ).toHaveAttribute("href", "/jobs");
+      await screen.findByRole("dialog", { name: /Automatic search/ }),
+    ).toBeVisible();
   });
 
-  it("marks Overview current on its placeholder page", async () => {
+  it("marks Overview current on the Overview, where the brand leads", async () => {
     fakeSession(member);
     renderApp("/overview");
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Overview" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
     expect(
       within(mainNav()).getByRole("link", { name: "Overview" }),
     ).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Open Jobs" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "jobapp" })).toHaveAttribute(
       "href",
-      "/jobs",
+      "/overview",
     );
   });
 });

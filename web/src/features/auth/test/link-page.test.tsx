@@ -117,9 +117,9 @@ describe("invite page", () => {
     await fill(user, { name: "  Zoë   Ångström " });
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
-    expect(location()).toBe("/jobs");
+    expect(location()).toBe("/overview");
     expect(calls.accept).toEqual([
       { name: "Zoë Ångström", password: PASSWORD },
     ]);
@@ -304,7 +304,7 @@ describe("invite page", () => {
     const busy = screen.getByRole("button", { name: "Creating account" });
     expect(busy).toBeDisabled();
     await user.dblClick(busy);
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
     expect(calls.accept).toHaveLength(1);
   });
 });
@@ -321,10 +321,10 @@ describe("reset page", () => {
     const user = userEvent.setup();
     await fill(user, {});
     await user.click(screen.getByRole("button", { name: "Save password" }));
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
     expect(calls.accept).toEqual([{ password: PASSWORD }]);
-    expect(location()).toBe("/jobs");
-    expect(document.title).toBe("Jobs · jobapp");
+    expect(location()).toBe("/overview");
+    expect(document.title).toBe("Overview · jobapp");
   });
 
   it("follows the api: a reset link opened on /invite asks no name", async () => {

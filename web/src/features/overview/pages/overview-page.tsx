@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
+import { FinishSetupCard } from "@/components/shared/onboarding/onboarding-gate";
 import { useMe } from "@/features/auth/api/use-me";
 import { useTitle } from "@/hooks/use-title";
 
@@ -13,9 +14,9 @@ import { SearchesCard } from "../components/searches-card";
 import { UnderWayCard } from "../components/under-way-card";
 
 /**
- * /overview, the signed in home (#931, UI2): what needs the person first, then the key figures,
- * and under them, the searches and the best matches beside the next search and the applications
- * under way. Each card has its own loading, empty and error states and its one action.
+ * /overview, the signed in home (#931, UI2): what needs the person first (with Finish setting up
+ * while the wizard is put off), then the key figures, and under them, the searches and the best
+ * matches beside the scheduled searches and the applications under way. Each card has its own loading, empty and error states and its one action.
  */
 export function OverviewPage() {
   useTitle("Overview");
@@ -29,6 +30,7 @@ export function OverviewPage() {
         title={first ? `Welcome back, ${first}` : "Welcome back"}
         description="Your search at a glance: what needs you first, then how it goes."
       />
+      <FinishSetupCard />
       <NeedsYouCard now={now.getTime()} />
       <KeyFigures now={now} />
       <div className="@container">

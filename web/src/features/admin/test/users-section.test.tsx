@@ -469,13 +469,13 @@ describe("actions", () => {
       await screen.findByText("You are now a member."),
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(location()).toBe("/jobs");
+      expect(location()).toBe("/overview");
     });
     await waitFor(() => {
       expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
     });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
     expect(state.patches).toEqual([{ id: me.id, body: { role: "member" } }]);
   });

@@ -9,11 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSweeps } from "@/features/jobs/api/use-sweeps";
 
-import { SEARCH_BARS, searchBars } from "../helpers/overview";
+import { peak, SEARCH_BARS, searchBars } from "../helpers/overview";
 
 /**
- * The postings each of the last searches found, and of which new, as bars; the newest one's
- * figures show at once. Its action opens the postings the newest search added.
+ * The postings each of the last searches found, and of which new, as bars; the figures of the one
+ * that found most show at once, its tooltip above the tallest bar. Its action opens the postings
+ * the newest search added.
  */
 export function SearchesCard() {
   const sweeps = useSweeps();
@@ -61,7 +62,7 @@ export function SearchesCard() {
           bars={bars}
           valueName="Found"
           partName="Of which new"
-          highlight={bars.length - 1}
+          highlight={peak(bars)}
         />
       ) : null}
     </TitledCard>

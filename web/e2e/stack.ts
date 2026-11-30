@@ -285,22 +285,25 @@ export async function setPassword(page: Page, password: string, name?: string) {
   await page
     .getByRole("button", { name: /Create account|Save password/ })
     .click();
-  await skipWelcome(page);
-  await expect(page).toHaveURL(/\/jobs$/);
+  if (await skipWelcome(page)) return;
+  await expect(page).toHaveURL(/\/overview$/);
+  // The Overview is the home; the journeys go on from Jobs, the home before it.
+  await page.goto("/jobs");
 }
 
 /**
  * A new member with an empty profile is sent to the first login wizard (opportunities O5): wait
  * for the app's decision (`data-onboarding` on the root element) and, when it opened /welcome,
- * press "Skip for now" so the journey goes on from the home page as before.
+ * press "Skip for now", which ends on Jobs. True when it did.
  */
-export async function skipWelcome(page: Page) {
+export async function skipWelcome(page: Page): Promise<boolean> {
   const root = page.locator("html[data-onboarding]");
   await expect(root).toHaveCount(1);
-  if ((await root.getAttribute("data-onboarding")) !== "welcome") return;
+  if ((await root.getAttribute("data-onboarding")) !== "welcome") return false;
   await expect(page).toHaveURL(/\/welcome$/);
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(page).toHaveURL(/\/jobs$/);
+  return true;
 }
 
 export async function signIn(page: Page, email: string, password: string) {

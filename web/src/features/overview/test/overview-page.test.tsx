@@ -1,0 +1,239 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  fakeEmptyOverview,
+  fakeOverview,
+  fakeOverviewDown,
+  overviewQueue,
+  overviewRuns,
+  overviewSweeps,
+} from "@/design-system/fixtures/overview";
+import { fakeBulkApply } from "@/design-system/fixtures/shared-apply";
+import { fakeSession, member } from "@/test/auth";
+import { renderApp } from "@/test/render";
+
+/** A separator dash: an em dash, an en dash, or a hyphen between spaces. */
+const SEPARATOR = /[–—]| - /;
+// Noon where the tests run, on a clock only Date reads: "today" never crosses midnight.
+const NOW = new Date(2026, 10, 30, 12).getTime();
+
+const region = (name: string) => screen.findByRole("region", { name });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  fakeSession(member);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the Overview", () => {
+  it("is the home: / leads there once signed in", async () => {
+    fakeOverview(NOW);
+    const { location } = renderApp("/");
+    await waitFor(() => {
+      expect(location()).toBe("/overview");
+    });
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Welcome back, Zoë",
+      }),
+    ).toBeVisible();
+    expect(document.title).toMatch(/^Overview/);
+  });
+
+  it("shows first what needs the person, each with the button that leads to it", async () => {
+    fakeOverview(NOW);
+    renderApp("/overview");
+    const list = await screen.findByRole("list", { name: "What needs you" });
+    const [review, signIn, check] = overviewQueue(NOW);
+    expect(
+      within(list).getByRole("link", {
+        name: `Review: ${review!.title} at ${review!.company}`,
+      }),
+    ).toHaveAttribute("href", `/jobs/${review!.posting_id}`);
+    expect(
+      within(list).getByRole("link", {
+        name: `Sign in: ${signIn!.title} at ${signIn!.company}`,
+      }),
+    ).toHaveAttribute("href", `/jobs/${signIn!.posting_id}`);
+    expect(
+      within(list).getByRole("link", {
+        name: `Check: ${check!.title} at ${check!.company}`,
+      }),
+    ).toHaveAttribute("href", `/jobs/${check!.posting_id}`);
+    expect(
+      await within(list).findByRole("link", {
+        name: "See why Job search failed",
+      }),
+    ).toHaveAttribute("href", `/activity/runs/${overviewRuns(NOW)[0]!.id}`);
+    // The run that succeeded the day before asks nothing.
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("gives each key figure today's change and the list it counts", async () => {
+    fakeOverview(NOW);
+    renderApp("/overview");
+    const figures = await screen.findByRole("region", { name: "Key figures" });
+    const figure = (name: RegExp) =>
+      within(figures).getByRole("link", { name });
+    await waitFor(() => {
+      expect(figure(/^Postings/)).toHaveTextContent(
+        "Postings486+23found today",
+      );
+    });
+    expect(figure(/^Postings/)).toHaveAttribute("href", "/jobs");
+    await waitFor(() => {
+      expect(figure(/^Open to apply/)).toHaveTextContent("212+9found today");
+    });
+    expect(figure(/^Open to apply/).getAttribute("href")).toContain(
+      "application=none",
+    );
+    await waitFor(() => {
+      expect(figure(/^Applications sent/)).toHaveTextContent("14+2sent today");
+    });
+    await waitFor(() => {
+      expect(figure(/^Waiting for you/)).toHaveTextContent("3+1started today");
+    });
+    expect(figure(/^Waiting for you/)).toHaveAttribute("href", "/applications");
+  });
+
+  it("charts the last searches, lists the best matches by blend, the next search and what is under way", async () => {
+    fakeOverview(NOW);
+    renderApp("/overview");
+    const searches = await region("Postings found per search");
+    expect(
+      await within(searches).findByRole("link", { name: "See the newest" }),
+    ).toHaveAttribute("href", `/jobs?sweep=${overviewSweeps(NOW)[0]!.id}`);
+    expect(
+      within(searches).getByText("30 Nov: 96 found, 41 of which new"),
+    ).toBeInTheDocument();
+
+    const best = await screen.findByRole("list", { name: "Best matches" });
+    const titles = within(best)
+      .getAllByRole("listitem")
+      .map(
+        (item) =>
+          within(item).getAllByText(/engineer|technician/i)[0]!.textContent,
+      );
+    expect(titles).toEqual([
+      "Robotics software engineer",
+      "Perception engineer",
+      "Controls engineer, mobile robots",
+      "Embedded software engineer",
+      "Field robotics technician",
+    ]);
+    expect(
+      within(best).getByRole("link", {
+        name: "Open Robotics software engineer at Example Robotics",
+      }),
+    ).toHaveAttribute("href", "/jobs/00000000-0000-4000-9000-000000000001");
+    await waitFor(() => {
+      expect(
+        within(best).getByRole("button", {
+          name: "Apply to Robotics software engineer at Example Robotics",
+        }),
+      ).toBeEnabled();
+    });
+
+    const next = await region("Scheduled searches");
+    expect(await within(next).findByText("Main search")).toBeVisible();
+    expect(within(next).getByText("Remote roles in Europe")).toBeVisible();
+
+    const way = await screen.findByRole("list", {
+      name: "Applications under way",
+    });
+    expect(within(way).getAllByRole("listitem")).toHaveLength(4);
+    expect(
+      within(way).getByRole("link", {
+        name: /Perception engineer.*Writing documents/,
+      }),
+    ).toHaveAttribute("href", `/jobs/${overviewQueue(NOW)[3]!.posting_id}`);
+    expect(document.body.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("applies to a match through the Jobs list's own confirmation", async () => {
+    fakeOverview(NOW);
+    fakeBulkApply();
+    const user = userEvent.setup();
+    renderApp("/overview");
+    const apply = await screen.findByRole("button", {
+      name: "Apply to Robotics software engineer at Example Robotics",
+    });
+    await waitFor(() => {
+      expect(apply).toBeEnabled();
+    });
+    await user.click(apply);
+    expect(await screen.findByRole("alertdialog")).toBeVisible();
+  });
+
+  it("opens the next search's schedule in place", async () => {
+    fakeOverview(NOW);
+    const user = userEvent.setup();
+    renderApp("/overview");
+    await user.click(
+      await within(await region("Scheduled searches")).findByRole("button", {
+        name: "Change the schedule of Main search",
+      }),
+    );
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
+  it("says how to begin on a new account, card by card", async () => {
+    fakeEmptyOverview();
+    renderApp("/overview");
+    expect(await screen.findByText(/Nothing needs you now/)).toBeVisible();
+    expect(await screen.findByText("No search has run yet")).toBeVisible();
+    expect(
+      within(await region("Postings found per search")).getByRole("link", {
+        name: "Find jobs",
+      }),
+    ).toHaveAttribute("href", "/jobs?find=1");
+    expect(await screen.findByText("No match to apply to yet")).toBeVisible();
+    expect(await screen.findByText("Nothing under way")).toBeVisible();
+    const next = await region("Scheduled searches");
+    expect(await within(next).findByText("None scheduled")).toBeVisible();
+    expect(
+      within(next).getByRole("button", { name: "Schedule a search" }),
+    ).toBeVisible();
+  });
+
+  it("says in each card what could not be read, with Retry, and keeps the others", async () => {
+    fakeOverviewDown();
+    renderApp("/overview");
+    await waitFor(
+      () => {
+        expect(
+          screen.getAllByRole("button", { name: "Retry" }).length,
+        ).toBeGreaterThanOrEqual(5);
+      },
+      { timeout: 10_000 },
+    );
+    expect(
+      within(await region("Postings found per search")).getByText(
+        /Your searches could not be read/,
+      ),
+    ).toBeVisible();
+    expect(
+      within(await region("Best matches")).getByText(
+        /Your postings could not be read/,
+      ),
+    ).toBeVisible();
+    expect(
+      within(await region("Scheduled searches")).getByText(
+        /Your searches could not be read/,
+      ),
+    ).toBeVisible();
+    const figures = await region("Key figures");
+    await waitFor(
+      () => {
+        expect(within(figures).getAllByText("Not read")).toHaveLength(4);
+      },
+      { timeout: 10_000 },
+    );
+  });
+});

@@ -92,9 +92,9 @@ describe("login page", () => {
     expect(screen.queryByTestId("session-ended")).toBeNull();
     await fillAndSubmit();
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
-    expect(location()).toBe("/jobs");
+    expect(location()).toBe("/overview");
   });
 
   it.each([
@@ -109,9 +109,9 @@ describe("login page", () => {
     const { location } = renderApp(`/login?next=${next}`);
     await fillAndSubmit();
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
-    expect(location()).toBe("/jobs");
+    expect(location()).toBe("/overview");
   });
 
   it("shows the api's generic message on 401 and stays on the page", async () => {
@@ -251,15 +251,15 @@ describe("login page", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
       await user.click(again);
-      // Signed in: PublicOnly leaves for "/", whose index route redirects to "/jobs". Wait for
+      // Signed in: PublicOnly leaves for "/", whose index route redirects to "/overview". Wait for
       // the end of that chain, then check it is where the app settled.
       await waitFor(() => {
-        expect(location()).toBe("/jobs");
+        expect(location()).toBe("/overview");
       });
       expect(
-        await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+        await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
       ).toBeInTheDocument();
-      expect(location()).toBe("/jobs");
+      expect(location()).toBe("/overview");
       expect(seen).toHaveLength(2);
     } finally {
       vi.useRealTimers();
@@ -306,7 +306,7 @@ describe("login page", () => {
     expect(submit()).toHaveTextContent("Signing in");
     await user.dblClick(submit());
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
     expect(seen).toHaveLength(1);
   });
@@ -346,9 +346,9 @@ describe("login page", () => {
     fakeSession(admin);
     const { location } = renderApp("/login");
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
-    expect(location()).toBe("/jobs");
+    expect(location()).toBe("/overview");
   });
 
   it("redirects a signed in visitor to a safe next", async () => {
