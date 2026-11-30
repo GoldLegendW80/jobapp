@@ -11,12 +11,19 @@ import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeSession, member } from "@/test/auth";
-import { fakeJobsApi, makeDetail, makeJob } from "@/test/jobs";
+import { fakeJobsApi, makeJob } from "@/test/jobs";
+import { NOTICES } from "@/design-system/fixtures/posting-notices";
 import { fakeProfile } from "@/test/profile";
 import { renderApp } from "@/test/render";
 import { server } from "@/test/server";
 
-import { LIKED, MODE_SENTENCES, SWIPE_TEXT } from "../helpers/deck/card-text";
+import {
+  LIKED,
+  MODE_HEADLINES,
+  MODE_SENTENCES,
+  SWIPE_TEXT,
+  WHY_IT_FITS,
+} from "../helpers/deck/card-text";
 import { fakeDeck, makeCard, refused } from "@/test/deck";
 import { FLICK_MIN_DISTANCE, SWIPE_THRESHOLD } from "../helpers/deck/gesture";
 
@@ -145,14 +152,30 @@ describe("the card", () => {
       const badge = screen.getByTestId("deck-mode");
       expect(badge).toHaveTextContent(new RegExp(`^${said}$`));
       expect(badge).toHaveAttribute("href", "/settings/applications");
-      // Beside the deck, what a Like does in that mode, and the way to change it.
-      const rail = screen.getByRole("region", { name: "After a Like" });
-      expect(rail).toHaveTextContent(MODE_SENTENCES[mode]);
+      // Right under Like, what a Like does in that mode, and the way to change it.
+      const words = screen.getByRole("region", { name: "After a Like" });
+      expect(words).toHaveTextContent(MODE_HEADLINES[mode]);
+      expect(words).toHaveTextContent(MODE_SENTENCES[mode]);
       expect(
-        within(rail).getByRole("link", { name: "Change the mode" }),
+        within(words).getByRole("link", { name: "Change the mode" }),
       ).toHaveAttribute("href", "/settings/applications");
+      expect(
+        screen.getByTestId("deck-controls").compareDocumentPosition(words) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     },
   );
+
+  it("says in Full auto that a Like applies, with no step between the Like and the application", async () => {
+    const { deck } = await open(undefined, { mode: "full_auto" });
+    expect(
+      screen.getByRole("region", { name: "After a Like" }),
+    ).toHaveTextContent(/^After a LikeA Like applies/);
+    await userEvent.click(likeButton());
+    await onTop("Example Role 2");
+    expect(deck.calls).toContain(`POST like ${makeCard(1).id}`);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
 
   it("says Pay not given, muted, when the posting states no pay", async () => {
     await open([makeCard(1, { pay: null })]);
@@ -197,20 +220,110 @@ describe("the card", () => {
   });
 
   it("opens the posting's text under More", async () => {
-    await open();
-    server.use(
-      http.get("*/api/jobs/:id", () =>
-        HttpResponse.json(
-          makeDetail({ posting_text: "We build example robots." }),
-        ),
-      ),
-    );
+    await open(undefined, {
+      postings: {
+        [makeCard(1).id]: { posting_text: "We build example robots." },
+      },
+    });
     await userEvent.click(
       within(await card()).getByRole("button", { name: "More" }),
     );
     expect(await screen.findByTestId("deck-posting-text")).toHaveTextContent(
       "We build example robots.",
     );
+  });
+});
+
+describe("why it fits", () => {
+  const why = () => screen.findByRole("region", { name: WHY_IT_FITS.title });
+
+  it("shows the fit, the blend, career and culture with their bands, and the reading's points", async () => {
+    await open(undefined, {
+      postings: {
+        [makeCard(1).id]: {
+          match_career: 74,
+          match_culture: 88,
+          blend: 83,
+          match: {
+            career: 74,
+            culture: 88,
+            strengths: ["Owns pipelines end to end", "Two", "Three", "Four"],
+            gaps: ["No Scala yet"],
+            rated_at: "2026-11-28T08:00:00Z",
+            current: true,
+          },
+        },
+      },
+    });
+    const panel = await why();
+    const bars = await within(panel).findAllByRole("progressbar");
+    expect(bars.map((bar) => bar.getAttribute("aria-valuetext"))).toEqual([
+      "89",
+      "83",
+      "74",
+      "88",
+    ]);
+    for (const name of ["Fit", "Blend", "Career", "Culture"])
+      expect(within(panel).getByRole("progressbar", { name })).toBeVisible();
+    expect(panel).toHaveTextContent("Good");
+    expect(panel).toHaveTextContent("Strong");
+    const strengths = within(panel).getByRole("list", { name: "Strengths" });
+    expect(within(strengths).getAllByRole("listitem")).toHaveLength(3);
+    expect(
+      within(panel).getByRole("list", { name: "Gaps in the match" }),
+    ).toHaveTextContent("No Scala yet");
+    expect(panel).not.toHaveTextContent(WHY_IT_FITS.changed);
+    expect(panel).toHaveTextContent(
+      "Matches: Python, FastAPI. Gap: Kubernetes.",
+    );
+  });
+
+  it("says when the assistant has not read the posting yet, with the fit alone", async () => {
+    await open();
+    const panel = await why();
+    expect(await within(panel).findByText(WHY_IT_FITS.notRead)).toBeVisible();
+    expect(within(panel).getAllByRole("progressbar")).toHaveLength(1);
+  });
+
+  it("says what to know before applying in full, visa and language included", async () => {
+    await open([makeCard(1, { notices: NOTICES })]);
+    const panel = await why();
+    const list = within(panel).getByRole("list", { name: "Before you apply" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(NOTICES.length);
+    expect(list).toHaveTextContent(NOTICES[0]!.text);
+  });
+
+  it("says a reading that could not be loaded, and Retry reads it again", async () => {
+    withPostingsAndSkills();
+    fakeDeck([makeCard(1)]);
+    let fail = true;
+    server.use(
+      http.get("*/api/jobs/:id", () =>
+        fail
+          ? HttpResponse.json({ detail: "Server error" }, { status: 500 })
+          : undefined,
+      ),
+    );
+    renderApp("/discover");
+    const panel = await why();
+    expect(await within(panel).findByText(WHY_IT_FITS.failed)).toBeVisible();
+    fail = false;
+    await userEvent.click(within(panel).getByRole("button", { name: "Retry" }));
+    expect(await within(panel).findByText(WHY_IT_FITS.notRead)).toBeVisible();
+  });
+
+  it("follows the card on top after a swipe", async () => {
+    await open(undefined, {
+      postings: {
+        [makeCard(2).id]: { match_career: 61, match_culture: 42, blend: 70 },
+      },
+    });
+    await userEvent.click(passButton());
+    await onTop("Example Role 2");
+    const panel = await why();
+    expect(
+      await within(panel).findByRole("progressbar", { name: "Career" }),
+    ).toHaveAttribute("aria-valuetext", "61");
   });
 });
 
@@ -521,14 +634,11 @@ describe("drag", () => {
   });
 
   it("a tap on the card opens the whole posting", async () => {
-    await open();
-    server.use(
-      http.get("*/api/jobs/:id", () =>
-        HttpResponse.json(
-          makeDetail({ posting_text: "We build example robots." }),
-        ),
-      ),
-    );
+    await open(undefined, {
+      postings: {
+        [makeCard(1).id]: { posting_text: "We build example robots." },
+      },
+    });
     point("pointerDown", 200, 1000);
     point("pointerUp", 202, 1080);
     expect(await screen.findByTestId("deck-posting-text")).toHaveTextContent(

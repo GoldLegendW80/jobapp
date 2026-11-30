@@ -106,6 +106,27 @@ Issue #934. Depends on: UI1 (merged). Branch `ui/UI3-jobs`.
   request.
 ## UI4: Discover
 
+Issue #935. Depends on: UI1 (#932), merged. Branch `ui/UI4-discover`. Presentation only: no api
+change (the reading of career and culture is the posting's own `GET /api/jobs/{id}`, which More
+already read), every gesture, key and button does what it did.
+
+### `/discover`, the deck
+
+- Jobs: judge one posting at a time, Like or Pass; know what a Like does before giving one.
+- Key information: the posting on top (title, company, place, contract, pay, its fit) and why it
+  fits: the fit, the blend, the career and culture scores of the assistant's reading with their
+  strengths and gaps, and what to know before applying (visa, language, a closing date, an
+  application already made); the postings left; the mode a Like runs in.
+- Main action: Pass and Like, large and round under the card, named under them; right under
+  them, what a Like does in the mode in force in words ("A Like applies" in Full auto, "A Like
+  prepares the application" in Review first), with Change the mode. No confirmation step.
+- Layout: the page header (Discover, a line on what the page is for, the postings left, the
+  mode badge), the deck on a stage in the white panel (no longer bleeding under the header), the
+  controls and what a Like does under it; beside it on a wide screen, under it on a phone, Why it
+  fits, then Your deck.
+- Secondary: the keys and the filters (Your deck, the filters under Advanced), the whole posting
+  under More, the reason of a Pass under the controls after a Pass.
+
 ## UI5: Applications and the application settings
 
 Issue #936. Depends on: UI1 (#932), Apply A32 (#930), both merged. Branch `ui/UI5-applications`.

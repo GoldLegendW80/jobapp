@@ -3,7 +3,8 @@ import { delay, http, HttpResponse } from "msw";
 import { userEvent, within } from "storybook/test";
 
 import { AppAt } from "@/design-system/app-at";
-import { DECK } from "@/design-system/fixtures/discover";
+import { DECK, DECK_READINGS } from "@/design-system/fixtures/discover";
+import { NOTICES } from "@/design-system/fixtures/posting-notices";
 import { POSTING_DETAIL, POSTINGS } from "@/design-system/fixtures/postings";
 import { fakeSession, member } from "@/test/auth";
 import { fakeJobDetail, fakeJobsApi } from "@/test/jobs";
@@ -32,7 +33,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The swipe deck, edge to edge under the header: one posting at a time on a stack of cards, best fit first. Like or Pass by a drag (the card tilts, shows its stamp, flies off past the threshold or springs back), by the buttons or by the arrow keys, and Undo last brings the card back the way it left. The mode a Like runs in stays in sight above the deck. Rive scenes play over it: a heart on a Like, an X on a Pass, the first visit's hint, the loading cards, the celebration of a finished deck. Route /discover.",
+          "The swipe deck, on a stage in the panel: one posting at a time on a stack of cards, best fit first. Its jobs: judge the posting on top, and know what a Like does before giving one. Like or Pass by a drag (the card tilts, shows its stamp, flies off past the threshold or springs back), by the large buttons under the card or by the arrow keys, and Undo last brings the card back the way it left. Right under Like, what a Like does in the mode in force (in Full auto, a Like applies); the mode also stays in the header. Beside the deck (under it on a phone), Why it fits: the fit, the blend, the career and culture of the assistant's reading, and what to know before applying; then the keys and the filters. Rive scenes play over it: a heart on a Like, an X on a Pass, the first visit's hint, the loading cards, the celebration of a finished deck. Route /discover.",
       },
     },
   },
@@ -53,11 +54,24 @@ const withPostingsAndSkills = () => {
   fakeProfile();
 };
 
-/** As a job seeker, I want to judge one posting at a time from its fit, pay and reason, so that I decide fast and in order of fit. */
+/** As a job seeker, I want to judge one posting at a time from its fit, pay and why it fits, so that I decide fast and in order of fit. */
 export const LikeOrPassAPosting: Story = {
   beforeEach: () => {
     withPostingsAndSkills();
-    fakeDeck(DECK);
+    fakeDeck(DECK, { postings: DECK_READINGS });
+  },
+};
+
+/** As a job seeker, I want to see what the posting asks that I may lack (a visa, a language, a closing date) before I like it, so that a Like is never a surprise. */
+export const KnowWhatToCheckBeforeALike: Story = {
+  beforeEach: () => {
+    withPostingsAndSkills();
+    fakeDeck(
+      DECK.map((card, index) =>
+        index === 0 ? { ...card, notices: NOTICES } : card,
+      ),
+      { postings: DECK_READINGS },
+    );
   },
 };
 
@@ -133,11 +147,11 @@ export const SeeWhyALikeWasRefused: Story = {
   },
 };
 
-/** As a job seeker in Full auto, I want the deck to say that a Like sends the application, so that I like only what I would send. */
+/** As a job seeker in Full auto, I want the deck to say under Like that a Like applies, so that I like only what I would send. */
 export const LikeInFullAuto: Story = {
   beforeEach: () => {
     withPostingsAndSkills();
-    fakeDeck(DECK, { mode: "full_auto" });
+    fakeDeck(DECK, { mode: "full_auto", postings: DECK_READINGS });
   },
 };
 
@@ -201,12 +215,12 @@ export const DeckUnavailable: Story = {
   },
 };
 
-/** As a job seeker on my phone, I want Pass and Like under my thumb, so that I can go through the deck one handed. */
+/** As a job seeker on my phone, I want Pass and Like under my thumb, and why it fits under them, so that I can go through the deck one handed. */
 export const DiscoverOnAPhone: Story = {
   globals: { viewport: { value: "mobile2", isRotated: false } },
   beforeEach: () => {
     withPostingsAndSkills();
-    fakeDeck(DECK);
+    fakeDeck(DECK, { postings: DECK_READINGS });
   },
 };
 
