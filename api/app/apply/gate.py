@@ -37,8 +37,8 @@ freezes a document: the freeze is in the transaction that records the click (`su
 A refusal by a kill switch, the authorisation, the caps or the documents leaves the application
 `ready`; a refusal by never apply or a duplicate ends it `blocked` with the code
 (`posting_closed` for a closed posting), as at the start (A2). In Full auto (`full_auto_like`,
-written by `full_auto.decide`) a pass moves the item to `held` with the end of its hold, and a
-refusal that leaves it `ready` sends it to the review queue (`full_auto.to_review`). One click
+written by `full_auto.decide`) a pass moves the item to `held`, with no hold (owner, 2026-11-30),
+and a refusal that leaves it `ready` sends it to the review queue (`full_auto.to_review`). One click
 Apply (`apply_click`, written by `direct.decide`, owner 2026-11-01) passes the same checks and
 `direct.checks`, then moves to `approved` at once, with no hold; a refusal that leaves it `ready`
 sends it to the review queue the same way, with its reason.
@@ -295,6 +295,14 @@ def rows_of(db: Session, application: Application) -> list[ApplicationAnswer]:
 
 
 def current_hash(db: Session, application: Application) -> bytes:
+    """The hash an authorisation binds: the form's rows, or for a Full auto item the apply agent
+    filled (A32) the list of what it filled, the send it named and the documents."""
+    from app.apply import confirm
+
+    if confirm.full_auto_agent(db, application):
+        found = confirm.list_hash(db, application)
+        if found is not None:
+            return found
     return answers_hash(rows_of(db, application), application.document_versions)
 
 
@@ -555,10 +563,8 @@ def decide(
     application.answers_hash = authorisation.answers_hash
     application.error_code = None
     to = State.held if application.mode is Mode.full_auto else State.approved
-    held: dict[str, Any] = {}
-    if to is State.held:
-        values = caps.settings_of(db, user_id)
-        held["until"] = full_auto.hold_end(values, application, now).isoformat()
+    # Full auto has no hold (owner, 2026-11-30): `until` is the decision's own time.
+    held: dict[str, Any] = {"until": now.isoformat()} if to is State.held else {}
     states.move(application, to, now, by_gate=True)
     _event(
         db,
@@ -666,11 +672,11 @@ NOT_SENT = "not_sent"
 def cancel(
     db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datetime, *, reject: bool
 ) -> Application:
-    """Reject (the form as filled, before an approval) or Cancel (at any moment before an end,
-    `stopped_by_person`). The application's agent run is cancelled through the runs' own cancel
-    (`_cancel_runs`), so it stops at once and its lease is released; a submit lease under way
-    sees the state changed under its lock and does not click. An e-mail application being sent
-    keeps its own end (the mail gate's)."""
+    """Reject (the form as filled, before an approval; after a traced step act it ends as a
+    Cancel does) or Cancel (at any moment before an end, `stopped_by_person`). The application's
+    agent run is cancelled through the runs' own cancel (`_cancel_runs`), so it stops at once and
+    its lease is released; a submit lease under way sees the state changed under its lock and
+    does not click. An e-mail application being sent keeps its own end (the mail gate's)."""
     from app.apply import applier
 
     application, _ = lock(db, user_id, application_id)
@@ -682,9 +688,13 @@ def cancel(
     elif reject:
         if application.state not in REJECTABLE:
             raise RefusedError("not_cancellable")
-        states.move(application, State.cancelled, now)
-        application.error_code = "rejected"
-        _event(db, application, "cancelled", now, code="rejected")
+        if _stepped(db, application):
+            # A traced step act may have sent the form: it ends as a Cancel ends it.
+            stopped_by_person(db, application, now)
+        else:
+            states.move(application, State.cancelled, now)
+            application.error_code = "rejected"
+            _event(db, application, "cancelled", now, code="rejected")
     elif application.state not in CANCELLABLE or (
         application.ats == "email" and application.state is State.submitting
     ):
@@ -699,9 +709,9 @@ def stopped_by_person(db: Session, application: Application, now: datetime) -> s
     """The end of the person's Cancel, the same from the application's Cancel and from the
     Cancel of its agent run in Activity (`applier.finish`): `submit_unknown` with
     `cancelled_by_person` once an act on a submit element may have sent the form (`submitting`,
-    or a step act browserd traced in Review first's agent run), the sent versions frozen and
-    never sent again by the app (A19); `cancelled` otherwise, nothing sent. The caller holds the
-    locks and commits."""
+    or a step act browserd traced in an agent run on Review first's lease), the sent versions
+    frozen and never sent again by the app (A19); `cancelled` otherwise, nothing sent. The caller
+    holds the locks and commits."""
     from app.apply import applier, submit
 
     if application.needs in (applier.WAITS, applier.ASKED):
@@ -723,12 +733,14 @@ def stopped_by_person(db: Session, application: Application, now: datetime) -> s
 
 
 def _stepped(db: Session, application: Application) -> bool:
-    """Review first's agent run passed a step act browserd traced (A20), before the gate's click."""
+    """The agent's run on Review first's lease passed a step act browserd traced (Review first's
+    A20, Full auto's A32), before the gate's click."""
     from app.apply import applier
 
     return (
-        application.mode is Mode.review
-        and application.state in (State.filling, State.ready, State.approved, State.needs_person)
+        application.state
+        in (State.filling, State.ready, State.approved, State.held, State.needs_person)
+        and applier.on_review_lease(db, application)
         and applier.stepped(db, application)
     )
 
@@ -1010,7 +1022,10 @@ def retry(db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datet
     if application.state is State.submit_unknown and applier.ran_agent(db, application):
         # The apply agent's run (One click Apply, A19; Review first's, A20): one more run of
         # the agent, which looks on the site for the earlier send first; never an empty
-        # Review first item, nor the old list with a Confirm no held session waits for.
+        # Review first item, nor the old list with a Confirm no held session waits for. A Full
+        # auto one (A32) spent its Like on the gate's click: the run is Review first's.
+        if application.mode is Mode.full_auto:
+            full_auto.hand_over(db, application, "authorisation_used", now)
         applier.retry(db, application, now)
         return application
     if application.ats == "email" and application.mail_send_id is not None:

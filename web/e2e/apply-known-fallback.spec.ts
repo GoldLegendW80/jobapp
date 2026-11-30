@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { waitForPostingDocuments } from "./apply-document-helpers";
+import { giveBackBrowser, takeOwnBrowser } from "./apply-a32-helpers";
 import { atsFormsUrl, stub, type Submission } from "./apply-helpers";
 import {
   CSRF,
@@ -338,7 +339,7 @@ test("a changed hosted Ashby form uses the default worker and submits only after
   }
 });
 
-test("three real Full auto rehearsals of the hosted fallback send nothing", async () => {
+test("a first Full auto Like of the hosted fallback is no rehearsal, and a Cancel right after its decision sends nothing", async () => {
   expect(
     (
       await page.request.put("/api/apply/settings", {
@@ -347,54 +348,54 @@ test("three real Full auto rehearsals of the hosted fallback send nothing", asyn
       })
     ).status(),
   ).toBe(200);
-  // The catalogue has one canonical Ashby posting. Reuse it after each person cancellation.
+  // The catalogue has one canonical Ashby posting. Reuse it after the person's Cancel.
   const job = (fullAutoJob = await hosted(page, person));
-  const rehearsals = new Set<string>();
-  for (let index = 0; index < 3; index += 1) {
-    expect(
-      (
-        await page.request.post(`/api/postings/${job.id}/like`, {
-          headers: CSRF,
-        })
-      ).status(),
-    ).toBe(201);
-    await expect
-      .poll(async () => (await latest(page, job.id)).state, { timeout: FILL })
-      .toBe("rehearsed");
-    const app = await latest(page, job.id);
-    expect(rehearsals.has(app.id)).toBe(false);
-    rehearsals.add(app.id);
-    noLeft(await approval(page, app.id));
-    expect(await sent()).toHaveLength(1);
-    expect(
-      (
-        await page.request.post(`/api/applications/${app.id}/rehearsal`, {
-          headers: CSRF,
-          data: { answer: "yes" },
-        })
-      ).status(),
-    ).toBe(200);
-    expect(await latest(page, job.id)).toMatchObject({
-      mode: "review",
-      state: "ready",
-    });
-    // Yes makes this a live Review item. The person cancels it before the next Like.
-    expect(
-      (
-        await page.request.post(`/api/applications/${app.id}/cancel`, {
-          headers: CSRF,
-        })
-      ).status(),
-    ).toBe(200);
-    expect(await latest(page, job.id)).toMatchObject({ state: "cancelled" });
-  }
-  expect(rehearsals.size).toBe(3);
   expect(
-    await (await page.request.get("/api/apply/settings")).json(),
-  ).toMatchObject({ rehearsals: 3, rehearsals_done: 3 });
+    (
+      await page.request.post(`/api/postings/${job.id}/like`, {
+        headers: CSRF,
+      })
+    ).status(),
+  ).toBe(201);
+  // The fill holds the browser: the person's own session then keeps the submit lease out.
+  await expect
+    .poll(async () => (await latest(page, job.id)).state, { timeout: FILL })
+    .toBe("filling");
+  await takeOwnBrowser(page.request);
+  await expect
+    .poll(async () => (await latest(page, job.id)).state, { timeout: FILL })
+    .toBe("held");
+  const app = await latest(page, job.id);
+  expect(app).toMatchObject({ mode: "full_auto", ats: "ashby" });
+  noLeft(await approval(page, app.id));
+  expect(
+    (
+      await page.request.post(`/api/applications/${app.id}/cancel`, {
+        headers: CSRF,
+      })
+    ).status(),
+  ).toBe(200);
+  await giveBackBrowser(page.request);
+  expect(await latest(page, job.id)).toMatchObject({ state: "cancelled" });
+  // One more apply tick (30 s) after the browser is free: still nothing of this job.
+  await page.waitForTimeout(31_000);
+  expect(await latest(page, job.id)).toMatchObject({ state: "cancelled" });
+  expect(await sent()).toHaveLength(1);
+  const settings = (await (
+    await page.request.get("/api/apply/settings")
+  ).json()) as Record<string, unknown>;
+  expect(settings).toMatchObject({ mode_after_like: "full_auto" });
+  for (const removed of [
+    "hold_s",
+    "hold_min_s",
+    "rehearsals",
+    "rehearsals_done",
+  ]) {
+    expect(settings).not.toHaveProperty(removed);
+  }
 });
 
-test("eligible hosted fallback waits for its hold and submits exactly once", async () => {
+test("eligible hosted fallback submits exactly once, with no hold", async () => {
   const job = fullAutoJob;
   expect(
     (
@@ -403,21 +404,9 @@ test("eligible hosted fallback waits for its hold and submits exactly once", asy
   ).toBe(201);
   await expect
     .poll(async () => (await latest(page, job.id)).state, { timeout: FILL })
-    .toBe("held");
+    .toBe("submitted");
   const app = await latest(page, job.id);
   expect(app).toMatchObject({ mode: "full_auto", ats: "ashby" });
-  noLeft(await approval(page, app.id));
-  expect(await sent()).toHaveLength(1);
-  await page.goto("/applications");
-  await expect(
-    page
-      .getByRole("article", { name: job.title, exact: true })
-      .getByRole("timer"),
-  ).toBeVisible();
-  await shots(page, "hosted-held");
-  await expect
-    .poll(async () => (await latest(page, job.id)).state, { timeout: FILL })
-    .toBe("submitted");
   const submissions = await sent();
   expect(submissions).toHaveLength(2);
   await cvMatches(page, app.id, submissions[1]!);
@@ -432,6 +421,8 @@ test("eligible hosted fallback waits for its hold and submits exactly once", asy
   const clicks = detail.events.filter((one) => one.kind === "click");
   expect(held).toBeDefined();
   expect(clicks).toHaveLength(1);
+  // No hold: the decision's `until` is its own time.
+  expect(Date.parse(String(held!.data.until))).toBe(Date.parse(held!.at));
   expect(Date.parse(clicks[0]!.at)).toBeGreaterThanOrEqual(
     Date.parse(String(held!.data.until)),
   );

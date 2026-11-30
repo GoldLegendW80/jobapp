@@ -203,8 +203,11 @@ export const needsLook = (check: DocumentCheck) =>
 /**
  * Only Review first asks the person to look at the documents before approving: in Full auto and
  * one click Apply the Like or the click is the approval of them as they are (owner, 2026-11-09).
+ * And only while there is something to approve: a filled form waiting for it (A32, owner
+ * 2026-11-30: no sentence asks for an approval the person cannot give).
  */
-export const asksDocumentLook = (item: QueueItem) => item.mode === "review";
+export const asksDocumentLook = (item: QueueItem) =>
+  item.mode === "review" && item.state === "ready";
 
 /**
  * "CV version 3: fits on one page", "Letter version 2: runs over one page, 1 correction to look

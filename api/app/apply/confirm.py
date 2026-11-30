@@ -36,6 +36,19 @@ holds that capability. On the last step the agent names the control that sends t
   at its next poll when another person's lease waits, or a submit or an own session of the
   same person does (`yields`): the person's own other fills wait behind it, 15 minutes at most.
 
+Full auto on a form no adapter knows (A32, `assistant.py`) runs the same agent on the same lease,
+the item `full_auto` with FULL_AUTO_EVENT. Its held session waits for Full auto's decision (the
+tick's decision job, `full_auto.decide`, READY_WAIT_S at most) in place of the person's Confirm;
+once `held` (no hold since the owner's answers of 2026-11-30), it runs every check of the submit
+lease again under the gate's locks (`_arm_held`: the kill switches, `submit.recheck` with Full
+auto's lines, the pace of the host), and the gate clicks as above. While the pace per host holds
+it back it asks again every PACE_POLL_S, READY_WAIT_S at most after the decision. Until the click
+it gives the browser up at its next poll (POLL_S) to another person's waiting lease, or to the
+person's own session in the browser (OWN_SESSIONS), ending `failed` with `session_lost`, nothing
+sent; the person's own Full auto fills and submits wait behind it, else each Like would end the
+one before. A refusal hands it to Review first (`full_auto.hand_over` writes EVENT too), so the
+same held session then waits for the person's Confirm, as any item of this module.
+
 Nothing of a value goes into a log or an event: they carry ids, codes and counts.
 """
 
@@ -69,6 +82,8 @@ if TYPE_CHECKING:
     from app.apply.applier import ApplySession
 
 EVENT = "agent_review"  # written at the click on Apply with the box ticked (service.start)
+FULL_AUTO_EVENT = "agent_full_auto"  # A32: assistant.TAKEN, a Full auto item the agent fills
+PACE_POLL_S = 30.0  # a held Full auto item the pace per host holds back asks again this often
 FIELDS_KEY = "agent:filled"
 READY_WAIT_S = 900.0  # the held session waits this long for the person's Confirm (15 minutes)
 POLL_S = 2.0
@@ -80,29 +95,57 @@ HOLDS_MAX = 2  # held sessions at once, one per person (one browser holds one in
 # the browser. Their other fills wait behind it (else each would end the list being read).
 OWN_YIELDS = frozenset({"apply_submit", "full_auto", "takeover", "signin", "apply_manual",
                         "profile_edit"})  # fmt: skip
+# Full auto's item of the agent (A32) yields to the person's own session in the browser only.
+OWN_SESSIONS = frozenset({"takeover", "signin", "apply_manual", "profile_edit"})
 
 
-def yields(user_id: str, holder: str, purpose: str) -> bool:
-    """Whether a hold of `holder` gives the browser up to this waiter (sweeps wait)."""
+def yields(user_id: str, holder: str, purpose: str, own: frozenset[str] = OWN_YIELDS) -> bool:
+    """Whether a hold of `holder` gives the browser up to this waiter (sweeps wait): another
+    person's, or one of the holder's own purposes `own`."""
     if purpose == "sweep":
         return False
-    return user_id != holder or purpose in OWN_YIELDS
+    return user_id != holder or purpose in own
 
 
-def review_agent(db: Session, application: Application) -> bool:
-    """A Review first application of the Apply button with the box ticked (A20)."""
-    if application.mode is not Mode.review or application.dry_run or application.ats == "email":
-        return False
+def _marked(db: Session, application: Application, kind: str) -> bool:
     return (
         db.scalar(
             sa.select(sa.func.count(ApplicationEvent.id)).where(
                 ApplicationEvent.application_id == application.id,
                 ApplicationEvent.user_id == application.user_id,
-                ApplicationEvent.kind == EVENT,
+                ApplicationEvent.kind == kind,
             )
         )
         or 0
     ) > 0
+
+
+def review_agent(db: Session, application: Application) -> bool:
+    """A Review first application of the Apply button with the box ticked (A20), or a Full
+    auto one the agent filled that went to Review first (A32)."""
+    if application.mode is not Mode.review or application.dry_run or application.ats == "email":
+        return False
+    return _marked(db, application, EVENT)
+
+
+def full_auto_agent(db: Session, application: Application) -> bool:
+    """A Full auto item whose form no adapter knows, filled by the apply agent (A32)."""
+    if application.mode is not Mode.full_auto or application.dry_run or application.ats == "email":
+        return False
+    return _marked(db, application, FULL_AUTO_EVENT)
+
+
+def list_hash(db: Session, application: Application) -> bytes | None:
+    """The hash of the list the agent wrote, as `write_ready` stored it, or None."""
+    value = fields_of(db, application)
+    if value is None:
+        return None
+    fields = value.get("fields")
+    return fields_hash(
+        fields if isinstance(fields, list) else [],
+        str(value.get("submit") or ""),
+        application.document_versions,
+    )
 
 
 def bare(page: str) -> str:
@@ -171,7 +214,7 @@ def lost(db: Session, application: Application, now: datetime) -> str:
     step act browserd traced in this run may have sent it (never sent again by the app)."""
     from app.apply import applier, run
 
-    if application.state not in (State.ready, State.approved):
+    if application.state not in (State.ready, State.approved, State.held):
         return application.state.value
     if applier.stepped(db, application):
         return applier.sent_before_confirm(db, application, now)
@@ -207,11 +250,26 @@ def _state(db: Session, application_id: uuid.UUID) -> State | None:
     return db.scalar(sa.select(Application.state).where(Application.id == application_id))
 
 
+def _seen(db: Session, application_id: uuid.UUID) -> tuple[State | None, str]:
+    """The state, and for a Full auto item of the agent where it stands (A32): `deciding` while
+    `ready`, `go` once decided (`held`: Full auto has no hold since 2026-11-30); "" otherwise."""
+    application = db.get(Application, application_id, populate_existing=True)
+    if application is None:
+        return None, ""
+    if not full_auto_agent(db, application):
+        return application.state, ""
+    if application.state is State.ready:
+        return application.state, "deciding"
+    if application.state is State.held:
+        return application.state, "go"
+    return application.state, ""
+
+
 def _beat(db: Session, application_id: uuid.UUID, now: datetime) -> None:
     from app.apply import run
 
     found = run._locked(db, application_id)
-    if found is not None and found[0].state is State.ready:
+    if found is not None and found[0].state in (State.ready, State.held):
         found[0].updated_at = now
 
 
@@ -226,7 +284,8 @@ def _end_lost(db: Session, application_id: uuid.UUID, now: datetime) -> str:
 
 
 def _give_up(db: Session, application_id: uuid.UUID, now: datetime) -> str | None:
-    """The hold gives the browser up: `ready` ends as `lost` ends it; None once confirmed."""
+    """The hold gives the browser up: `ready` (or Full auto's `held`) ends as `lost` ends it;
+    None once confirmed."""
     from app.apply import run
 
     found = run._locked(db, application_id)
@@ -235,6 +294,39 @@ def _give_up(db: Session, application_id: uuid.UUID, now: datetime) -> str | Non
     if found[0].state is State.approved:
         return None
     return lost(db, found[0], now)
+
+
+def _arm_held(db: Session, application_id: uuid.UUID, now: datetime, code: str | None) -> str:
+    """A32, under the gate's locks just before the click of a decided (`held`) Full auto item:
+    the kill switches, the submit lease's checks again (`submit.recheck`: the Like still valid,
+    never apply, duplicates, the caps and the ceiling, the documents, Full auto still on and its
+    checks), the list unchanged, then the host's slot; `submitting` with the gate's event, or the
+    refusal written as the submit lease writes it (to Review first, or an end)."""
+    from app.apply import caps, run, submit
+
+    found = submit._locked(db, application_id)
+    if found is None:
+        return "gone"
+    application, posting = found
+    if application.state is not State.held or not full_auto_agent(db, application):
+        return application.state.value
+    stop = submit.Stop(State.ready, code) if code is not None else None
+    stop = stop or submit.recheck(db, application, posting, now)
+    if stop is None and (
+        application.answers_hash is None
+        or list_hash(db, application) != bytes(application.answers_hash)
+    ):
+        stop = submit.Stop(State.ready, "stale")
+    if stop is not None:
+        submit._stop(db, application, stop, now)
+        return application.state.value
+    if (until := caps.reserve(db, application, now)) is not None:
+        run._wait(db, application, "host_pace", now, until=until.isoformat())
+        return "paced"
+    states.move(application, State.submitting, now)
+    application.needs = None
+    run._event(db, application, "gate_submit", now)
+    return "submitting"
 
 
 def _arm(db: Session, application_id: uuid.UUID, now: datetime, code: str | None) -> str:
@@ -276,7 +368,7 @@ def _changed(db: Session, application_id: uuid.UUID, now: datetime) -> str:
     from app.apply import run
 
     found = run._locked(db, application_id)
-    if found is not None and found[0].state is State.approved:
+    if found is not None and found[0].state in (State.approved, State.held):
         run._end(db, found[0], State.failed, "form_changed", now)
     return "form_changed"
 
@@ -297,25 +389,34 @@ async def hold(
     db: Db,
     clock: Callable[[], datetime],
     stop: Callable[[], Awaitable[str | None]],
-    wanted: Callable[[], Awaitable[bool]] | None = None,
+    wanted: Callable[[frozenset[str]], Awaitable[bool]] | None = None,
 ) -> str:
-    """The held session after `apply_ready`: wait for the person's Confirm, Cancel, the bound or
-    another application's need of the browser (`wanted`), keeping the lease alive; on Confirm
-    the gate clicks. Returns the state written (or seen)."""
-    from app.apply import gate
-
-    tools, ready = session.tools, session.ready or {}
+    """The held session after `apply_ready`: wait for the person's Confirm (or, in Full auto, the
+    decision and the host's slot), Cancel, the bound or another application's need of the browser
+    (`wanted`, given the holder's own purposes it yields to), keeping the lease alive; then the
+    gate clicks. Returns the state written (or seen)."""
+    tools = session.tools
     start = last_keep = session.monotonic()
+    auto = ""
+    arm_at = start  # Full auto, paced by the host: the next arm, on the session's clock
     while True:
-        state = await db(lambda s: _state(s, application_id))
-        if state is State.approved:
-            break
-        if state is not State.ready:
-            return state.value if state else "gone"
+        state, now_auto = await db(lambda s: _seen(s, application_id))
+        if now_auto != auto:
+            start = session.monotonic()  # decided, or handed to Review first: a new wait begins
+        auto = now_auto
         now_m = session.monotonic()
+        if state is State.approved or (auto == "go" and now_m >= arm_at):
+            went = await _go(session, application_id, capability, db, clock, stop, auto)
+            if went == "paced":
+                arm_at = session.monotonic() + PACE_POLL_S
+            elif went != "retry":
+                return went
+            continue
+        if state not in (State.ready, State.held):
+            return state.value if state else "gone"
         if now_m - start >= READY_WAIT_S:
             return await db(lambda s: _end_lost(s, application_id, clock()))
-        if wanted is not None and await wanted():
+        if wanted is not None and await wanted(OWN_SESSIONS if auto else OWN_YIELDS):
             # Another application needs the browser: the hold never blocks it (the
             # orchestrator's rule, round 1 of the review of #753). A Confirm given meanwhile
             # wins: the loop reads it next.
@@ -333,6 +434,23 @@ async def hold(
             last_keep = session.monotonic()
             await db(lambda s: _beat(s, application_id, clock()))
         await session.sleep(POLL_S)
+
+
+async def _go(
+    session: ApplySession,
+    application_id: uuid.UUID,
+    capability: str | None,
+    db: Db,
+    clock: Callable[[], datetime],
+    stop: Callable[[], Awaitable[str | None]],
+    auto: str,
+) -> str:
+    """The page read again, the emergency stop, the arm, then the gate's click: "clicked", the
+    state an end wrote, "paced" (Full auto: the host's slot is not free yet) or "retry" (Full
+    auto refused at the arm and handed to Review first: the held session waits on)."""
+    from app.apply import gate
+
+    tools, ready = session.tools, session.ready or {}
     try:
         shot = await tools.call("browser_snapshot", {})
     except BrowserError:
@@ -344,7 +462,10 @@ async def hold(
     if ref is None or not capability:
         return await db(lambda s: _changed(s, application_id, clock()))
     code = await stop()
-    armed = await db(lambda s: _arm(s, application_id, clock(), code))
+    arm = _arm_held if auto == "go" else _arm
+    armed = await db(lambda s: arm(s, application_id, clock(), code))
+    if armed == State.ready.value and auto == "go":
+        return "retry"
     if armed != "submitting":
         return armed
     # From here a send may have happened: every end is `submitted` or `submit_unknown`.

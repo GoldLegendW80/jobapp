@@ -1236,14 +1236,14 @@ describe("the submit lease on the job page", () => {
   const SUBMITS =
     "The assistant fills the form again with your approved answers, then submits it.";
   const REHEARSES =
-    "A rehearsal: the assistant fills the form again with your approved answers, then stops without submitting it.";
+    "A trial run: the assistant fills the form again with your approved answers, then stops without submitting it.";
   const WAITS =
     "Your browser starts soon. Then you can watch the assistant send the form here.";
   const SENDS = "Sending the form. Its result shows here once the app has it.";
   const PACED =
     "Waiting for its turn. The app spaces out submissions to the same site, so this one waits a little.";
   const HOLD_WAITS =
-    "After the hold, you can watch the assistant fill the form again here.";
+    "In a moment, you can watch the assistant fill the form again here.";
   /** Another application of the person, approved or held too. */
   const OTHER_APP = "00000000-0000-4000-9000-0000000000a2";
 
@@ -1508,7 +1508,9 @@ describe("the submit lease on the job page", () => {
     holding(OTHER_APP);
     const { section, client } = await openSection();
     expect(
-      await within(section).findByText(/The hold has ended/),
+      await within(section).findByText(
+        /checks everything once more, then submits it now/,
+      ),
     ).toBeInTheDocument();
     await read(client);
     expect(within(section).getByTestId("live-view-slot")).toHaveTextContent(

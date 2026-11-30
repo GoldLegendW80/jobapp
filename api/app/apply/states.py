@@ -94,7 +94,7 @@ MANUAL_SENT_FROM = frozenset({S.queued, S.filling, S.needs_person})
 
 # One click Apply's agent (A19): its own first act on a submit element, never another mode's.
 # A20: Review first's run, from `ready` too: a held session lost after a step act browserd traced
-# records the possible send (confirm.lost), never a click.
+# records the possible send (confirm.lost), never a click. A32: Full auto's run on that lease.
 AGENT_MOVES = {S.filling: frozenset({S.submitting}), S.ready: frozenset({S.submitting})}
 # The apply agent (A19, Review first's A20): the person's Try again after a send it could not
 # confirm (applier.retry, only for an application the agent ran).
@@ -154,7 +154,7 @@ def move(
     # (applier._finish_review), never to click: that agent's lease has no capability.
     agent_click = (
         by_agent
-        and application.mode in (Mode.direct, Mode.review)
+        and application.mode in (Mode.direct, Mode.review, Mode.full_auto)
         and to in AGENT_MOVES.get(current, ())
     )
     person_retry = (
@@ -165,7 +165,7 @@ def move(
     said_not_sent = not_sent_by_person and to in PERSON_NOT_SENT.get(current, ())
     agent_confirmed = (
         confirmed_before_cancel
-        and application.mode in (Mode.direct, Mode.review)
+        and application.mode in (Mode.direct, Mode.review, Mode.full_auto)
         and to in SENT_BEFORE_CANCEL.get(current, ())
     )
     if not (

@@ -10,10 +10,10 @@ import { refusalOf } from "../api/apply-api";
 import { useAnswerRehearsal } from "../api/use-queue";
 
 /**
- * A Full auto rehearsal's question (SPEC-apply.md, "Modes", Dry run): the form was filled and
- * checked, nothing was sent. Yes sends it to the queue, ready for a one click Approve, and counts
- * one rehearsal done; No changes nothing else, so Full auto stays in rehearsal. `onLeave` is
- * called when a No took the item out of the queue.
+ * The question of a rehearsal left from before 2026-11-30, when Full auto still rehearsed
+ * (SPEC-apply.md, "Modes", Dry run): the form was filled and checked, nothing was sent, and its
+ * Like is no longer valid. Yes sends it to the queue, ready for a one click Approve; No changes
+ * nothing else. `onLeave` is called when a No took the item out of the queue.
  */
 export function RehearsalQuestion({
   applicationId,
@@ -34,9 +34,7 @@ export function RehearsalQuestion({
           "Thank you. It waits in your queue, ready for your approval.",
         );
       } else {
-        toast.success(
-          "Noted. Nothing was sent, and your next Like is a rehearsal again.",
-        );
+        toast.success("Noted. Nothing was sent.");
         onLeave();
       }
     },
@@ -54,8 +52,8 @@ export function RehearsalQuestion({
         Does this look right?
       </h4>
       <p>
-        A rehearsal of Full auto: the app filled this form and checked it, and
-        sent nothing. Yes keeps it in your queue, ready for your approval.
+        The app filled this form and checked it, and sent nothing. Yes keeps it
+        in your queue, ready for your approval.
       </p>
       {notice ? (
         <Alert variant="destructive">

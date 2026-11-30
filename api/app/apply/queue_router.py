@@ -76,6 +76,7 @@ S = State
 WAITING_ON_YOU = (S.ready, S.needs_person, S.refused_by_site, S.submit_unknown)
 UNDER_WAY = (S.queued, S.filling, S.approved, S.held, S.submitting)
 QUEUE_MAX = 200
+STEPPABLE = (S.filling, S.ready, S.held)  # where a traced step act can have sent the form
 # The statuses "and skip the posting" moves from: before the posting was applied to.
 SKIP_FROM = frozenset(
     {JobStatus.found, JobStatus.shortlisted, JobStatus.cv_ready, JobStatus.staged}
@@ -122,6 +123,9 @@ class QueueItem(ApplicationOut):
     hold_until: datetime | None
     # A20: Review first's apply agent: the person confirms the list on the job page.
     review_agent: bool = False
+    # A32: the agent's run traced a step act (a wizard's Next may have sent the form): a Reject or
+    # a Cancel says the site may have it.
+    stepped: bool = False
     place: int | None = None
     send_case: str | None = None  # A30: a `submit_unknown`'s case (send_doubt)
     send_case_arm: int | None = None  # the run it reads, which the one click sends back
@@ -368,7 +372,7 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
     refused = _refused_decisions(db, user.id, ids)
     places = _places(db, user.id)
     doubts = send_doubt.doubts(db, (application for application, _, _ in rows))
-    from app.apply import confirm, run
+    from app.apply import applier, confirm, run
     from app.apply.models import ApplicationEvent
 
     agents = set(
@@ -403,6 +407,9 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
                     full_auto.hold_until(db, application) if application.state is S.held else None
                 ),
                 review_agent=application.id in agents,
+                stepped=application.state in STEPPABLE
+                and applier.on_review_lease(db, application)
+                and applier.stepped(db, application),
                 place=places.get(application.id) if application.needs in run.LINE_NEEDS else None,
                 send_case=doubts[application.id].case,
                 send_case_arm=doubts[application.id].arm,

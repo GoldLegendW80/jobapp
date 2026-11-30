@@ -60,6 +60,8 @@ export function fakeQueue(
     remembers: [] as { id: string; field_key: string; value: unknown }[],
     rejects: [] as { id: string; skip_posting: boolean }[],
     cancels: [] as string[],
+    /** The state a Reject answers with (`submit_unknown` after a traced step act). */
+    rejectedAs: "cancelled",
     /** "It was sent", "It was not sent" and "Try again", in order. */
     decisions: [] as {
       id: string;
@@ -186,13 +188,9 @@ export function fakeQueue(
         min_fit: 80,
         min_fit_chosen: true,
         safety_ceiling: 30,
-        hold_s: 900,
-        hold_min_s: 900,
         company_days: 30,
         show_postings_from: null,
         write_documents_from: null,
-        rehearsals: 3,
-        rehearsals_done: 3,
         full_auto_since: null,
         review_before_send: false,
       }),
@@ -230,7 +228,7 @@ export function fakeQueue(
       if (refusal) return refusal;
       const item = take(id);
       return HttpResponse.json({
-        application: { ...item, state: "cancelled" },
+        application: { ...item, state: state.rejectedAs },
         posting_status: body.skip_posting ? "skipped" : "found",
       });
     }),

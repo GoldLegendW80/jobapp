@@ -59,7 +59,7 @@ describe("the status line over the lease", () => {
     [
       "full_auto",
       true,
-      "A rehearsal: the assistant fills the form again with your approved answers, then stops without submitting it.",
+      "A trial run: the assistant fills the form again with your approved answers, then stops without submitting it.",
     ],
     [
       "direct",
@@ -190,7 +190,7 @@ describe("what an application without its lease waits for", () => {
     ],
     [
       "held",
-      "After the hold, you can watch the assistant fill the form again here.",
+      "In a moment, you can watch the assistant fill the form again here.",
     ],
     [
       "submitting",
