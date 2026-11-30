@@ -1,7 +1,14 @@
-import { MessageSquareText } from "lucide-react";
+import {
+  BookOpen,
+  CircleHelp,
+  MessageSquareText,
+  MessagesSquare,
+  TriangleAlert,
+} from "lucide-react";
 import { useParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
+import { KeyFigure } from "@/components/blocks/key-figure";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { NotFoundPage } from "@/components/blocks/not-found-page";
@@ -12,6 +19,7 @@ import { useJob } from "@/features/jobs/api/use-job";
 import { useTitle } from "@/hooks/use-title";
 import { isApiError } from "@/lib/api";
 
+import type { PrepContent } from "../api/interview-prep-api";
 import { useInterviewPrep } from "../api/use-interview-prep";
 import { PrepDebrief } from "../components/interview-prep/prep-debrief";
 import { PrepPractice } from "../components/interview-prep/prep-practice";
@@ -23,9 +31,10 @@ import {
 import { PrepStories } from "../components/interview-prep/prep-stories";
 
 /**
- * /jobs/:id/interview: the interview preparation of a posting. The questions to expect, the gaps,
- * the stories (kept for the profile on accept), the questions to ask and the Debrief in the main
- * column; Practice in the side rail. Prepare again rewrites it and keeps the Debrief.
+ * /jobs/:id/interview: the interview preparation of a posting. How many questions, gaps, stories
+ * and questions to ask it holds, then each of them (the stories kept for the profile on accept)
+ * and the Debrief in the main column; Practice opens the side rail, and comes first on a phone.
+ * Prepare again rewrites it and keeps the Debrief.
  */
 export function InterviewPrepPage() {
   const { id = "" } = useParams();
@@ -52,7 +61,9 @@ export function InterviewPrepPage() {
         trail={trail}
         title="Interview preparation"
         description={
-          job.data ? `${job.data.title} at ${job.data.company}` : undefined
+          job.data
+            ? `${job.data.title} at ${job.data.company}. What they may ask, what to answer, and a practice one question at a time.`
+            : undefined
         }
         actions={
           written && writing !== "running" ? (
@@ -85,7 +96,7 @@ export function InterviewPrepPage() {
         />
       ) : (
         <PageBody
-          aside={
+          lead={
             <PrepPractice
               jobId={id}
               documentId={document.id}
@@ -99,6 +110,7 @@ export function InterviewPrepPage() {
               Preparing again. This takes about a minute.
             </LoadingCard>
           ) : null}
+          <PrepAtAGlance content={document.draft} />
           <PrepQuestions content={document.draft} />
           <PrepGaps content={document.draft} />
           <PrepStories
@@ -110,5 +122,36 @@ export function InterviewPrepPage() {
         </PageBody>
       )}
     </Page>
+  );
+}
+
+/** The size of each part of the preparation, before the parts themselves. */
+function PrepAtAGlance({ content }: { content: PrepContent }) {
+  return (
+    <section
+      aria-label="Your preparation at a glance"
+      className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4"
+    >
+      <KeyFigure
+        label="Questions to expect"
+        value={content.expected.length}
+        icon={MessagesSquare}
+      />
+      <KeyFigure
+        label="Gaps to answer"
+        value={content.gaps.length}
+        icon={TriangleAlert}
+      />
+      <KeyFigure
+        label="Your stories"
+        value={content.stories.length}
+        icon={BookOpen}
+      />
+      <KeyFigure
+        label="Questions to ask"
+        value={content.ask.length}
+        icon={CircleHelp}
+      />
+    </section>
   );
 }

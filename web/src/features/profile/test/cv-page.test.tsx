@@ -54,7 +54,15 @@ describe("the page of one CV", () => {
       "href",
       "/profile#your-cv",
     );
-    expect(within(main).getByText("Default")).toBeVisible();
+    expect(within(main).getByText("Default")).toHaveAttribute(
+      "data-tone",
+      "accent",
+    );
+    expect(
+      within(main).getByText(
+        "Your default CV: every CV and letter for a posting starts from it.",
+      ),
+    ).toBeVisible();
     expect(within(main).getByText("From your profile")).toBeVisible();
     expect(
       await screen.findByRole("img", { name: "Page 1 of version 1" }),
@@ -77,6 +85,11 @@ describe("the page of one CV", () => {
       ],
     });
     const { user } = await openCv("/profile/cv/b");
+    expect(
+      screen.getByText(
+        "A base CV you can make the default, the one every CV and letter for a posting starts from.",
+      ),
+    ).toBeVisible();
     await user.click(
       screen.getByRole("button", { name: "Make default for Other" }),
     );

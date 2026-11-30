@@ -19,9 +19,14 @@ import { documentOf } from "../helpers/posting-documents-state";
 
 const NAMES = { cv: "CV", letter: "Letter" } as const;
 
+/** What the page is for, and which version an application sends (no version is approved, D33). */
+const PURPOSE =
+  "Written for this posting. Change it by hand or ask the chat: an application sends its latest printed version.";
+
 /**
  * /jobs/:id/documents/:kind: the posting's CV or letter. Its header names the document and the
- * posting and holds the PDF; the page below it, the views, the facts and the versions beside.
+ * posting, says what the page is for and holds the PDF; the page below it, the views, the facts
+ * and the versions beside.
  */
 export function PostingDocumentPage() {
   const { id = "", kind = "" } = useParams();
@@ -56,13 +61,13 @@ export function PostingDocumentPage() {
         <DocumentView
           documentId={document.id}
           generation={document.generation}
-          header={{ trail, title }}
+          header={{ trail, title, description: PURPOSE }}
         />
       </Page>
     );
   return (
     <Page>
-      <PageHeader trail={trail} title={title} />
+      <PageHeader trail={trail} title={title} description={PURPOSE} />
       {documents.isPending ? (
         <LoadingCard>Loading the document</LoadingCard>
       ) : documents.isError ? (

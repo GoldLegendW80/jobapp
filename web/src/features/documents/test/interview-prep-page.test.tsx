@@ -110,4 +110,43 @@ describe("the interview preparation page", () => {
       await within(debrief).findByText("Why we should hire you."),
     ).toBeVisible();
   });
+
+  it("says what the page is for, sums up each part, and puts Practice first", async () => {
+    fakeSession(member);
+    const prep = preparedFor();
+    fakeInterviewPrep(JOB, prep);
+    renderApp(PAGE);
+
+    const glance = await screen.findByRole("region", {
+      name: "Your preparation at a glance",
+    });
+    const draft = prep.document!.draft;
+    expect(glance).toHaveTextContent(
+      `Questions to expect${(draft.expected ?? []).length}`,
+    );
+    expect(glance).toHaveTextContent(
+      `Gaps to answer${(draft.gaps ?? []).length}`,
+    );
+    expect(glance).toHaveTextContent(
+      `Your stories${(draft.stories ?? []).length}`,
+    );
+    expect(glance).toHaveTextContent(
+      `Questions to ask${(draft.ask ?? []).length}`,
+    );
+    expect((draft.expected ?? []).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(
+        `${JOB.title} at ${JOB.company}. What they may ask, what to answer, and a practice one question at a time.`,
+      ),
+    ).toBeVisible();
+    // Practice opens the rail on a wide screen and comes before the parts on a phone.
+    const practice = screen.getByRole("region", { name: "Practice" });
+    const questions = screen.getByRole("region", {
+      name: "Questions to expect",
+    });
+    expect(
+      practice.compareDocumentPosition(questions) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 });
