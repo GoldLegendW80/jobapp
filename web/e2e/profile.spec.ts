@@ -263,7 +263,7 @@ test("a new account gets a profile through the CLI and sees every section", asyn
   await expect(
     page.getByRole("heading", { level: 1, name: "Profile" }),
   ).toBeVisible();
-  // A tab per part, each its own address; Ready for and the completeness in the side rail.
+  // What the profile needs (Ready for, the completeness) above the tabs, each its own address.
   await expect(
     page
       .getByRole("tablist", { name: "Parts of your profile" })

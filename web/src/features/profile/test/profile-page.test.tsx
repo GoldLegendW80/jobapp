@@ -34,7 +34,10 @@ async function openProfile(path = "/profile") {
 
 const saveButton = (section: string) =>
   screen.getByRole("button", { name: `Save ${section}` });
-const rail = () => screen.getByRole("region", { name: "You" });
+const needs = () =>
+  screen.getByRole("region", {
+    name: /^(What your profile still needs|Your profile is ready)$/,
+  });
 
 describe("profile page", () => {
   it("is linked from the shell for every signed in user", async () => {
@@ -50,15 +53,15 @@ describe("profile page", () => {
     expect(document.title).toBe("Profile · jobapp");
   });
 
-  it("loads the imported profile and shows its completeness in the rail", async () => {
+  it("loads the imported profile and shows its completeness first", async () => {
     fakeSession(admin);
     fakeProfile();
     await openProfile("/profile/contact");
     // Search needs a job website ticked in Find jobs (owner, 2026-10-28), which the
     // imported profile does not hold.
-    expect(within(rail()).getByText("96% complete")).toBeVisible();
+    expect(within(needs()).getByText("96% complete")).toBeVisible();
     expect(screen.queryByRole("progressbar")).toBeNull();
-    expect(within(rail()).queryByText(/^Missing:/)).toBeNull();
+    expect(within(needs()).queryByText(/^Missing:/)).toBeNull();
     expect(screen.getByLabelText("Full name")).toHaveValue("Harald Example");
     expect(screen.getByLabelText("Email")).toHaveValue("harald@example.org");
     expect(screen.getByLabelText("Language 3")).toHaveValue("Spanish");
@@ -71,14 +74,14 @@ describe("profile page", () => {
     fakeSession(member);
     fakeProfile(null);
     const { user, location } = await openProfile("/profile/contact");
-    expect(within(rail()).getByText("0% complete")).toBeVisible();
+    expect(within(needs()).getByText("0% complete")).toBeVisible();
     expect(
-      within(rail()).getByText(
+      within(needs()).getByText(
         /^Missing: full name, headline, email, phone, city, country, at least one language/,
       ),
     ).toBeVisible();
     expect(
-      within(rail()).getByText(
+      within(needs()).getByText(
         "Missing: at least one employer, at least one school, at least one fact block.",
       ),
     ).toBeVisible();
@@ -181,7 +184,7 @@ async function openPage(options: Parameters<typeof fakeAbout>[0] = {}) {
 }
 
 describe("the sections of the page", () => {
-  it("shows one part per tab, each at its own address, with Ready for in place of the bar", async () => {
+  it("shows what the profile needs first, then one part per tab, each at its own address", async () => {
     const { user, location } = await openPage();
     // Tabs, not one long page (owner, 2026-11-07).
     const tabs = within(
@@ -202,16 +205,16 @@ describe("the sections of the page", () => {
       screen
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
-    ).toEqual(["About you"]);
+    ).toEqual(["Your profile is ready", "About you"]);
     const ready = screen.getByRole("list", { name: "Ready for" });
     expect(
       within(ready)
         .getAllByRole("listitem")
         .map((line) => line.textContent),
     ).toEqual([
-      "Scoring postings: ready",
-      "Writing CVs: ready",
-      "Filling forms: ready",
+      "Scoring postingsReady",
+      "Writing CVsReady",
+      "Filling formsReady",
     ]);
     expect(
       within(screen.getByRole("region", { name: "You" })).getByText(
@@ -245,9 +248,25 @@ describe("the sections of the page", () => {
     fakeAbout({ text: "## Skills\n\n## Answers\n" });
     renderApp("/profile/about");
     const ready = await screen.findByRole("list", { name: "Ready for" });
+    // What the profile lacks opens the page, before the tabs, at every width.
     expect(
-      within(ready).getByRole("link", { name: "Add your skills" }),
-    ).toHaveAttribute("href", "/profile/about#about-skills");
+      needs().compareDocumentPosition(
+        screen.getByRole("tablist", { name: "Parts of your profile" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(needs()).getByText("0% complete")).toBeVisible();
+    // The first use not ready holds the one primary button; the others stay outline.
+    const skills = within(ready).getByRole("link", { name: "Add your skills" });
+    expect(skills).toHaveAttribute("href", "/profile/about#about-skills");
+    expect(skills).toHaveAttribute("data-variant", "default");
+    expect(
+      within(ready)
+        .getAllByText("Not ready yet")
+        .map((pill) => pill.dataset.tone),
+    ).toEqual(["warning", "warning", "warning"]);
+    expect(
+      within(ready).getByRole("link", { name: "Add your experience" }),
+    ).toHaveAttribute("data-variant", "outline");
     expect(
       within(ready).getByRole("link", { name: "Add your experience" }),
     ).toHaveAttribute("href", "/profile/experience");
@@ -314,7 +333,7 @@ describe("contact and links", () => {
     expect(state.saves[1]!.body.base_revision).toBe(7);
     expect((state.saves[1]!.body.data as Identity).city).toBeNull();
     // completeness follows the response
-    expect(await within(rail()).findByText("Missing: city.")).toBeVisible();
+    expect(await within(needs()).findByText("Missing: city.")).toBeVisible();
   });
 
   it("validates before sending: email, URL, phone, length, duplicate language", async () => {
