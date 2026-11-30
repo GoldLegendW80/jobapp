@@ -10,8 +10,10 @@ import {
   type Lease,
 } from "@/features/browser/api/browser-api";
 import { fakeScreens, FREE, ownLease } from "@/test/browser";
+import { EXPERIENCE } from "@/design-system/fixtures/site-profile";
 import { server } from "@/test/server";
 import { runKey, type ProfileRun } from "../api/site-profile-api";
+import { runTone, sectionsDone } from "../helpers/site-profile-fields";
 import { SiteProfileRunPage } from "../pages/site-profile-run-page";
 
 function fixture(): ProfileRun {
@@ -128,6 +130,58 @@ describe("completing a profile on a site, in words", () => {
         name: "Stop completing my profile on this site",
       }),
     ).toBeEnabled();
+  });
+});
+
+describe("where the completion stands", () => {
+  it("says what the page is for, and how many sections are done", async () => {
+    const { state } = show(FREE);
+    state.run = {
+      ...fixture(),
+      state: "ready",
+      sections: [
+        { ...EXPERIENCE, section: "one", state: "saved" },
+        { ...EXPERIENCE, section: "two", label: "Education", state: "ready" },
+        { ...EXPERIENCE, section: "three", label: "Skills", state: "skipped" },
+      ],
+    };
+    const bar = await screen.findByRole("progressbar", {
+      name: "Sections done",
+    });
+    expect(bar).toHaveAttribute("aria-valuetext", "2 of 3");
+    expect(
+      screen.getByText(
+        /^Review each section the assistant fills on this site, then approve or skip it\./,
+      ),
+    ).toHaveTextContent("https://portal.example/profile");
+    expect(screen.getByText("Ready for your review.")).toHaveAttribute(
+      "role",
+      "status",
+    );
+  });
+
+  it("shows no count before any section", async () => {
+    const { state } = show(FREE);
+    state.run = { ...fixture(), state: "filling" };
+    await screen.findByText(
+      "The assistant is filling in your profile on this site.",
+    );
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("counts saved, skipped and left sections as done, and tints the run by whose turn it is", () => {
+    const of = (state: string) => ({ ...EXPERIENCE, state });
+    expect(
+      sectionsDone(
+        ["saved", "skipped", "left", "ready", "failed", "filling"].map(of),
+      ),
+    ).toBe(3);
+    expect(runTone("ready")).toBe("warning");
+    expect(runTone("needs_person")).toBe("warning");
+    expect(runTone("failed")).toBe("danger");
+    expect(runTone("done")).toBe("success");
+    expect(runTone("cancelled")).toBe("neutral");
+    expect(runTone("filling")).toBe("info");
   });
 });
 

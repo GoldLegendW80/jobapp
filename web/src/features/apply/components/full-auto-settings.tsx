@@ -22,6 +22,10 @@ import { fullAutoSentence, waitsForYou } from "../helpers/full-auto-state";
 import { type ApplySettings } from "../api/settings-api";
 import { useSaveFullAutoSettings } from "../api/use-apply-settings";
 
+/** Full auto and a form no adapter knows (owner, 2026-11-30): the assistant fills it, the Like stays the approval. */
+export const UNKNOWN_FORM =
+  "A form the app does not know is filled by the assistant, then checked and sent the same way.";
+
 /**
  * "After a Like" (SPEC-apply.md, "Frontend", Settings; tasks/apply/todo.md, A13b): Review first
  * or Full auto. Choosing Full auto first says what a Like then does, with the person's own
@@ -107,7 +111,8 @@ export function FullAutoSection({ settings }: { settings: ApplySettings }) {
               <FieldLabel htmlFor={`${id}-full`}>Full auto</FieldLabel>
               <FieldDescription id={`${id}-full-text`}>
                 Your Like is your approval: the app fills the form, checks it,
-                then submits it for you. You can cancel until it is sent.
+                then submits it for you, from your first Like. You can cancel
+                until it is sent.
               </FieldDescription>
             </FieldContent>
           </Field>
@@ -120,6 +125,7 @@ export function FullAutoSection({ settings }: { settings: ApplySettings }) {
           className="flex max-w-prose flex-col gap-3 text-sm"
         >
           <p className="font-medium">{fullAutoSentence(settings)}</p>
+          <p>{UNKNOWN_FORM}</p>
           <p id={`${id}-waits`}>These wait for you in Applications instead:</p>
           <ul
             aria-labelledby={`${id}-waits`}

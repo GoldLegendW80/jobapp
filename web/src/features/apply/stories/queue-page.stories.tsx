@@ -30,9 +30,12 @@ import {
   SIGNIN_ASK,
   WAIT_NOW,
 } from "@/design-system/fixtures/agent-wait";
+import { POSTINGS } from "@/design-system/fixtures/postings";
 import type { Question } from "@/features/apply/api/apply-api";
+import type { QueueItem } from "@/features/apply/api/queue-api";
 import { fakeQueue } from "@/test/apply-queue";
 import { fakeSession, member } from "@/test/auth";
+import { makeDetail } from "@/test/jobs";
 import { server } from "@/test/server";
 
 const meta = {
@@ -43,7 +46,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's applications, of a Like or of an Apply click: what waits for their answer or approval first, then what is under way. Route /applications. Nothing is submitted without the person: Approve, a Like in Full auto or the Apply click is that approval.",
+          "The person's applications, of a Like or of an Apply click, in three groups counted at the top: what waits for them first (each card says what happened, with its stage in a pill and its one action first), then what is under way with its place in line, then what ended. Route /applications. Nothing is submitted without the person: Approve, a Like in Full auto or the Apply click is that approval.",
       },
     },
   },
@@ -64,6 +67,44 @@ const writing = () =>
     needs: "documents:writing",
     documents: {},
   });
+
+/** The person's newest applications as the api lists them, ended ones among them, and their postings. */
+function fakeRecent(items: QueueItem[]) {
+  server.use(
+    http.get("*/api/applications", () => HttpResponse.json({ items })),
+    http.get("*/api/jobs/:id", ({ params }) => {
+      const job = POSTINGS.find((one) => one.id === params.id);
+      // Any other address (the searches, the sweeps) goes on to its own handler.
+      if (!job) return undefined;
+      return HttpResponse.json(makeDetail({ ...job }));
+    }),
+  );
+}
+
+/** What ended lately: one sent, one cancelled by the person, one whose posting closed. */
+const endedLately = () => [
+  application(5, "submitted", 4, { submitted_at: "2026-11-27T09:12:00Z" }),
+  application(6, "cancelled", 5, {
+    error_code: "cancelled_by_person",
+    updated_at: "2026-11-26T16:40:00Z",
+  }),
+  application(7, "posting_closed", 6, { updated_at: "2026-11-24T08:05:00Z" }),
+];
+
+/** As a job seeker, I want what needs me, what is under way and what ended in three counted groups, so that I see at once where my applications stand. */
+export const SeeWhereEveryApplicationStands: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeFormShots();
+    const item = ready();
+    const line = application(3, "queued", 2, {
+      needs: "browser_line",
+      place: 2,
+    });
+    fakeQueue([item, writing(), line], { [item.id]: FILLED });
+    fakeRecent([item, writing(), line, ...endedLately()]);
+  },
+};
 
 /** As a job seeker, I want to read the filled form and approve it in one click, so that it is sent with answers I checked. */
 export const ApproveAReadyApplication: Story = {

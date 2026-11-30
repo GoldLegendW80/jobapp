@@ -27,6 +27,7 @@ import {
 import { useTitle } from "@/hooks/use-title";
 
 import { AnswerBank } from "../components/answer-bank";
+import { ApplySettingsSummary } from "../components/apply-settings-summary";
 import { CapsEditor } from "../components/caps-editor";
 import { FullAutoSection } from "../components/full-auto-settings";
 import { readFit, type ApplySettings } from "../api/settings-api";
@@ -36,9 +37,10 @@ import {
 } from "../api/use-apply-settings";
 
 /**
- * /settings/applications, Settings, Applications (SPEC-apply.md, "Frontend", Settings): what
- * Apply does (the review box, issue #738), the mode after a Like (Review first or Full auto, with
- * its Advanced hold length, full-auto-settings.tsx), the pause switch, the three fit thresholds
+ * /settings/applications, Settings, Applications (SPEC-apply.md, "Frontend", Settings): the
+ * settings at a glance, what Apply does (the review box, issue #738), the mode after a Like
+ * (Review first or Full auto, with its Advanced safety ceiling, full-auto-settings.tsx), the pause
+ * switch, the three fit thresholds
  * side by side (only "Apply automatically from" is changed here), the company caps and the saved
  * answers.
  */
@@ -57,6 +59,7 @@ export function ApplicationsSettingsPage() {
           </LoadError>
         ) : (
           <>
+            <ApplySettingsSummary settings={query.data} />
             <ReviewBeforeSendSection settings={query.data} />
             <FullAutoSection settings={query.data} />
             <PauseSection settings={query.data} />

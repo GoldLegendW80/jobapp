@@ -7,6 +7,7 @@ import { fakeAnswer, leftAnswer } from "@/test/apply";
 import { fakeQueue, queueItem } from "@/test/apply-queue";
 import { fakeSession, member } from "@/test/auth";
 import { connected, fakeScreens, fakeWindows, windowIn } from "@/test/browser";
+import { makeDetail } from "@/test/jobs";
 import { renderApp } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -1265,5 +1266,155 @@ describe("the live views of the applications under way", () => {
       screen.queryByRole("button", { name: "Watch the browser" }),
     ).toBeNull();
     expect(opened).toHaveLength(0);
+  });
+});
+
+describe("the three groups of the page", () => {
+  /** The person's newest applications as `GET /api/applications` answers, and their postings. */
+  function fakeRecent(items: ReturnType<typeof queueItem>[], fail = false) {
+    server.use(
+      http.get("*/api/applications", () =>
+        fail
+          ? HttpResponse.json({ detail: "Try again later." }, { status: 503 })
+          : HttpResponse.json({ items }),
+      ),
+      http.get("*/api/jobs/:id", ({ params }) => {
+        const found = items.find((one) => one.posting_id === params.id);
+        // Any other address (the searches, the sweeps) goes on to its own handler.
+        if (!found) return undefined;
+        return HttpResponse.json(
+          makeDetail({
+            id: found.posting_id,
+            title: found.title,
+            company: found.company,
+          }),
+        );
+      }),
+    );
+  }
+
+  it("counts each group, and lists what ended last with its end and what happened", async () => {
+    const waiting = queueItem(1, "ready");
+    const going = queueItem(2, "queued", { needs: "browser_line", place: 1 });
+    fakeQueue([waiting, going]);
+    const sent = queueItem(3, "submitted", {
+      title: "Data engineer",
+      submitted_at: "2026-10-16T09:00:00Z",
+    });
+    const cancelled = queueItem(4, "cancelled", {
+      title: "Platform engineer",
+      error_code: "cancelled_by_person",
+    });
+    fakeRecent([waiting, going, sent, cancelled]);
+    renderApp(PATH);
+
+    const ended = await screen.findByRole("region", { name: "Ended (2)" });
+    expect(section(/^Waiting for you \(1\)$/)).toBeInTheDocument();
+    expect(section(/^Under way \(1\)$/)).toBeInTheDocument();
+    const figures = [
+      ...document.querySelectorAll("[data-slot=key-figure]"),
+    ].map((figure) => figure.textContent);
+    expect(figures).toEqual(["Waiting for you1", "Under way1", "Ended2"]);
+
+    const rows = within(
+      within(ended).getByRole("list", { name: "Ended applications" }),
+    ).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    const [first, second] = rows as [HTMLElement, HTMLElement];
+    await within(first).findByRole("link", { name: "Data engineer" });
+    expect(first).toHaveTextContent("Applied. The form was submitted.");
+    expect(first).toHaveTextContent("Sent");
+    expect(first).toHaveTextContent("16 Oct 2026");
+    expect(
+      within(first).getByRole("link", { name: "Data engineer" }),
+    ).toHaveAttribute("href", `/jobs/${sent.posting_id}`);
+    await within(second).findByRole("link", { name: "Platform engineer" });
+    expect(second).toHaveTextContent("Cancelled by you. Nothing was sent.");
+    // Ended rows are no cards: the queue's articles stay the two live ones.
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    // The live groups come before Ended.
+    const regions = screen
+      .getAllByRole("region")
+      .map((one) => one.getAttribute("aria-labelledby"))
+      .map((id) => document.getElementById(id ?? "")?.textContent ?? "");
+    expect(
+      regions.findIndex((name) => name.startsWith("Ended")),
+    ).toBeGreaterThan(
+      regions.findIndex((name) => name.startsWith("Under way")),
+    );
+    expect(document.body.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("shows the stage of each card beside its title", async () => {
+    fakeQueue([
+      queueItem(1, "submit_unknown"),
+      queueItem(2, "queued", { needs: "browser_line", place: 3 }),
+    ]);
+    renderApp(PATH);
+    const unknown = await screen.findByRole("article", {
+      name: /Robotics Engineer 1/,
+    });
+    expect(unknown).toHaveTextContent("May have been sent");
+    expect(card("Robotics Engineer 2")).toHaveTextContent("Place 3 in line");
+  });
+
+  it("puts the card's primary action first, Cancel after it", async () => {
+    fakeQueue([queueItem(1, "needs_person", { needs: "agent_asked" })]);
+    renderApp(PATH);
+    const asked = await screen.findByRole("article", {
+      name: /Robotics Engineer 1/,
+    });
+    await within(asked).findByRole("button", { name: "Try again" });
+    const names = within(asked)
+      .getAllByRole("button")
+      .map((one) => one.textContent);
+    expect(names.indexOf("Cancel application")).toBeGreaterThan(
+      names.indexOf("Try again"),
+    );
+    expect(names.indexOf("Try again")).toBeGreaterThanOrEqual(0);
+  });
+
+  it("shows ten ended applications, then ten more on a click", async () => {
+    fakeQueue([]);
+    const ended = Array.from({ length: 12 }, (_, n) =>
+      queueItem(n + 1, "submitted"),
+    );
+    fakeRecent(ended);
+    const user = userEvent.setup();
+    renderApp(PATH);
+    const region = await screen.findByRole("region", { name: "Ended (12)" });
+    // The empty queue still says so, above what ended.
+    expect(screen.getByText(/Your queue is empty/)).toBeInTheDocument();
+    expect(within(region).getAllByRole("listitem")).toHaveLength(10);
+    await user.click(
+      within(region).getByRole("button", { name: "Show 2 more" }),
+    );
+    expect(within(region).getAllByRole("listitem")).toHaveLength(12);
+    expect(within(region).queryByRole("button", { name: /Show/ })).toBeNull();
+  });
+
+  it("says when the ended applications could not be read, with Retry, and keeps the queue", async () => {
+    fakeQueue([queueItem(1, "ready")]);
+    fakeRecent([], true);
+    renderApp(PATH);
+    await screen.findByRole("article", { name: /Robotics Engineer 1/ });
+    const region = await screen.findByRole(
+      "region",
+      { name: "Ended" },
+      { timeout: 5000 },
+    );
+    expect(region).toHaveTextContent(
+      "Your ended applications could not be loaded.",
+    );
+    within(region).getByRole("button", { name: "Retry" });
+    expect(screen.getByText("Not read yet")).toBeInTheDocument();
+  });
+
+  it("leads to the application settings", async () => {
+    fakeQueue([]);
+    renderApp(PATH);
+    expect(
+      await screen.findByRole("link", { name: "Application settings" }),
+    ).toHaveAttribute("href", "/settings/applications");
   });
 });

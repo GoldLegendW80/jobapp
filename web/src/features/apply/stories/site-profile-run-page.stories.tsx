@@ -18,7 +18,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The assistant completes the person's candidate profile on a career site, section by section. Nothing is saved on the site before the person approves the section. Route /site-profiles/:id, opened from the Account page.",
+          "The assistant completes the person's candidate profile on a career site, section by section: the sections to review first, where the run stands (its state in a pill, the sections done) in the rail. Nothing is saved on the site before the person approves the section. Route /site-profiles/:id, opened from the Account page.",
       },
     },
   },
