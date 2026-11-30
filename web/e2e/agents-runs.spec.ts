@@ -231,7 +231,7 @@ test("forbidden tools are refused in the timeline", async () => {
 test("the runs page lists every run with its status, tokens and cost", async () => {
   await page.goto("/runs");
   await expect(page).toHaveURL(/\/activity$/);
-  const list = page.getByRole("list", { name: "Workflow runs" });
+  const list = page.getByRole("region", { name: "Workflow runs" });
   const rows = list.getByRole("listitem");
   await expect(rows).toHaveCount(3);
   await expect(list.locator("[data-status=cancelled]")).toHaveCount(1);
@@ -297,7 +297,7 @@ test("a run on a subscription shows an estimate that is not a bill, a run on an 
   expect(JSON.stringify(stored)).not.toContain(token);
 
   await page.goto("/activity");
-  const list = page.getByRole("list", { name: "Workflow runs" });
+  const list = page.getByRole("region", { name: "Workflow runs" });
   await expect(list.getByRole("listitem")).toHaveCount(4);
   const intro = page.getByText(
     /On a Claude subscription the amount of a run is an estimate/,

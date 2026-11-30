@@ -38,6 +38,33 @@ const TELLING: FlowStatus[] = [
   "skipped",
 ];
 
+/** Where Activity lists a run: what needs a look first, then what runs, then what ended. */
+export type RunGroup = "attention" | "active" | "ended";
+
+export const RUN_GROUP_OF: Record<FlowStatus, RunGroup> = {
+  failure: "attention",
+  partial: "attention",
+  waiting: "active",
+  queued: "active",
+  running: "active",
+  success: "ended",
+  skipped: "ended",
+  cancelled: "ended",
+};
+
+/** The runs of each group, each in the order given (newest first from the api). */
+export function groupRuns<T extends { status: FlowStatus }>(
+  runs: readonly T[],
+): Record<RunGroup, T[]> {
+  const groups: Record<RunGroup, T[]> = {
+    attention: [],
+    active: [],
+    ended: [],
+  };
+  for (const run of runs) groups[RUN_GROUP_OF[run.status]].push(run);
+  return groups;
+}
+
 /** The seconds a step or a run has taken, counted to `now` while it goes on. */
 export function secondsOf(
   item: Pick<FlowStep, "started_at" | "finished_at" | "duration_s">,

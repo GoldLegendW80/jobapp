@@ -8,7 +8,10 @@ import {
   PARTIAL_RUN_ID,
   fakeActivityApi,
 } from "@/design-system/fixtures/activity";
+import { http, HttpResponse } from "msw";
+
 import { member, fakeSession } from "@/test/auth";
+import { server } from "@/test/server";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { renderApp } from "@/test/render";
 
@@ -85,7 +88,7 @@ describe("a run done with a problem (agents A14)", () => {
     fakeActivityApi();
     renderApp("/activity");
     const row = (
-      await screen.findByRole("list", { name: "Workflow runs" })
+      await screen.findByRole("region", { name: "Workflow runs" })
     ).querySelector(`[data-status="partial"]`);
     expect(row).not.toBeNull();
     expect(row?.querySelector("svg")).toHaveClass("text-warning");
@@ -110,5 +113,32 @@ describe("a run done with a problem (agents A14)", () => {
     // The website's own note stays beside its reason; the reader's count is said once.
     expect(within(steps).getByText("47 found")).toBeInTheDocument();
     expect(within(steps).getAllByText(/3 of 4 postings saved/)).toHaveLength(1);
+  });
+
+  it("says why first, above the summary, with the posting to open", async () => {
+    fakeSession(member);
+    fakeActivityApi();
+    const reason = "The answer writer stopped: the model key was refused.";
+    server.use(
+      http.get("*/api/activity/runs/:id", () =>
+        HttpResponse.json({ ...FAILED_RUN, reason }),
+      ),
+    );
+    renderApp(`/activity/runs/${FAILED_RUN.id}`);
+    const why = await screen.findByRole("region", { name: "Why it failed" });
+    expect(within(why).getByTestId("run-reason")).toHaveTextContent(reason);
+    expect(
+      within(why).getByRole("link", { name: "Open the posting" }),
+    ).toHaveAttribute(
+      "href",
+      `/jobs/${encodeURIComponent(FAILED_RUN.subject?.job_id ?? "")}`,
+    );
+    const summary = screen.getByText("Triggered by");
+    expect(
+      why.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getAllByText(FLOW_STATUS_WORDS.failure).length,
+    ).toBeGreaterThan(0);
   });
 });

@@ -28,7 +28,7 @@ import { renderApp } from "@/test/render";
 import type { FlowStatus } from "../api/activity-api";
 import type { RunStep } from "../api/runs-api";
 
-const runs = () => screen.findByRole("list", { name: "Workflow runs" });
+const runs = () => screen.findByRole("region", { name: "Workflow runs" });
 
 beforeEach(() => {
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -54,12 +54,36 @@ async function stream(steps: RunStep[], open = false) {
 }
 
 describe("Activity, the workflow runs", () => {
-  it("lists every workflow on the side and each run with its trigger, newest first", async () => {
+  it("lists what needs a look first, then what runs, then what ended, each group newest first", async () => {
     fakeSession(member);
     fakeActivityApi();
     renderApp("/activity");
-    const list = await runs();
-    const rows = within(list).getAllByRole("link");
+    const region = await runs();
+    const lists = within(region).getAllByRole("list");
+    expect(lists.map((list) => list.getAttribute("aria-label"))).toEqual([
+      "Runs that need a look",
+      "Runs under way",
+      "Ended runs",
+    ]);
+    const statuses = (list: HTMLElement | undefined) =>
+      [...(list?.querySelectorAll("li[data-status]") ?? [])].map((row) =>
+        row.getAttribute("data-status"),
+      );
+    expect(statuses(lists[0])).toEqual(["failure", "partial"]);
+    expect(statuses(lists[2]).every((s) => s === "success")).toBe(true);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Needs a look 2" }),
+    ).toBeInTheDocument();
+  });
+
+  it("lists every workflow on the side and each run with its trigger", async () => {
+    fakeSession(member);
+    fakeActivityApi();
+    renderApp("/activity");
+    await runs();
+    const rows = within(
+      screen.getByRole("list", { name: "Runs under way" }),
+    ).getAllByRole("link");
     expect(rows[0]).toHaveTextContent("Analytics engineer at Kestrel Health");
     expect(rows[0]).toHaveTextContent("Your click on Write now");
     expect(rows[0]).toHaveAttribute(

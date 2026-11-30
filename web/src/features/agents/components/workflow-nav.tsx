@@ -1,16 +1,15 @@
 import { NavLink } from "react-router";
 
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
 
 import type { Workflow } from "../api/activity-api";
 
 const LINK =
-  "flex h-9 shrink-0 items-center rounded-md px-3 text-sm whitespace-nowrap outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current=page]:bg-accent aria-[current=page]:font-medium md:whitespace-normal";
+  "flex min-h-9 items-center rounded-full px-3 text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current=page]:bg-brand aria-[current=page]:font-medium aria-[current=page]:text-brand-foreground @4xl:rounded-md";
 
 /**
- * The workflows on the side of Activity: All workflows, then each one. A row that scrolls
- * sideways on a phone, a column on a wider screen.
+ * The workflows of Activity, a filter: All workflows, then each one. Pills that wrap on a narrow
+ * body (nothing scrolls sideways), a column in the side rail.
  */
 export function WorkflowNav({
   workflows,
@@ -20,8 +19,17 @@ export function WorkflowNav({
   loading: boolean;
 }) {
   return (
-    <nav aria-label="Workflows" className="min-w-0">
-      <ul className="flex gap-1 overflow-x-auto pb-1 md:flex-col md:overflow-visible md:pb-0">
+    <nav
+      aria-label="Workflows"
+      className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-3"
+    >
+      <span
+        aria-hidden="true"
+        className="px-1 text-[11px] font-medium tracking-[0.1em] text-muted-foreground uppercase"
+      >
+        Workflows
+      </span>
+      <ul className="flex flex-wrap gap-1 @4xl:flex-col">
         <li>
           <NavLink to="/activity" end className={LINK}>
             All workflows
@@ -37,7 +45,7 @@ export function WorkflowNav({
               <li key={workflow.key}>
                 <NavLink
                   to={`/activity/${encodeURIComponent(workflow.key)}`}
-                  className={cn(LINK)}
+                  className={LINK}
                 >
                   {workflow.title}
                 </NavLink>
