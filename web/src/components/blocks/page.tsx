@@ -4,14 +4,10 @@ import { cn } from "@/lib/utils";
 
 /**
  * The frame of every signed-in page, in this order: PageHeader, PageTabs when the area has
- * several views, then PageBody. It spans the shell's full width and sets the rhythm between them.
+ * several views, then PageBody. It spans the panel's full width, at every window width and sets the rhythm between them.
  */
 export function Page({ children }: { children: ReactNode }) {
-  return (
-    <div className="mx-auto flex w-full max-w-360 flex-col gap-6 sm:gap-8">
-      {children}
-    </div>
-  );
+  return <div className="flex w-full flex-col gap-6 sm:gap-8">{children}</div>;
 }
 
 /**

@@ -15,7 +15,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The frame of the pages before sign in: the dark frame on the grey ground around one white panel, like the signed in shell without its sidebar. A phone shows the panel alone.",
+          "The frame of the pages before sign in: the dark frame filling the whole window around one white panel, like the signed in shell without its sidebar. A phone shows the panel alone.",
       },
     },
   },
@@ -43,7 +43,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The frame on a wide screen: the grey ground, the dark frame, the white panel. */
+/** The frame on a wide screen: the dark frame edge to edge, the white panel. */
 export const Wide: Story = {};
 
 /** On a phone the panel alone, edge to edge: nothing scrolls sideways. */
