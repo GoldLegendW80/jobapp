@@ -14,6 +14,10 @@ export const PAYMENT_SENTENCE =
 
 type Need = { title: string; what: string };
 
+/** A stop of the fill the person cannot approve: what they can do instead. */
+export const NO_APPROVE =
+  "The assistant could not go on with this form. Open the posting to apply yourself, or reject it.";
+
 function siteOf(application: Application): string {
   try {
     return new URL(application.form_url).hostname || "the site";
@@ -66,9 +70,10 @@ export function needOf(application: Application): Need {
         what: "Open the live view to sign in or sign up yourself. The assistant then fills the form again and waits for your approval.",
       };
     default:
+      // Nothing here can be approved (A32): only a filled form, `ready`, has an Approve.
       return {
         title: "The form needs you",
-        what: "The assistant could not go on with this form. Look at it below, then approve or reject it.",
+        what: NO_APPROVE,
       };
   }
 }

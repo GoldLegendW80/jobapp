@@ -433,6 +433,23 @@ them ([tasks/apply/todo.md](../tasks/apply/todo.md), [tasks/browser/todo.md](../
    checks everything again before the click; a Full auto Like stays valid at most 7 days in any
    case, and only while Full auto stays on.
 
+- 2026-11-30 (A32, issue #926), about five Full auto applications that waited on the
+  Applications page with no button, the owner: "on me demande de valider quelque chose mais il
+  n'y a aucun bouton nulle part. en plus je ne comprends pas pourquoi on me demande de valider
+  quelque chose" (I am asked to validate something but there is no button anywhere, and I do
+  not understand why I am asked to validate anything). Asked what the app should do when a Full
+  auto Like meets a form it does not know, he chose: **the assistant fills it, the app checks
+  everything and sends after Full auto's hold; the Like stays the only approval.** This changes
+  point 1 for unknown forms. Built: the apply agent of One click Apply finds the form from the
+  posting page and fills it on Review first's lease, which refuses its own click on the send; the
+  gate clicks the control it named, in that held session, after Full auto's decision (the check
+  by model of every value it typed, every check of the gate, the caps, the safety ceiling) and
+  the hold, all checked again before the click (hard rule 4 unchanged). No new step asks the
+  person; a refusal makes it a Review first item of the agent, sent on the person's Confirm. The
+  items already parked that way go on by themselves after the deploy, only while their Like is
+  valid (under 7 days, given while Full auto was on and on since, never decided) and the
+  application is still waiting (never a cancelled or ended one, never a rehearsal).
+
 - 2026-10-21 (#528): a skipped (passed) posting is refused with `passed` at start, at the
   decision and at both submission rechecks, in Review first and Full auto. Apply myself only
   warns; the other duplicate refusals still apply. Undo the Pass before asking the app to apply.

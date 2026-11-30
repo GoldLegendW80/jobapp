@@ -78,6 +78,19 @@ describe("the line of a document and its check", () => {
   ])("asks a look at the documents of a %s item: %s", (mode, asks) => {
     expect(asksDocumentLook(queueItem(1, "ready", { mode }))).toBe(asks);
   });
+
+  // A32: "Review these documents before approval." only where an approval can be given.
+  it.each([
+    ["ready", true],
+    ["needs_person", false],
+    ["held", false],
+    ["submit_unknown", false],
+    ["failed", false],
+  ] as const)("asks the look of a Review first item %s: %s", (state, asks) => {
+    expect(asksDocumentLook(queueItem(1, state, { mode: "review" }))).toBe(
+      asks,
+    );
+  });
 });
 
 describe("what is left", () => {
