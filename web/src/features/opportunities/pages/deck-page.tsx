@@ -182,7 +182,7 @@ export function DeckPage() {
       : `${done}No more postings to show.`;
 
   return (
-    // Cards fly past the stage when swiped: clipped at the panel, never a sideways scroll.
+    // A swiped card flies past the stage: clipped here so the page does not scroll sideways.
     <div className="overflow-x-clip">
       <Page>
         <DeckTopBar mode={deck.mode} left={top ? deck.left : undefined} />
