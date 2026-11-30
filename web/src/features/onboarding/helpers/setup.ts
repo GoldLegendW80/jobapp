@@ -18,7 +18,7 @@ const HOME = "/jobs";
  */
 export function mustFinish(
   role: User["role"],
-  state: Pick<OnboardingState, "completed_at" | "profile_empty" | "passed">,
+  state: OnboardingState,
 ): boolean {
   return (
     role === "member" &&

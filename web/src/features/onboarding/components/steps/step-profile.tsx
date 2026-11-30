@@ -9,11 +9,13 @@ import { WORDING } from "@/lib/wording";
  * Step 2, Your profile: one place to add every file (the first PDF or Word file is the CV, or the
  * one marked with "This is my CV": it becomes the base CV with its look), and under Advanced the
  * analysis of the computer by Claude Code or Codex, whose answer is pasted with the rest. Step 3
- * reads them all into the profile. `cv` is the wizard's, so its conversion outlives the step.
+ * reads them all into the profile. `cv` is the wizard's, so its conversion outlives the step; the
+ * converted CV links nowhere, as nothing leads out of the wizard.
  */
 export function StepProfile({ cv }: { cv: ReturnType<typeof useCvUpload> }) {
   return (
     <div className="flex flex-col gap-6">
+      <StepDocuments flat autoCv onCv={cv.take} cvId={cv.uploadId} />
       <p className="max-w-prose text-sm text-muted-foreground">
         Add your CV and any other file about your work. The first PDF or Word
         file you add becomes your CV in the app, with its look: the CVs the app
@@ -22,13 +24,8 @@ export function StepProfile({ cv }: { cv: ReturnType<typeof useCvUpload> }) {
         saved in Model access: until one is saved, that part waits. The next
         step reads them all into your profile.
       </p>
-      <StepDocuments flat autoCv onCv={cv.take} cvId={cv.uploadId} />
       <div className="flex flex-col gap-3 empty:hidden">
-        <CvConversion
-          upload={cv}
-          openHref={(id) => `/profile/cv/${id}`}
-          completeHere={false}
-        />
+        <CvConversion upload={cv} completeHere={false} />
       </div>
       <AdvancedSection title={WORDING.advanced} pageKey="welcome-analyze">
         <div className="flex flex-col gap-4 pt-4">
