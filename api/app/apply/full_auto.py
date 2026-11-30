@@ -35,12 +35,11 @@ that end an application in every mode (never apply on the company or the title, 
 end it `blocked`. A never apply term found only in the posting's text sends it to the queue
 (`never_apply_text`).
 
-Rehearsals left from before 2026-11-30: `assistant.wake` sends one still waiting for its answer
-on as a Full auto item while its Like is valid; otherwise the Yes (`confirm_rehearsal`) moves it
-out of `rehearsed`, to `ready` with `mode` `review` and `dry_run` false, under the gate's locks,
-409 when another live application took the posting or the form address since. The No records
-itself and changes nothing. A rehearsal's decision could not click, so its authorisation does
-not count as the Like's decision (`_decided`).
+Rehearsals left from before 2026-11-30 keep their question: the Yes (`confirm_rehearsal`) moves
+one out of `rehearsed`, to `ready` with `mode` `review` and `dry_run` false, under the gate's
+locks, 409 when another live application took the posting or the form address since. The No
+records itself and changes nothing. One an unknown form parked goes on by itself
+(`assistant.wake`).
 
 Any free text the agent wrote (an answer of source `agent` and kind text or textarea) is judged
 by the check by model (A13c, `model_check`) before the decision, beside the answer agent's own
@@ -56,7 +55,7 @@ A form no adapter knows goes to the apply agent (A32, owner 2026-11-30, `assista
 stays `full_auto`, the agent fills it on Review first's lease and names the send, and this
 module decides it as any other, every check above but the supported source (the agent's list of
 what it typed is what the check by model reads, `model_check.texts_for`); its held session
-clicks once the hold ended (`confirm.hold`). A hand over to the review queue makes it Review
+clicks once it is decided (`confirm.hold`). A hand over to the review queue makes it Review
 first's agent item (`confirm.EVENT`), so the person's Confirm sends it from that session.
 """
 
@@ -331,22 +330,13 @@ def undecided(db: Session, application_id: uuid.UUID) -> bool:
 
 
 def _decided(db: Session, application: Application) -> bool:
-    """Whether this Like was already decided once: it authorises one decision, ever. A rehearsal's
-    decision is not counted: a dry run never reaches the click (`states`)."""
-    rehearsed = sa.select(ApplicationEvent.data["authorisation_id"].astext).where(
-        ApplicationEvent.application_id == application.id,
-        ApplicationEvent.user_id == application.user_id,
-        ApplicationEvent.kind == "decision",
-        ApplicationEvent.data["dry_run"].as_boolean().is_(True),
-        ApplicationEvent.data["authorisation_id"].astext.isnot(None),
-    )
+    """Whether this Like was already decided once: it authorises one decision, ever."""
     found = db.scalar(
         sa.select(Authorisation.id)
         .where(
             Authorisation.application_id == application.id,
             Authorisation.user_id == application.user_id,
             Authorisation.kind == AuthorisationKind.full_auto_like,
-            sa.cast(Authorisation.id, sa.Text).not_in(rehearsed),
         )
         .limit(1)
     )

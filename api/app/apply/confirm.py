@@ -41,9 +41,13 @@ the item `full_auto` with FULL_AUTO_EVENT. Its held session waits for Full auto'
 tick's decision job, `full_auto.decide`, READY_WAIT_S at most) in place of the person's Confirm;
 once `held` (no hold since the owner's answers of 2026-11-30), it runs every check of the submit
 lease again under the gate's locks (`_arm_held`: the kill switches, `submit.recheck` with Full
-auto's lines, the pace of the host), and the gate clicks as above. A refusal hands it to Review
-first (`full_auto.hand_over` writes EVENT too), so the same held session then waits for the person's
-Confirm, as any item of this module.
+auto's lines, the pace of the host), and the gate clicks as above. While the pace per host holds
+it back it asks again every PACE_POLL_S, READY_WAIT_S at most after the decision. Until the click
+it gives the browser up at its next poll (POLL_S) to another person's waiting lease, or to the
+person's own session in the browser (OWN_SESSIONS), ending `failed` with `session_lost`, nothing
+sent; the person's own Full auto fills and submits wait behind it, else each Like would end the
+one before. A refusal hands it to Review first (`full_auto.hand_over` writes EVENT too), so the
+same held session then waits for the person's Confirm, as any item of this module.
 
 Nothing of a value goes into a log or an event: they carry ids, codes and counts.
 """
@@ -91,13 +95,16 @@ HOLDS_MAX = 2  # held sessions at once, one per person (one browser holds one in
 # the browser. Their other fills wait behind it (else each would end the list being read).
 OWN_YIELDS = frozenset({"apply_submit", "full_auto", "takeover", "signin", "apply_manual",
                         "profile_edit"})  # fmt: skip
+# Full auto's item of the agent (A32) yields to the person's own session in the browser only.
+OWN_SESSIONS = frozenset({"takeover", "signin", "apply_manual", "profile_edit"})
 
 
-def yields(user_id: str, holder: str, purpose: str) -> bool:
-    """Whether a hold of `holder` gives the browser up to this waiter (sweeps wait)."""
+def yields(user_id: str, holder: str, purpose: str, own: frozenset[str] = OWN_YIELDS) -> bool:
+    """Whether a hold of `holder` gives the browser up to this waiter (sweeps wait): another
+    person's, or one of the holder's own purposes `own`."""
     if purpose == "sweep":
         return False
-    return user_id != holder or purpose in OWN_YIELDS
+    return user_id != holder or purpose in own
 
 
 def _marked(db: Session, application: Application, kind: str) -> bool:
@@ -382,33 +389,34 @@ async def hold(
     db: Db,
     clock: Callable[[], datetime],
     stop: Callable[[], Awaitable[str | None]],
-    wanted: Callable[[], Awaitable[bool]] | None = None,
+    wanted: Callable[[frozenset[str]], Awaitable[bool]] | None = None,
 ) -> str:
     """The held session after `apply_ready`: wait for the person's Confirm (or, in Full auto, the
-    decision), Cancel, the bound or another application's need of the browser (`wanted`),
-    keeping the lease alive; then the gate clicks. Returns the state written (or seen)."""
+    decision and the host's slot), Cancel, the bound or another application's need of the browser
+    (`wanted`, given the holder's own purposes it yields to), keeping the lease alive; then the
+    gate clicks. Returns the state written (or seen)."""
     tools = session.tools
     start = last_keep = session.monotonic()
     auto = ""
+    arm_at = start  # Full auto, paced by the host: the next arm, on the session's clock
     while True:
         state, now_auto = await db(lambda s: _seen(s, application_id))
-        if auto and not now_auto:
-            start = session.monotonic()  # handed to Review first: the Confirm's wait begins
+        if now_auto != auto:
+            start = session.monotonic()  # decided, or handed to Review first: a new wait begins
         auto = now_auto
-        if state is State.approved or auto == "go":
+        now_m = session.monotonic()
+        if state is State.approved or (auto == "go" and now_m >= arm_at):
             went = await _go(session, application_id, capability, db, clock, stop, auto)
             if went == "paced":
-                await session.sleep(PACE_POLL_S)
-                continue
-            if went != "retry":
+                arm_at = session.monotonic() + PACE_POLL_S
+            elif went != "retry":
                 return went
             continue
         if state not in (State.ready, State.held):
             return state.value if state else "gone"
-        now_m = session.monotonic()
         if now_m - start >= READY_WAIT_S:
             return await db(lambda s: _end_lost(s, application_id, clock()))
-        if wanted is not None and await wanted():
+        if wanted is not None and await wanted(OWN_SESSIONS if auto else OWN_YIELDS):
             # Another application needs the browser: the hold never blocks it (the
             # orchestrator's rule, round 1 of the review of #753). A Confirm given meanwhile
             # wins: the loop reads it next.

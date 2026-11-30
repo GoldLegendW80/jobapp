@@ -17,13 +17,13 @@ Full auto's rehearsals and its hold ("Browser and apply").
   checked again (`confirm.hold`, `confirm._arm_held`). No model clicks Submit.
 - `wake`, a step of the apply tick (`resend.run` calls it), for the Likes given before this
   change, while each Like is valid (less than `full_auto.LIKE_VALID` old, Full auto on since
-  before it, never decided but as a rehearsal): an application an unknown form parked (Full auto
-  at its start, a rehearsal or not, `needs_person` with `no_adapter`, handed to Review first with
-  that code) goes back to Full auto and `queued` with TAKEN, the same way; a rehearsal still
-  waiting for its answer (`rehearsed` in Full auto, no No) goes to `ready` as a Full auto item
-  that is not a rehearsal, with WOKEN, so the decision job decides it again and the submit lease
-  sends it. Any other is marked KEPT with why, and stays as it is. Each event marks it read: a
-  second tick moves nothing. A cancelled or ended one (a rehearsal aside) is never read.
+  before it, never decided): an application an unknown form parked (Full auto at its start, a
+  rehearsal or not, `needs_person` with `no_adapter`, handed to Review first with that code, never
+  an e-mail application) goes back to Full auto and `queued` with TAKEN, the same way, once the
+  decision's checks that no fill changes passed (`refusal`), so a refused one costs no fill. Any
+  other is marked KEPT with why, and stays as it is. Each event marks it read: a second tick moves
+  nothing. A cancelled or ended one is never read, nor a rehearsal still waiting for its answer
+  (`rehearsed`): it keeps its Yes and No (the orchestrator, round 2 of the review of #930).
 
 Nothing of a value goes into a log or an event: ids and codes.
 """
@@ -33,18 +33,17 @@ import uuid
 from datetime import datetime
 
 import sqlalchemy as sa
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from app.apply import states
 from app.apply.models import Application, ApplicationEvent, Mode, State
 from app.jobs import service as jobs_service
+from app.jobs.models import Job
 
 logger = logging.getLogger(__name__)
 
 TAKEN = "agent_full_auto"  # confirm.FULL_AUTO_EVENT
 KEPT = "assistant_kept"
-WOKEN = "rehearsal_woken"
 PARKED = "no_adapter"
 
 
@@ -86,26 +85,21 @@ def _last_hand_over(db: Session, application: Application) -> str | None:
 
 
 def parked() -> sa.Select[tuple[uuid.UUID, uuid.UUID]]:
-    """(application, person) of every application `wake` has still to read."""
-    marker, answer = aliased(ApplicationEvent), aliased(ApplicationEvent)
+    """(application, person) of every application `wake` has still to read: an unknown form
+    parked in Review first, never an e-mail application (hard rule 3)."""
+    marker = aliased(ApplicationEvent)
     read = sa.exists().where(
-        marker.application_id == Application.id, marker.kind.in_((TAKEN, KEPT, WOKEN))
-    )
-    answered = sa.exists().where(
-        answer.application_id == Application.id, answer.kind == "rehearsal_no"
-    )
-    unknown_form = sa.and_(
-        Application.state == State.needs_person,
-        Application.needs == PARKED,
-        Application.mode == Mode.review,
-        Application.ats != "email",
-    )
-    rehearsal = sa.and_(
-        Application.state == State.rehearsed, Application.mode == Mode.full_auto, ~answered
+        marker.application_id == Application.id, marker.kind.in_((TAKEN, KEPT))
     )
     return (
         sa.select(Application.id, Application.user_id)
-        .where(sa.or_(unknown_form, rehearsal), ~read)
+        .where(
+            Application.state == State.needs_person,
+            Application.needs == PARKED,
+            Application.mode == Mode.review,
+            Application.ats != "email",
+            ~read,
+        )
         .order_by(Application.updated_at, Application.id)
     )
 
@@ -115,12 +109,9 @@ def why_not(db: Session, application: Application, now: datetime) -> str | None:
     gate's locks."""
     from app.apply import caps, full_auto
 
-    if application.state is State.rehearsed:
-        if not application.dry_run:
-            return "not_parked"
-    elif _created(db, application).get("mode") != Mode.full_auto.value:
+    if _created(db, application).get("mode") != Mode.full_auto.value:
         return "not_full_auto"
-    elif _last_hand_over(db, application) != PARKED:
+    if _last_hand_over(db, application) != PARKED:
         return "not_parked"
     if full_auto._decided(db, application):
         return "authorisation_used"
@@ -131,15 +122,40 @@ def why_not(db: Session, application: Application, now: datetime) -> str | None:
     return None
 
 
+def refusal(db: Session, application: Application, posting: Job, now: datetime) -> str | None:
+    """The decision's refusals that no fill changes, read for a Full auto item before its fill:
+    the fit threshold, outside criteria, never apply, LinkedIn's guard, duplicates (a passed or
+    closed posting among them), the caps, one per company and the safety ceiling. The decision
+    runs every check again before the click. The caller holds the gate's locks."""
+    from app.apply import caps, gate, guardrails
+
+    values = caps.settings_of(db, application.user_id)
+    if posting.fit is None or posting.fit < values.min_fit:
+        return "below_min_fit"
+    if posting.outside_criteria:
+        return "outside_criteria"
+    swept = guardrails.swept_never_apply(db, application.user_id, posting.id)
+    rules = gate._rules(db, application.user_id)
+    code = guardrails.never_apply(posting, rules, swept=swept, mode=Mode.full_auto)
+    if code := code or caps.linkedin_refusal(db, application, now):
+        return code
+    duplicate = guardrails.duplicates(
+        db, application.user_id, posting, application.canonical_key, now, exclude=application.id
+    )
+    if duplicate is not None:
+        return duplicate.code
+    return caps.check(db, application, now)
+
+
 def wake_one(
     db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datetime
 ) -> str | None:
-    """One parked item under the gate's locks, read again: TAKEN, WOKEN, KEPT, or None when it no
+    """One parked item under the gate's locks, read again: TAKEN, KEPT, or None when it no
     longer waits as the old fill left it."""
     from app.apply import gate
 
     try:
-        application, _ = gate.lock(db, user_id, application_id)
+        application, posting = gate.lock(db, user_id, application_id)
     except gate.NotFoundError:
         return None
     if db.execute(parked().where(Application.id == application_id)).first() is None:
@@ -147,35 +163,20 @@ def wake_one(
     if (code := why_not(db, application, now)) is not None:
         gate._event(db, application, KEPT, now, code=code)
         return KEPT
-    if application.state is State.rehearsed:
-        return _rehearsal_on(db, application, now)
-    states.move(application, State.queued, now)
+    # The caps read the mode the item would be decided in.
     application.mode = Mode.full_auto
+    if (code := refusal(db, application, posting, now)) is not None:
+        application.mode = Mode.review
+        if code == "paused_by_you":
+            return None  # the person's pause: read again at a later tick, the Like's 7 days apart
+        gate._event(db, application, KEPT, now, code=code)
+        return KEPT
+    states.move(application, State.queued, now)
     application.dry_run = False
     application.needs = application.error_code = None
     application.updated_at = now
     gate._event(db, application, TAKEN, now, woken=True)
     return TAKEN
-
-
-def _rehearsal_on(db: Session, application: Application, now: datetime) -> str:
-    """`rehearsed` to `ready`, a Full auto item that is not a rehearsal; KEPT with
-    `rehearsal_taken` when another live application took the posting or its form since."""
-    from app.apply import gate
-
-    try:
-        with db.begin_nested():
-            states.move(application, State.ready, now)
-            application.dry_run = False
-            application.needs = application.error_code = None
-            application.updated_at = now
-            db.flush()
-    except IntegrityError:
-        db.refresh(application)
-        gate._event(db, application, KEPT, now, code="rehearsal_taken")
-        return KEPT
-    gate._event(db, application, WOKEN, now)
-    return WOKEN
 
 
 def wake(sessions: sessionmaker[Session], now: datetime) -> int:

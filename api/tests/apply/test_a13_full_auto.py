@@ -678,7 +678,7 @@ def test_no_frees_the_posting_and_the_next_like_is_no_rehearsal(
     # The No is the person's answer: the wake leaves that rehearsal as it is.
     assistant.wake(factory, AT + 4 * HOUR)
     assert application(db, app_id).state is State.rehearsed
-    assert assistant.WOKEN not in [e.kind for e in events(db, app_id)]
+    assert not {assistant.TAKEN, assistant.KEPT} & {e.kind for e in events(db, app_id)}
 
 
 def test_yes_on_a_review_first_dry_run_is_refused(
@@ -704,72 +704,22 @@ def test_a_refused_rehearsal_becomes_a_real_review_item(
     reviewed(db, app_id, "fields_left")
 
 
-# --- rehearsals of before 2026-11-30 go on by themselves ----------------------------------------
+# --- rehearsals of before 2026-11-30 keep their question ------------------------------------------
 
 
-def test_a_rehearsal_waiting_for_its_answer_wakes_and_is_sent_once(
+def test_a_rehearsal_waiting_for_its_answer_is_not_woken_and_keeps_its_yes_and_no(
     db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
 ) -> None:
     app_id = rehearsed(db, factory, person_a, stub)
     assistant.wake(factory, AT + 2 * HOUR)
     found = application(db, app_id)
-    assert (found.state, found.mode, found.dry_run) == (State.ready, Mode.full_auto, False)
-    assert not full_auto._decided(db, found)  # the rehearsal's decision could not click
-    assert job(factory, stub, app_id, AT + 2 * HOUR)[0] == "held"
-    written, form = job(factory, stub, app_id, AT + 2 * HOUR)
-    assert (written, len(form.gate_clicks)) == ("submitted", 1)
-    assistant.wake(factory, AT + 3 * HOUR)
-    kinds = [e.kind for e in events(db, app_id)]
-    assert kinds.count(assistant.WOKEN) == 1
-    assert "sent_to_review" not in kinds
-    assert full_auto._decided(db, application(db, app_id))
-    assert len(authorisations(db, app_id)) == 2
-
-
-def _off_since(factory: sessionmaker[Session], person: Person) -> None:
-    with factory() as s:
-        full_auto.turn(s, person.user_id, False, AT + HOUR)
-        full_auto.turn(s, person.user_id, True, AT + HOUR + SECOND)
-        s.commit()
-
-
-@pytest.mark.parametrize(
-    ("later", "off", "kept"),
-    [(WEEK, False, "authorisation_expired"), (2 * HOUR, True, "full_auto_off")],
-)
-def test_a_rehearsal_whose_like_is_no_longer_valid_keeps_its_question(
-    db: Session,
-    factory: sessionmaker[Session],
-    person_a: Person,
-    stub: str,
-    later: timedelta,
-    off: bool,
-    kept: str,
-) -> None:
-    app_id = rehearsed(db, factory, person_a, stub)
-    if off:
-        _off_since(factory, person_a)
-    assistant.wake(factory, AT + later)
+    assert (found.state, found.mode, found.dry_run) == (State.rehearsed, Mode.full_auto, True)
+    assert not {assistant.TAKEN, assistant.KEPT} & {e.kind for e in events(db, app_id)}
+    assert job(factory, stub, app_id, AT + 2 * HOUR)[0] != "submitted"
     assert application(db, app_id).state is State.rehearsed
-    marks = [e.data.get("code") for e in events(db, app_id) if e.kind == assistant.KEPT]
-    assert marks == [kept]
     yes(factory, person_a, app_id)
     found = application(db, app_id)
     assert (found.state, found.mode, found.dry_run) == (State.ready, Mode.review, False)
-
-
-def test_a_rehearsal_whose_posting_was_taken_since_stays(
-    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
-) -> None:
-    app_id = rehearsed(db, factory, person_a, stub)
-    service.start(
-        db, person_a.user_id, person_a.posting_id, Mode.review, False, now=AT, stub_base=stub
-    )
-    db.commit()
-    assistant.wake(factory, AT + 2 * HOUR)
-    assert application(db, app_id).state is State.rehearsed
-    marks = [e.data.get("code") for e in events(db, app_id) if e.kind == assistant.KEPT]
-    assert marks == ["rehearsal_taken"]
 
 
 # --- races ---------------------------------------------------------------------------------------

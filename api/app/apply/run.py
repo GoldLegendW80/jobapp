@@ -1586,7 +1586,7 @@ async def _drive_generic(
 async def _unknown(plan: Plan, tools: RunTools) -> Result:
     """A page no adapter fills. Full auto hands it to the apply agent, whose run finds the form
     from a posting page as One click Apply's does, on Review first's lease: the gate clicks after
-    Full auto's decision and hold (A32, owner 2026-11-30). A rehearsal and the other modes need
+    Full auto's decision (A32, owner 2026-11-30). A rehearsal and the other modes need
     the person."""
     if plan.mode is Mode.full_auto and not plan.dry_run:
         return Result(State.queued, to_assistant=True)

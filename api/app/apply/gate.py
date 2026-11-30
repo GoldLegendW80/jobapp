@@ -705,9 +705,9 @@ def stopped_by_person(db: Session, application: Application, now: datetime) -> s
     """The end of the person's Cancel, the same from the application's Cancel and from the
     Cancel of its agent run in Activity (`applier.finish`): `submit_unknown` with
     `cancelled_by_person` once an act on a submit element may have sent the form (`submitting`,
-    or a step act browserd traced in Review first's agent run), the sent versions frozen and
-    never sent again by the app (A19); `cancelled` otherwise, nothing sent. The caller holds the
-    locks and commits."""
+    or a step act browserd traced in an agent run on Review first's lease), the sent versions
+    frozen and never sent again by the app (A19); `cancelled` otherwise, nothing sent. The caller
+    holds the locks and commits."""
     from app.apply import applier, submit
 
     if application.needs in (applier.WAITS, applier.ASKED):
@@ -729,12 +729,14 @@ def stopped_by_person(db: Session, application: Application, now: datetime) -> s
 
 
 def _stepped(db: Session, application: Application) -> bool:
-    """Review first's agent run passed a step act browserd traced (A20), before the gate's click."""
+    """The agent's run on Review first's lease passed a step act browserd traced (Review first's
+    A20, Full auto's A32), before the gate's click."""
     from app.apply import applier
 
     return (
-        application.mode is Mode.review
-        and application.state in (State.filling, State.ready, State.approved, State.needs_person)
+        application.state
+        in (State.filling, State.ready, State.approved, State.held, State.needs_person)
+        and applier.on_review_lease(db, application)
         and applier.stepped(db, application)
     )
 

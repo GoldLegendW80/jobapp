@@ -1271,7 +1271,7 @@ def prepare(
         return "dry_run"  # a rehearsal never runs an agent that clicks Submit (worker.apply_fill)
     if not runs_agent(db, application):
         return "not_queued"  # Review first of a Like, or of the 2026-11-01 build
-    # Full auto's agent (A32) fills on Review first's lease: the gate clicks after its hold.
+    # Full auto's agent (A32) fills on Review first's lease: the gate clicks after the decision.
     review = application.mode is not Mode.direct
     if _clicked_before(db, application):
         return "already_run"  # never by construction: one click gives one run
@@ -1812,6 +1812,15 @@ def _finish_review(
     return State.failed.value
 
 
+def on_review_lease(db: Session, application: Application) -> bool:
+    """The agent's run is on Review first's lease, where browserd lets a wizard's step act
+    through and traces it: Review first's (A20), or Full auto's on a form no adapter knows
+    (A32)."""
+    from app.apply import confirm
+
+    return application.mode is Mode.review or confirm.full_auto_agent(db, application)
+
+
 def stepped(db: Session, application: Application) -> bool:
     """A step act browserd traced in this run (since the person's last Try again)."""
     traced = _last(db, application, STEP_SENT)
@@ -1920,21 +1929,21 @@ def interrupted(db: Session, application_id: uuid.UUID, now: datetime) -> str:
     if application.needs == WAITS:
         _close_wait(db, application, now, "interrupted")  # A25: the run died during its wait
     if application.state is State.needs_person and application.needs == ASKED:
-        if application.mode is Mode.review and stepped(db, application):
+        if on_review_lease(db, application) and stepped(db, application):
             _unwait(application, now)
             return sent_before_confirm(db, application, now)
         return "kept"  # the sentence and Try again
     if application.state is State.submitting:
         return submit.record(db, application_id, State.submit_unknown, now, code="interrupted")
     if application.state is State.filling:
-        if application.mode is Mode.review and stepped(db, application):
-            return sent_before_confirm(db, application, now)  # A20: after a traced step act
+        if on_review_lease(db, application) and stepped(db, application):
+            return sent_before_confirm(db, application, now)  # A20, A32: after a traced step act
         run._end(db, application, State.failed, run.INTERRUPTED, now)
         return State.failed.value
     from app.apply import confirm
 
-    if application.state in (State.ready, State.approved, State.held) and (
-        application.mode is Mode.review or confirm.full_auto_agent(db, application)
+    if application.state in (State.ready, State.approved, State.held) and on_review_lease(
+        db, application
     ):
         return confirm.lost(db, application, now)  # A20, A32: the held session is gone
     return "kept"
@@ -2076,10 +2085,10 @@ def open_ask(db: Session, application: Application) -> ApplicationAnswer | None:
 
 def ask_after_send(db: Session, application: Application) -> bool:
     """The form may have been sent before the ask: an act on a submit element (`submitting`,
-    `submit_unknown`), or in Review first a step act browserd traced in this run."""
+    `submit_unknown`), or on Review first's lease a step act browserd traced in this run."""
     if application.state in (State.submitting, State.submit_unknown):
         return True
-    return application.mode is Mode.review and stepped(db, application)
+    return on_review_lease(db, application) and stepped(db, application)
 
 
 def _answer_ask(db: Session, application: Application, answer: str, now: datetime) -> Application:
@@ -2651,7 +2660,7 @@ async def run_held(held: Held) -> str:
     return written
 
 
-async def _wanted(leases: Any, user: str) -> bool:
+async def _wanted(leases: Any, user: str, own: frozenset[str]) -> bool:
     """Another application waits for the browser (confirm.yields): the hold gives it up."""
     from app.apply import confirm
 
@@ -2662,7 +2671,7 @@ async def _wanted(leases: Any, user: str) -> bool:
         found = await waiters()
     except StoreUnavailableError:
         return False  # Redis is away: nobody can queue for the browser meanwhile
-    return any(confirm.yields(other, user, purpose) for other, purpose in found)
+    return any(confirm.yields(other, user, purpose, own) for other, purpose in found)
 
 
 async def _confirmed(held: Held) -> str:
@@ -2680,7 +2689,7 @@ async def _confirmed(held: Held) -> str:
 
     held_state = await confirm.hold(
         session, application_id, capability, db, fill.clock, services.stop,
-        lambda: _wanted(fill.leases, user),
+        lambda own: _wanted(fill.leases, user, own),
     )  # fmt: skip
     if held_state != "clicked":
         return held_state
