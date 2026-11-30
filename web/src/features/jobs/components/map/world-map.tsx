@@ -235,7 +235,7 @@ export function WorldMap({
   return (
     <section
       aria-labelledby={`${hintId}-title`}
-      className="flex min-w-0 flex-col overflow-hidden rounded-xl bg-card text-card-foreground"
+      className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground"
     >
       <h2 id={`${hintId}-title`} className="sr-only">
         World map

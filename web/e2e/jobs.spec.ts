@@ -494,6 +494,9 @@ test("a detail with its posting, files, PDF preview and history; back keeps the 
   ).toBeVisible();
   const files = page.getByRole("list", { name: "Files" });
   await expect(files).toContainText("cv.pdf");
+  await page
+    .getByRole("button", { name: "History and imported fields" })
+    .click();
   await expect(
     page.getByRole("list", { name: "History, newest first" }),
   ).toContainText("Imported");

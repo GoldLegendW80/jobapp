@@ -73,6 +73,37 @@ Issue #933. Depends on: UI1 (merged). Branch `ui/UI2-overview`.
 
 ## UI3: Jobs, a posting's page, the map, Insights
 
+Issue #934. Depends on: UI1 (merged). Branch `ui/UI3-jobs`.
+
+- **Jobs, the list (`/jobs`).** Jobs: tell at a glance which postings are worth the person's time,
+  and act on them without leaving the list. Key information, on each row and first: the fit and
+  the blend (fit with career and culture) as figures, New for a posting found in the last two days
+  and still untouched, the title and company, then the place and pay, and the badges that change
+  the decision: outside the criteria (a language the profile lacks among them), may be closed,
+  seen only in a list. Main action: Apply on the row, with Like and Pass beside it as round icon
+  buttons, and the title that opens the posting. Secondary: the filters stay in the toolbar and its
+  sheet, the bulk bar appears only with a selection, the automatic search, past searches and
+  rescoring stay in the header's menu. The header says in one line what the page is for.
+- **A posting (`/jobs/:id`).** Jobs: decide whether to apply, then apply and follow the
+  application. Key information, in this order: what it is (title, company, place, pay, may be
+  closed, outside the criteria), why it fits or not (a "Why it fits" card with the fit, the blend,
+  career and culture as figures, and the notices such as a visa or a language under the header),
+  the application and its documents (first in the rail), then the posting's text. Main action: the
+  application panel's Apply (features/apply, unchanged), with Like and Pass in the header beside
+  Chat and Edit details. Secondary: the history and the imported fields behind one disclosure,
+  "History and imported fields"; assessing, interview preparation, status and fit, the facts and
+  the liveness check stay in the rail under the documents.
+- **The map (`/jobs/map`).** Job: see where the postings are and narrow the list to a place. Key
+  information: the map and the places with their counts. Main action: pick a place. Secondary: the
+  region buttons and zoom stay on the map; the unplaced postings stay under the places. The map
+  and the places sit in cards of the new look.
+- **Insights (`/jobs/insights`).** Job: know where the search stands and what to change. Key
+  information: four key figures first (found, applied, answer rate, interview rate), then the
+  funnel. Main action: close the silent applications (its section keeps its button). Secondary:
+  the tables by fit, site and source, the time to an answer, the reasons to pass and what the app
+  closed stay below, in cards.
+- Left open: nothing hides a feature; the e2e specs whose selectors change are listed in the pull
+  request.
 ## UI4: Discover
 
 ## UI5: Applications and the application settings

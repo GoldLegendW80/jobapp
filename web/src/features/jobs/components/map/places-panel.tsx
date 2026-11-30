@@ -53,7 +53,7 @@ export function PlacesPanel({
       <aside
         aria-labelledby="place-title"
         className={cn(
-          "flex min-w-0 flex-col rounded-xl bg-card text-card-foreground",
+          "flex min-w-0 flex-col rounded-xl border bg-card text-card-foreground",
           className,
         )}
       >
@@ -70,7 +70,7 @@ export function PlacesPanel({
           </Button>
         </div>
         <div className="px-4">
-          <h2 id="place-title" className="text-base font-medium">
+          <h2 id="place-title" className="text-lg font-semibold tracking-tight">
             {place.name}
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -152,17 +152,22 @@ export function PlacesPanel({
     <aside
       aria-labelledby="places-title"
       className={cn(
-        "flex min-w-0 flex-col rounded-xl bg-card text-card-foreground",
+        "flex min-w-0 flex-col rounded-xl border bg-card text-card-foreground",
         className,
       )}
     >
-      <div className="px-4 pt-4 pb-2">
-        <h2 id="places-title" className="text-base font-medium">
+      <div className="px-5 pt-5 pb-2">
+        <h2 id="places-title" className="text-lg font-semibold tracking-tight">
           Places
         </h2>
         <p className="text-sm text-muted-foreground">
           {`${plural(data.places.length, "place")}, ${data.placed} of ${plural(data.total, "posting")} placed`}
         </p>
+        {data.places.length ? (
+          <p className="text-sm text-muted-foreground">
+            Pick a place, here or on the map, to see its postings.
+          </p>
+        ) : null}
       </div>
       {data.places.length ? (
         <ul

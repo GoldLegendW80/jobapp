@@ -286,6 +286,10 @@ test("a detail page: status, notes autosave and fit set by hand", async () => {
   // Status: changes at once, the history follows, a reload keeps it.
   await page.getByLabel("Status", { exact: true }).selectOption("shortlisted");
   await expect(page.getByText("Status set to Shortlisted.")).toBeVisible();
+  // The history is folded; once opened it stays open, across the reload below too.
+  await page
+    .getByRole("button", { name: "History and imported fields" })
+    .click();
   const history = page.getByRole("list", { name: "History, newest first" });
   await expect(history.getByRole("listitem").first()).toContainText(
     "Status changed from Found to Shortlisted",

@@ -25,6 +25,30 @@ beforeEach(() => {
 });
 
 describe("Your search in numbers", () => {
+  it("leads with the four key figures, the rates among them and too few to say in words", async () => {
+    fakeInsights(INSIGHTS);
+    renderApp("/jobs/insights");
+    const figures = await screen.findByRole(
+      "region",
+      { name: "Where your search stands" },
+      WAIT,
+    );
+    expect(figures).toHaveTextContent(/^Postings found412Applications74/);
+    expect(within(figures).getByText("42%")).toBeInTheDocument();
+    expect(
+      within(figures).getByText("38 waiting for an answer"),
+    ).toBeInTheDocument();
+    const funnel = await screen.findByRole("heading", {
+      name: "From found to interview",
+    });
+    expect(
+      Boolean(
+        figures.compareDocumentPosition(funnel) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+  });
+
   it("shows the funnel, the rates, the dated benchmarks and the groups", async () => {
     fakeInsights(INSIGHTS);
     renderApp("/jobs/insights");
