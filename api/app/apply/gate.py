@@ -672,11 +672,11 @@ NOT_SENT = "not_sent"
 def cancel(
     db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datetime, *, reject: bool
 ) -> Application:
-    """Reject (the form as filled, before an approval) or Cancel (at any moment before an end,
-    `stopped_by_person`). The application's agent run is cancelled through the runs' own cancel
-    (`_cancel_runs`), so it stops at once and its lease is released; a submit lease under way
-    sees the state changed under its lock and does not click. An e-mail application being sent
-    keeps its own end (the mail gate's)."""
+    """Reject (the form as filled, before an approval; after a traced step act it ends as a
+    Cancel does) or Cancel (at any moment before an end, `stopped_by_person`). The application's
+    agent run is cancelled through the runs' own cancel (`_cancel_runs`), so it stops at once and
+    its lease is released; a submit lease under way sees the state changed under its lock and
+    does not click. An e-mail application being sent keeps its own end (the mail gate's)."""
     from app.apply import applier
 
     application, _ = lock(db, user_id, application_id)
@@ -688,9 +688,13 @@ def cancel(
     elif reject:
         if application.state not in REJECTABLE:
             raise RefusedError("not_cancellable")
-        states.move(application, State.cancelled, now)
-        application.error_code = "rejected"
-        _event(db, application, "cancelled", now, code="rejected")
+        if _stepped(db, application):
+            # A traced step act may have sent the form: it ends as a Cancel ends it.
+            stopped_by_person(db, application, now)
+        else:
+            states.move(application, State.cancelled, now)
+            application.error_code = "rejected"
+            _event(db, application, "cancelled", now, code="rejected")
     elif application.state not in CANCELLABLE or (
         application.ats == "email" and application.state is State.submitting
     ):

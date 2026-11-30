@@ -43,7 +43,7 @@ from tests.apply.test_a5_run import application, events, located, run_ashby, ser
 from tests.apply.test_a6_gate import GateLeases, fake_click, stub
 from tests.apply.test_a13_full_auto import turn_on
 from tests.apply.test_a20_review_first import ReviewSite, confirm_now, review_agent
-from tests.apply.test_a24_cancel import cancel, put
+from tests.apply.test_a24_cancel import begun, cancel, put
 from tests.apply.test_a25_waits import waits
 
 __all__ = ["stub"]
@@ -615,6 +615,39 @@ def test_a_cancel_after_a_traced_step_act_says_it_may_have_been_sent(
     cancel(factory, person_a, app_id)
     found = application(db, app_id)
     assert (found.state, found.error_code) == (State.submit_unknown, gate.CANCELLED_BY_PERSON)
+
+
+def reject(factory: sessionmaker[Session], person: Person, app_id: uuid.UUID) -> Application:
+    with factory() as s:
+        found = gate.cancel(s, person.user_id, app_id, AT, reject=True)
+        s.commit()
+        return found
+
+
+@pytest.mark.parametrize("mode", [Mode.review, Mode.full_auto])
+def test_a_reject_after_a_traced_step_act_says_it_may_have_been_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person, mode: Mode
+) -> None:
+    if mode is Mode.full_auto:
+        app_id = assistant_item(db, factory, person_a)
+        put(db, app_id, State.filling)
+    else:
+        app_id = begun(db, person_a, Mode.review, State.filling)
+    traced(db, app_id)
+    put(db, app_id, State.ready)
+    reject(factory, person_a, app_id)
+    found = application(db, app_id)
+    assert (found.state, found.error_code) == (State.submit_unknown, gate.CANCELLED_BY_PERSON)
+
+
+def test_a_reject_with_no_step_act_sends_nothing(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    app_id = assistant_item(db, factory, person_a)
+    put(db, app_id, State.ready)
+    reject(factory, person_a, app_id)
+    found = application(db, app_id)
+    assert (found.state, found.error_code) == (State.cancelled, "rejected")
 
 
 def test_a_cancel_with_no_step_act_sends_nothing(
