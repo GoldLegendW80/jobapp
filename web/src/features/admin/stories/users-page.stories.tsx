@@ -39,7 +39,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The admin home: who can sign in, and the invite and password reset links. Route /admin/users, for administrators only.",
+          "The admin home: Invite someone first in the header, the accounts, admins and open links at a glance, then who can sign in and the invite and password reset links. Route /admin/users, for administrators only.",
       },
     },
   },

@@ -39,7 +39,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "One agent: everything that makes it, its recent runs and versions, and the fields an administrator can change for its next runs. Route /admin/agents/:name, for administrators only.",
+          "One agent: how it runs now at a glance (model, version, last run, tools), the fields an administrator can change for its next runs with Save after them, then its recent runs, its input, how Claude Code runs it and its versions. Route /admin/agents/:name, for administrators only.",
       },
     },
   },

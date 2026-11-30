@@ -1083,3 +1083,83 @@ describe("changesOf", () => {
     });
   });
 });
+
+describe("the tops of the list and of an agent's page", () => {
+  const figureIn = (region: string, label: string) =>
+    within(screen.getByRole("region", { name: region }))
+      .getByText(label)
+      .closest("[data-slot=key-figure]") as HTMLElement;
+
+  it("counts the agents, the categories, the saved versions and the code changes, and links each category", async () => {
+    fakeSession(admin);
+    fakeAgents(makePage(), undefined, [
+      agent("finder_one", "finding", {
+        overridden: true,
+        version: 2,
+        code_changed: ["model"],
+      }),
+      agent("finder_two", "finding", { overridden: true, version: 1 }),
+      agent("apply_one", "applying"),
+    ]);
+    renderApp("/admin/agents");
+    await screen.findByRole("region", { name: "Agents at a glance" });
+    const region = "Agents at a glance";
+    expect(figureIn(region, "Agents")).toHaveTextContent("Agents3");
+    expect(figureIn(region, "Categories")).toHaveTextContent("Categories2");
+    expect(figureIn(region, "Run a saved version")).toHaveTextContent(
+      "Run a saved version2",
+    );
+    expect(figureIn(region, "Code changed since a save")).toHaveTextContent(
+      "Code changed since a save1",
+    );
+    const links = within(
+      screen.getByRole("navigation", { name: "Categories" }),
+    ).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Finding jobs2",
+      "Applying1",
+    ]);
+    for (const link of links) {
+      const target = document.getElementById(
+        (link.getAttribute("href") ?? "").slice(1),
+      );
+      expect(target).not.toBeNull();
+      expect(
+        within(target as HTMLElement).getByRole("heading", { level: 2 }),
+      ).toHaveTextContent(link.textContent.replace(/\d+$/, ""));
+    }
+  });
+
+  it("shows how the agent runs now, not the unsaved draft, and puts Save after the editable parts", async () => {
+    fakeSession(admin);
+    fakeAgents();
+    const user = userEvent.setup();
+    renderApp("/admin/agents/browser_discovery");
+    const region = "This agent at a glance";
+    await screen.findByRole("region", { name: region });
+    expect(figureIn(region, "Model")).toHaveTextContent("claude-sonnet-5-5");
+    expect(figureIn(region, "Runs use")).toHaveTextContent("The code's");
+    expect(figureIn(region, "Last run")).toHaveTextContent("Last runDone");
+    expect(figureIn(region, "Tools")).toHaveTextContent("2 of 2");
+    await user.click(
+      screen.getByRole("checkbox", { name: /browser_snapshot/ }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Save as a new version" }),
+    ).toBeEnabled();
+    expect(figureIn(region, "Tools")).toHaveTextContent("2 of 2");
+
+    const titles = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(titles.indexOf("Save")).toBeGreaterThan(
+      titles.indexOf("Model and limits"),
+    );
+    expect(titles.indexOf("Recent runs")).toBeGreaterThan(
+      titles.indexOf("Save"),
+    );
+    expect(titles.indexOf("Parameters it takes")).toBeGreaterThan(
+      titles.indexOf("Save"),
+    );
+  });
+});
