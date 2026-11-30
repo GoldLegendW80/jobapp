@@ -129,8 +129,8 @@ def host_of(url: object) -> str:
 
 
 def main_navigation(request: Any) -> bool:
-    """The request navigates a tab's main frame. A new tab's first request (a link's
-    `target=_blank`, a `window.open`, with noopener or not) comes before its frame exists and
+    """The request navigates a tab's main frame. A new tab's first request (measured: a link's
+    `target=_blank` and a `window.open` with noopener) comes before its frame exists and
     Playwright raises on `request.frame`: it is a tab's main frame all the same (A33)."""
     if not request.is_navigation_request():
         return False
@@ -621,13 +621,11 @@ class Tab:
 
     async def _guard(self, route: Any, request: Any) -> None:
         # A navigation of a tab's main frame to a host outside the list (a link, a redirect, a
-        # window.open) never leaves: it is aborted here, and settle() reports it. This handler
-        # never raises: Playwright keeps a handler's error and throws it at its next call,
-        # whichever tool makes it (A33), and the request would never go on.
+        # window.open) never leaves: it is aborted here, and settle() reports it.
         try:
             url = str(request.url)
             off = main_navigation(request) and not self.allowed(url)
-        except Exception:  # unread: refused
+        except Exception:  # refused, never raised: Playwright throws it at its next call (A33)
             url, off = "unreadable", True
         if off:
             self.state.blocked.append(url[:200])
