@@ -6,8 +6,24 @@ import { cn } from "@/lib/utils";
  * The frame of every signed-in page, in this order: PageHeader, PageTabs when the area has
  * several views, then PageBody. It spans the panel's full width, at every window width and sets the rhythm between them.
  */
-export function Page({ children }: { children: ReactNode }) {
-  return <div className="flex w-full flex-col gap-6 sm:gap-8">{children}</div>;
+export function Page({
+  fill = false,
+  children,
+}: {
+  /** Takes the height the panel leaves, for a page whose panes fit the window (Jobs). */
+  fill?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex w-full flex-col gap-6 sm:gap-8",
+        fill && "min-h-0 flex-1",
+      )}
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -21,16 +37,25 @@ export function PageBody({
   lead,
   aside,
   className,
+  fill = false,
   children,
 }: {
   lead?: ReactNode;
   aside?: ReactNode;
   className?: string;
+  /** Takes the height the page leaves, as `Page fill`; without a side rail. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   if (!aside && !lead)
     return (
-      <div className={cn("flex min-w-0 flex-col gap-8", className)}>
+      <div
+        className={cn(
+          "flex min-w-0 flex-col gap-8",
+          fill && "min-h-0 flex-1",
+          className,
+        )}
+      >
         {children}
       </div>
     );

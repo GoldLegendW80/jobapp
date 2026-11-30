@@ -12,16 +12,10 @@ import {
 } from "@/components/shared/apply/bulk-apply";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { Application } from "@/features/apply/api/apply-api";
-import { useApplySettings } from "@/features/apply/api/use-apply-settings";
-import { useRecentApplications } from "@/features/apply/api/use-recent-applications";
-import { applyWaits, linkedInOf } from "@/features/apply/helpers/apply-offer";
-import { phaseOf } from "@/features/apply/helpers/apply-state";
-import { useLinkedIn } from "@/features/browser/api/use-linkedin";
+import { useApplyOffer } from "@/features/apply/hooks/use-apply-offer";
 import type { JobListItem } from "@/features/jobs/api/jobs-api";
 import { useJobs } from "@/features/jobs/api/use-jobs";
 import { listQuery } from "@/features/jobs/api/jobs-api";
-import { isListed, LISTED_WAITS } from "@/features/jobs/helpers/listed-words";
 
 import { bestByBlend, jobsLink, OPEN_FILTERS } from "../helpers/overview";
 
@@ -118,14 +112,7 @@ export function BestMatchesCard() {
   );
 }
 
-/** The newest application of the posting, from the person's newest ones. */
-const latestOf = (items: readonly Application[], postingId: string) =>
-  items.find((item) => item.posting_id === postingId) ?? null;
-
-/**
- * Apply on a match, under the Jobs list's conditions: no application under way (then where it
- * stands, as a link), LinkedIn allowed, the apply settings read, the posting's own page read.
- */
+/** Apply on a match, under the Jobs list's conditions (`useApplyOffer`). */
 function MatchApply({
   job,
   onApply,
@@ -133,12 +120,8 @@ function MatchApply({
   job: JobListItem;
   onApply: () => void;
 }) {
-  const recent = useRecentApplications();
-  const settings = useApplySettings();
-  const { onLinkedIn } = linkedInOf(job.url);
-  const linkedin = useLinkedIn({ enabled: onLinkedIn });
-  const latest = recent.data ? latestOf(recent.data, job.id) : null;
-  if (recent.data && phaseOf(latest) !== "idle") {
+  const offer = useApplyOffer(job);
+  if (offer.kind === "under-way") {
     return (
       <Button asChild variant="ghost" className="h-11">
         <Link to={`/jobs/${job.id}`}>
@@ -150,14 +133,8 @@ function MatchApply({
       </Button>
     );
   }
-  if (onLinkedIn && !linkedin.data?.allowed) return null;
-  const waits = isListed(job)
-    ? LISTED_WAITS
-    : recent.data
-      ? applyWaits(settings)
-      : recent.isError
-        ? "Your applications could not be read. Open the posting to apply."
-        : "Reading your applications";
+  if (offer.kind === "hidden") return null;
+  const { waits } = offer;
   return (
     <>
       <Button
