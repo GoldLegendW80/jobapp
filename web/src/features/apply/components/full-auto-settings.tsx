@@ -1,5 +1,5 @@
 import { CircleAlert } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { AdvancedSection } from "@/components/blocks/advanced-section";
@@ -9,38 +9,25 @@ import {
   Field,
   FieldContent,
   FieldDescription,
-  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
 import { SettingsSection } from "@/components/shared/profile/settings-frame";
 import { message } from "@/features/admin/helpers/errors";
 
-import {
-  HOLD_MAX_MINUTES,
-  fullAutoSentence,
-  readMinutes,
-  rehearsalsLeft,
-  rehearsalsSentence,
-  waitsForYou,
-} from "../helpers/full-auto-state";
-import {
-  holdText,
-  settingsRefusalOf,
-  type ApplySettings,
-} from "../api/settings-api";
+import { fullAutoSentence, waitsForYou } from "../helpers/full-auto-state";
+import { type ApplySettings } from "../api/settings-api";
 import { useSaveFullAutoSettings } from "../api/use-apply-settings";
 
 /**
  * "After a Like" (SPEC-apply.md, "Frontend", Settings; tasks/apply/todo.md, A13b): Review first
  * or Full auto. Choosing Full auto first says what a Like then does, with the person's own
- * threshold, hold and company rule, and the rehearsals; only "Turn on Full auto" turns it on.
- * Review first turns it off at once: held items wait for the person in the queue. Its Advanced
- * holds the safety ceiling and the hold length.
+ * threshold and company rule; only "Turn on Full auto" turns it on. Review first turns it off at
+ * once: items about to be sent wait for the person in the queue. Its Advanced shows the safety
+ * ceiling.
  */
 export function FullAutoSection({ settings }: { settings: ApplySettings }) {
   const id = useId();
@@ -60,7 +47,7 @@ export function FullAutoSection({ settings }: { settings: ApplySettings }) {
           toast.success(
             mode === "full_auto"
               ? "Full auto is on."
-              : "Full auto is off. Held applications wait for you in Applications.",
+              : "Full auto is off. Applications not sent yet wait for you in Applications.",
           );
         },
         onError: (error) => {
@@ -119,8 +106,8 @@ export function FullAutoSection({ settings }: { settings: ApplySettings }) {
             <FieldContent className="gap-0.5">
               <FieldLabel htmlFor={`${id}-full`}>Full auto</FieldLabel>
               <FieldDescription id={`${id}-full-text`}>
-                Your Like is your approval: the app fills the form, holds it so
-                you can cancel, checks it once more, then submits it for you.
+                Your Like is your approval: the app fills the form, checks it,
+                then submits it for you. You can cancel until it is sent.
               </FieldDescription>
             </FieldContent>
           </Field>
@@ -146,9 +133,6 @@ export function FullAutoSection({ settings }: { settings: ApplySettings }) {
             A company cap you set on this page replaces the one per company rule
             for that company.
           </p>
-          {!on || rehearsalsLeft(settings) > 0 ? (
-            <p>{rehearsalsSentence(settings)}</p>
-          ) : null}
           {settings.paused ? (
             <p className="text-warning">
               Automatic applications are paused: nothing is submitted until you
@@ -185,48 +169,13 @@ export function FullAutoSection({ settings }: { settings: ApplySettings }) {
           ) : null}
         </section>
       ) : null}
-      <HoldSettings settings={settings} />
+      <CeilingSettings settings={settings} />
     </SettingsSection>
   );
 }
 
-/**
- * Advanced: the safety ceiling (read only: raising it is the owner's call) and the hold length,
- * never below the server's minimum.
- */
-function HoldSettings({ settings }: { settings: ApplySettings }) {
-  const id = useId();
-  const save = useSaveFullAutoSettings();
-  const minMinutes = Math.ceil(settings.hold_min_s / 60);
-  const [typed, setTyped] = useState(String(Math.round(settings.hold_s / 60)));
-  const [problem, setProblem] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const minutes = readMinutes(typed, minMinutes);
-    if (minutes === null) {
-      setProblem(
-        `Type a whole number of minutes from ${minMinutes} to ${HOLD_MAX_MINUTES}.`,
-      );
-      document.getElementById(`${id}-hold`)?.focus();
-      return;
-    }
-    setProblem(null);
-    setFailed(null);
-    save.mutate(
-      { hold_s: minutes * 60 },
-      {
-        onSuccess: (saved) => {
-          setTyped(String(Math.round(saved.hold_s / 60)));
-          toast.success("Hold length saved.");
-        },
-        onError: (error) => {
-          setFailed(settingsRefusalOf(error)?.detail ?? message(error));
-        },
-      },
-    );
-  };
-  const unchanged = readMinutes(typed, minMinutes) === settings.hold_s / 60;
+/** Advanced: the safety ceiling, read only (raising it is the owner's call). */
+function CeilingSettings({ settings }: { settings: ApplySettings }) {
   return (
     <AdvancedSection>
       <dl className="grid max-w-prose gap-3 text-sm">
@@ -237,58 +186,7 @@ function HoldSettings({ settings }: { settings: ApplySettings }) {
             The rest of the day waits for you.
           </dd>
         </div>
-        <div className="flex flex-col gap-0.5">
-          <dt className="font-medium">Hold length</dt>
-          <dd className="text-muted-foreground">
-            {holdText(settings.hold_s)} between a Full auto decision and its
-            submission, so you can cancel it. Never less than{" "}
-            {holdText(settings.hold_min_s)}.
-          </dd>
-        </div>
       </dl>
-      <form
-        noValidate
-        aria-label="Hold length"
-        className="flex flex-col gap-3"
-        onSubmit={onSubmit}
-      >
-        {failed ? (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden="true" />
-            <AlertDescription>{failed}</AlertDescription>
-          </Alert>
-        ) : null}
-        <Field className="gap-2">
-          <FieldLabel htmlFor={`${id}-hold`}>Hold length in minutes</FieldLabel>
-          <div className="flex flex-wrap gap-2">
-            <Input
-              id={`${id}-hold`}
-              inputMode="numeric"
-              maxLength={4}
-              className="w-24"
-              value={typed}
-              aria-invalid={problem ? true : undefined}
-              aria-describedby={problem ? `${id}-problem` : undefined}
-              onChange={(event) => {
-                setTyped(event.target.value);
-              }}
-            />
-            <Button
-              type="submit"
-              disabled={save.isPending || unchanged}
-              aria-busy={save.isPending}
-            >
-              {save.isPending ? (
-                <Spinner aria-hidden="true" role={undefined} />
-              ) : null}
-              Save hold length
-            </Button>
-          </div>
-          {problem ? (
-            <FieldError id={`${id}-problem`}>{problem}</FieldError>
-          ) : null}
-        </Field>
-      </form>
     </AdvancedSection>
   );
 }

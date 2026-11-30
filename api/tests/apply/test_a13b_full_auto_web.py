@@ -100,13 +100,13 @@ def test_a_held_item_carries_the_end_of_its_hold_and_the_servers_time(
     shown = item(body, app_id)
     assert shown is not None
     assert (shown["state"], shown["rehearsal"]) == ("held", False)
-    assert at(shown["hold_until"]) == AT + HOLD
+    assert at(shown["hold_until"]) == AT  # no hold: the decision's own time
     assert at(body["now"]) == AT
     assert body["waiting_on_you"] == 0  # under way: the app works on it
 
     token = api.login_token(person_a.email)
     detail = api.get(f"/api/applications/{app_id}", token=token).json()
-    assert (at(detail["hold_until"]), at(detail["now"])) == (AT + HOLD, AT)
+    assert (at(detail["hold_until"]), at(detail["now"])) == (AT, AT)
     other = api.get(f"/api/applications/{app_id}", token=api.login_token(person_b.email))
     assert other.status_code == 404
     assert item(queue(api, person_b), app_id) is None
@@ -174,27 +174,22 @@ def test_the_summary_names_why_an_item_went_to_review(
     assert other["sent_to_review"] == []
 
 
-def test_the_settings_name_the_hold_floor_and_the_rehearsals(
+def test_the_settings_name_no_hold_and_no_rehearsal(
     api: Api, db: Session, person_a: Person
 ) -> None:
     token = api.login_token(person_a.email)
     on = api.request(
         "PUT", "/api/apply/settings", token=token, json={"mode_after_like": "full_auto"}
     ).json()
-    assert (on["hold_s"], on["hold_min_s"], on["rehearsals"], on["rehearsals_done"]) == (
-        900,
-        900,
-        3,
-        0,
-    )
+    assert not {"hold_s", "hold_min_s", "rehearsals", "rehearsals_done"} & set(on)
     assert at(on["full_auto_since"]) == AT
-    # A hold stored below a floor raised since reads as the floor, the hold in force.
+    # A hold or a rehearsal count stored before 2026-11-30 is no longer read.
     db.execute(
-        sa.text("UPDATE apply_settings SET hold_s = 60 WHERE user_id = :u"),
+        sa.text("UPDATE apply_settings SET hold_s = 3600, rehearsals_done = 0 WHERE user_id = :u"),
         {"u": person_a.user_id},
     )
     db.commit()
-    assert api.get("/api/apply/settings", token=token).json()["hold_s"] == 900
+    assert "hold_s" not in api.get("/api/apply/settings", token=token).json()
 
 
 def test_a_full_auto_item_ready_for_the_apps_decision_is_under_way(

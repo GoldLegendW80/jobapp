@@ -563,7 +563,9 @@ describe("the wizard", () => {
     expect(
       screen.getByRole("link", { name: "Application settings" }),
     ).toHaveAttribute("href", "/settings/applications");
-    expect(screen.getByText(/hold of at least 15 minutes/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/as soon as the form is filled/),
+    ).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Review first/ })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "Warm" }));
     await user.click(next());

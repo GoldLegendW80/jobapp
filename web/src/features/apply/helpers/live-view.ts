@@ -26,7 +26,7 @@ const STATUS = {
   submits:
     "The assistant fills the form again with your approved answers, then submits it.",
   rehearses:
-    "A rehearsal: the assistant fills the form again with your approved answers, then stops without submitting it.",
+    "A trial run: the assistant fills the form again with your approved answers, then stops without submitting it.",
   // One click Apply sent on the submit lease (mode `direct` without the apply agent).
   directSubmits:
     "The assistant fills the form again with the same answers, then sends it.",
@@ -140,7 +140,7 @@ const BY_STATE = new Map([
   ],
   [
     "held",
-    "After the hold, you can watch the assistant fill the form again here.",
+    "In a moment, you can watch the assistant fill the form again here.",
   ],
   [
     "submitting",

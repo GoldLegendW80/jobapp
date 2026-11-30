@@ -25,13 +25,9 @@ const settingsSchema = z.object({
   min_fit: z.number().int(),
   min_fit_chosen: z.boolean(),
   safety_ceiling: z.number().int(),
-  hold_s: z.number().int(),
-  hold_min_s: z.number().int(),
   company_days: z.number().int(),
   show_postings_from: z.number().int().nullable(),
   write_documents_from: z.number().int().nullable(),
-  rehearsals: z.number().int(),
-  rehearsals_done: z.number().int(),
   full_auto_since: z.string().nullable(),
   // "Let me review each filled form before it is sent" (issue #738): off, the job page's Apply
   // fills the form and sends it; on, it stops for the person's Approve. Off by default.
@@ -90,15 +86,14 @@ export const getApplySettings = (
   });
 
 /**
- * The review box, the mode after a Like, the pause switch, "Apply automatically from" and the
- * hold; a field left out is not changed.
+ * The review box, the mode after a Like, the pause switch and "Apply automatically from"; a
+ * field left out is not changed.
  */
 export const saveApplySettings = (change: {
   review_before_send?: boolean;
   mode_after_like?: "review" | "full_auto";
   paused?: boolean;
   min_fit?: number;
-  hold_s?: number;
 }): Promise<ApplySettings> =>
   request("/apply/settings", {
     method: "PUT",
@@ -172,13 +167,6 @@ export function capSentence(cap: CapDraft): string {
 }
 
 export const days = (n: number) => (n === 1 ? "1 day" : `${n} days`);
-
-/** "15 minutes" for 900 seconds; a length that is not whole minutes stays in seconds. */
-export function holdText(seconds: number): string {
-  if (seconds % 60 !== 0) return `${seconds} seconds`;
-  const minutes = seconds / 60;
-  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
-}
 
 /** A whole fit score from 0 to 100, or null. */
 export function readFit(text: string): number | null {

@@ -120,14 +120,10 @@ describe("Like on the jobs list", () => {
   it.each([
     [
       false,
-      "1 posting liked. In Full auto, your Like is your approval: the app fills each form and submits it after the hold when every check passes; the rest waits for you in Applications.",
-    ],
-    [
-      true,
-      '1 posting liked. Full auto rehearses first: the app fills the form, submits nothing, and asks you "Does this look right?" in Applications.',
+      "1 posting liked. In Full auto, your Like is your approval: the app fills each form and submits it as soon as every check passes; the rest waits for you in Applications.",
     ],
   ])(
-    "says what a Like does in Full auto (rehearsal %s)",
+    "says what a Like does in Full auto, never a rehearsal (dry run %s)",
     async (dryRun, said) => {
       fakeQueue([]);
       server.use(

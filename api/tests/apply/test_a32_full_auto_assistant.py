@@ -1,9 +1,10 @@
 """Full auto hands a form no adapter knows to the assistant (apply A32, issue #926; owner,
-2026-11-30: the assistant fills it, the app checks everything and sends after Full auto's hold,
-the Like the only approval), on a real Postgres. The invented posting page of A19's fake site
-leads by its Apply link to a two step invented form; the agent fills it on a lease that answers
-as browserd's `apply_review` does, so its own click on the send is refused, and only the gate's
-click after the decision and the hold sends it. No browser, no model, no company."""
+2026-11-30: the assistant fills it, the app checks everything and sends, the Like the only
+approval; the same day, no rehearsal and no hold in Full auto), on a real Postgres. The invented
+posting page of A19's fake site leads by its Apply link to a two step invented form; the agent
+fills it on a lease that answers as browserd's `apply_review` does, so its own click on the send
+is refused, and only the gate's click after the decision sends it. No browser, no model, no
+company."""
 
 from __future__ import annotations
 
@@ -18,7 +19,17 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.apply import applier, assistant, confirm, full_auto, gate, model_check, run, service
+from app.apply import (
+    applier,
+    assistant,
+    confirm,
+    full_auto,
+    gate,
+    likes,
+    model_check,
+    run,
+    service,
+)
 from app.apply import submit as apply_submit
 from app.apply.caps_models import ApplySettings
 from app.apply.models import Application, ApplicationEvent, Mode, State
@@ -30,11 +41,16 @@ from tests.apply.test_a6_gate import GateLeases, fake_click
 from tests.apply.test_a13_full_auto import turn_on
 from tests.apply.test_a20_review_first import ReviewSite, confirm_now, review_agent
 
-HOLD_S = 900
+
+def first_like(db: Session, person: Person) -> uuid.UUID:
+    """The person's first Like since Full auto was turned on, at AT, through the Like itself."""
+    located(db, person)
+    return likes.on_like(db, person.user_id, person.posting_id, now=AT).application.id
 
 
 def started(db: Session, person: Person, *, dry_run: bool = False) -> uuid.UUID:
-    """A Like given while Full auto is on, at AT."""
+    """A Like given while Full auto is on, at AT; `dry_run` as a Like made a rehearsal before
+    2026-11-30."""
     located(db, person)
     return service.start(
         db, person.user_id, person.posting_id, Mode.full_auto, dry_run, now=AT
@@ -79,9 +95,11 @@ def held_session(
     *,
     passed: bool = True,
     on_poll: Callable[[uuid.UUID, Any], None] | None = None,
+    decided: Callable[[uuid.UUID, Any], None] | None = None,
 ) -> tuple[applier.Services, list[float], Any]:
     """The apply agent's services, the held session in this job, a clock that moves with every
-    wait, and the tick's decision job run at the session's first wait while `ready`."""
+    wait, and the tick's decision job run at the session's first wait while `ready`, then
+    `decided`."""
     fill = services(factory, run_ashby(), a19.Leases())
     fill.tools_for = lambda user, lease, token: site
     clock = [0.0]
@@ -111,6 +129,8 @@ def held_session(
             state, mode = (found.state, found.mode) if found else (None, None)
         if state is State.ready and mode is Mode.full_auto:
             await apply_submit.decision(decision, app_id)
+            if decided is not None:
+                decided(app_id, now())
         elif on_poll is not None:
             on_poll(app_id, now())
 
@@ -141,11 +161,12 @@ def go(services_: applier.Services, app_id: uuid.UUID) -> str:
 # --- acceptance 1: filled, checked, held, then sent by the gate ---------------------------------
 
 
-def test_an_unknown_form_is_filled_checked_held_and_sent_by_the_gate(
+def test_a_first_like_on_an_unknown_form_is_filled_checked_and_sent_by_the_gate_at_once(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:
-    turn_on(db, person_a)
-    app_id = started(db, person_a)
+    turn_on(db, person_a, done=0)
+    app_id = first_like(db, person_a)
+    assert application(db, app_id).dry_run is False  # no rehearsal (owner, 2026-11-30)
     taken(factory, app_id)
     found = application(db, app_id)
     assert (found.state, found.mode) == (State.queued, Mode.full_auto)
@@ -173,11 +194,12 @@ def test_an_unknown_form_is_filled_checked_held_and_sent_by_the_gate(
         ("gate_submit", "submitted"),
     ):
         assert order.index(earlier) < order.index(later)
-    # Held: the gate clicked only once the hold the decision wrote had ended.
+    # No hold: the decision's `until` is its own time, and the gate clicked with no further wait.
     decided = [e for e in events(db, app_id) if e.kind == "decision"][-1]
     clicked = [e for e in events(db, app_id) if e.kind == "gate_submit"][-1]
     assert decided.data["outcome"] == "held"
-    assert clicked.at >= decided.at + timedelta(seconds=HOLD_S)
+    assert decided.data["until"] == decided.at.isoformat()
+    assert clicked.at == decided.at
     assert application(db, app_id).state is State.submitted
 
 
@@ -209,7 +231,7 @@ def test_the_check_refusing_hands_it_to_review_first_where_the_persons_confirm_s
     assert order.index("sent_to_review") < order.index("person_confirmed")
 
 
-def test_cancel_during_the_hold_sends_nothing(
+def test_cancel_after_the_decision_and_before_the_click_sends_nothing(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:
     turn_on(db, person_a)
@@ -223,13 +245,13 @@ def test_cancel_during_the_hold_sends_nothing(
                 gate.cancel(other, person_a.user_id, app_id, at, reject=False)
                 other.commit()
 
-    services_, _, _ = held_session(factory, site, app_id, on_poll=cancel)
+    services_, _, _ = held_session(factory, site, app_id, decided=cancel)
     assert go(services_, app_id) == "cancelled"
     assert site.submissions == []
     assert site.gate_clicks == []
 
 
-def test_full_auto_turned_off_during_the_hold_waits_for_the_person(
+def test_full_auto_turned_off_after_the_decision_waits_for_the_person(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:
     turn_on(db, person_a)
@@ -244,7 +266,7 @@ def test_full_auto_turned_off_during_the_hold_waits_for_the_person(
                     full_auto.release(other, person_a.user_id, held_id, at)
                 other.commit()
 
-    services_, _, _ = held_session(factory, site, app_id, on_poll=off)
+    services_, _, _ = held_session(factory, site, app_id, decided=off)
     assert go(services_, app_id) == "failed"  # nobody confirmed within the wait: nothing sent
     found = application(db, app_id)
     assert (found.mode, found.error_code) == (Mode.review, "session_lost")
@@ -425,21 +447,40 @@ def test_a_cancelled_or_expired_parked_item_stays(
     assert assistant.TAKEN not in kinds(db, app_id)
 
 
-def test_a_parked_rehearsal_or_another_persons_item_is_not_woken_for_the_wrong_person(
+def test_a_parked_rehearsal_wakes_and_is_sent_once_with_no_person_step(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    turn_on(db, person_a, done=0)
+    rehearsal = started(db, person_a, dry_run=True)
+    parked(factory, rehearsal)
+    found = application(db, rehearsal)
+    assert (found.state, found.needs, found.mode) == (State.needs_person, "no_adapter", Mode.review)
+    wake(factory, AT + timedelta(days=1))
+    found = application(db, rehearsal)
+    assert (found.state, found.mode, found.dry_run) == (State.queued, Mode.full_auto, False)
+    assert applier.runs_agent(db, found)
+    site = ReviewSite()
+    services_, _, _ = held_session(factory, site, rehearsal)
+    assert go(services_, rehearsal) == "submitted"
+    assert len(site.submissions) == 1
+    assert site.gate_clicks == [("e9", "Submit application")]
+    wake(factory, AT + timedelta(days=2))
+    order = kinds(db, rehearsal)
+    assert order.count(assistant.TAKEN) == 1
+    assert "person_confirmed" not in order
+
+
+def test_another_persons_parked_item_is_not_woken_by_the_wrong_settings(
     db: Session, factory: sessionmaker[Session], person_a: Person, person_b: Person
 ) -> None:
     turn_on(db, person_a)
-    rehearsal = started(db, person_a, dry_run=True)
-    parked(factory, rehearsal)
-    wake(factory, AT + timedelta(days=1))
-    assert application(db, rehearsal).state is State.needs_person
-    marks = [e.data.get("code") for e in events(db, rehearsal) if e.kind == assistant.KEPT]
-    assert marks == ["not_full_auto"]
     # B's Full auto is off: B's own parked item stays, A's settings never count for it.
     other = started(db, person_b)
     parked(factory, other)
     wake(factory, AT + timedelta(days=1))
     assert application(db, other).state is State.needs_person
+    marks = [e.data.get("code") for e in events(db, other) if e.kind == assistant.KEPT]
+    assert marks == ["full_auto_off"]
     assert (
         db.scalar(
             sa.select(sa.func.count(ApplicationEvent.id)).where(

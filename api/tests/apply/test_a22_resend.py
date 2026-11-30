@@ -35,7 +35,6 @@ from tests.apply.test_356_render_wait import land, second_version
 from tests.apply.test_a5_run import WHY, application, events
 from tests.apply.test_a6_gate import approve, stub
 from tests.apply.test_a13_full_auto import (
-    HOLD,
     HOUR,
     SECOND,
     WEEK,
@@ -105,10 +104,15 @@ def stopped_by_the_old_rule(
 
 
 def full_auto_stopped(
-    db: Session, factory: sessionmaker[Session], person: Person, stub: str, **on: Any
+    db: Session,
+    factory: sessionmaker[Session],
+    person: Person,
+    stub: str,
+    rehearsal: bool = False,
+    **on: Any,
 ) -> uuid.UUID:
     turn_on(db, person, **on)
-    app_id = filled(db, factory, person, stub)
+    app_id = filled(db, factory, person, stub, rehearsal=rehearsal)
     stopped_by_the_old_rule(db, app_id)
     return app_id
 
@@ -153,8 +157,8 @@ def test_a_full_auto_item_goes_back_and_is_sent_after_its_hold(
     assert app_id in submit.due(db, LATER)
 
     assert job(factory, stub, app_id, LATER)[0] == "held"
-    assert app_id not in submit.due(db, LATER + HOLD - SECOND)
-    written, form = job(factory, stub, app_id, LATER + HOLD)
+    assert app_id in submit.due(db, LATER)  # no hold since the owner's answers of 2026-11-30
+    written, form = job(factory, stub, app_id, LATER)
     assert written == "submitted"
     assert [c["what"] for c in form.gate_clicks] == ["submit"]
     # The Like's own row, spent once by this click; no second authorisation written.
@@ -188,7 +192,7 @@ def test_a_one_click_apply_item_goes_back_and_is_decided_allowed(
 def test_a_rehearsal_goes_back_as_a_rehearsal(
     db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
 ) -> None:
-    app_id = full_auto_stopped(db, factory, person_a, stub, done=0)
+    app_id = full_auto_stopped(db, factory, person_a, stub, rehearsal=True, done=0)
     assert application(db, app_id).dry_run is False  # the hand over cleared it
     assert resent(factory) == 1
     assert application(db, app_id).dry_run is True

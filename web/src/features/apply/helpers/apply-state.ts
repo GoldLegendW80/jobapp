@@ -240,7 +240,7 @@ export function statusLine(
     }
     case "ready":
       if (application.mode === "full_auto")
-        return "Full auto: filled. The app checks it now, then holds it so you can cancel.";
+        return "Full auto: filled. The app checks it now, then sends it. You can cancel until it is sent.";
       return reviewAgent
         ? "Filled and waiting for you to confirm. Nothing is sent until you click Confirm and send."
         : "Filled and waiting for your approval. Nothing is sent until you approve.";
@@ -248,7 +248,7 @@ export function statusLine(
     case "submitting":
       return "Approved. The form is filled again with exactly the answers you approved, then submitted.";
     case "held":
-      return "Full auto: your Like approved it. It is held so you can cancel, then checked once more and submitted.";
+      return "Full auto: your Like approved it. It is checked once more and submitted now. You can cancel until it is sent.";
     case "submitted":
       return "Applied. The form was submitted.";
     case "submit_unknown":
@@ -272,7 +272,7 @@ export function statusLine(
     case "posting_closed":
       return "The site says this posting is closed. Nothing was sent.";
     case "rehearsed":
-      return "A rehearsal ran: the form was filled and checked. Nothing was sent.";
+      return "The form was filled and checked, and nothing was sent.";
     default:
       return "This application is in a state this page does not know. Nothing more can be done here.";
   }
@@ -487,7 +487,7 @@ const EVENTS: Record<string, string> = {
   decision: "Your approval checked",
   click: "Submit clicked",
   cancelled: "Cancelled",
-  rehearsed: "Rehearsal done",
+  rehearsed: "Filled, not sent",
   refused: "Refused",
   retry: "Back to your approval",
   person_confirmed: "You confirmed it was submitted",

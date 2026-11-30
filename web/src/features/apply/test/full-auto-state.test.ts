@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   clockText,
   holdLeft,
-  readMinutes,
   serverOffset,
   spokenLeft,
   summaryLine,
@@ -20,13 +19,9 @@ const applySettings = (values: Partial<ApplySettings>): ApplySettings => ({
   min_fit: 80,
   min_fit_chosen: false,
   safety_ceiling: 30,
-  hold_s: 900,
-  hold_min_s: 900,
   company_days: 30,
   show_postings_from: null,
   write_documents_from: null,
-  rehearsals: 3,
-  rehearsals_done: 3,
   full_auto_since: null,
   review_before_send: false,
   ...values,
@@ -85,30 +80,6 @@ describe("the hold's countdown", () => {
   });
 });
 
-describe("the hold length typed", () => {
-  it.each([
-    ["15", 15, 15],
-    [" 20 ", 15, 20],
-    ["1440", 1, 1440],
-    ["1", 1, 1],
-  ])("takes %j from %i", (text, min, value) => {
-    expect(readMinutes(text, min)).toBe(value);
-  });
-
-  it.each([
-    ["14", 15],
-    ["1441", 1],
-    ["", 1],
-    ["ten", 1],
-    ["12.5", 1],
-    ["-15", 1],
-    ["1e2", 1],
-    ["００15", 1],
-  ])("refuses %j from %i", (text, min) => {
-    expect(readMinutes(text, min)).toBeNull();
-  });
-});
-
 describe("the summary line", () => {
   const empty = {
     since: "2026-10-14T00:00:00Z",
@@ -130,7 +101,7 @@ describe("the summary line", () => {
         { code: "captcha_seen", sentence: null, count: 1 },
       ],
     });
-    expect(line).toBe("1 submitted, 0 held, 3 sent to you for review");
+    expect(line).toBe("1 submitted, 0 being sent, 3 sent to you for review");
     expect(line).not.toMatch(SEPARATOR);
   });
 });
@@ -142,7 +113,6 @@ describe("what waits for the person instead", () => {
     );
     expect(lines).toEqual([
       "a posting whose fit is below 85",
-      "a site Full auto does not handle yet",
       "a question left, a captcha or a sign in",
       "a free text answer the app wrote itself, unless the app's own check of it passed",
       "a term your never apply rules exclude, in the posting's text",

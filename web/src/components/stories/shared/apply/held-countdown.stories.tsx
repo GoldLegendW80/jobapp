@@ -85,7 +85,7 @@ export const ServerClockAhead: Story = {
 
 /** The hold ended: the app checks once more, then submits; Cancel still works until it starts. */
 export const HoldEnded: Story = {
-  name: "The hold has ended",
+  name: "checks everything once more, then submits it now",
   parameters: { minutes: -1 },
 };
 
