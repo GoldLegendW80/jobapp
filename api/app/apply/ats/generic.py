@@ -1,6 +1,7 @@
 """The generic strategy (SPEC-apply, "Per ATS strategies", the last row; apply A8): any page with a
 form that no adapter knows. Review first only: the fill (app/apply/run.py) hands a Full auto
-application with such a form to the person (`no_adapter`), as before this strategy existed.
+application with such a form to the apply agent instead (A32, `run._unknown`), and a rehearsal
+to the person (`no_adapter`).
 
 The form agent (app/apply/form_agent.py) reads the page, fills its fields from the profile and
 moves through a form of several steps; it never types a value of its own, and it names the
