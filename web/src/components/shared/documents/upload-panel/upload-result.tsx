@@ -13,7 +13,8 @@ import {
 import { FILL_REVIEW } from "@/features/documents/helpers/upload-cv";
 import { UploadStatus } from "./upload-status";
 
-/** The converted CV: its state, then where it opens, the default, and the profile completion. */
+/** The converted CV: its state, then where it opens (no link without `openHref`), the default,
+ * and the profile completion. */
 export function UploadResult({
   cv,
   openHref,
@@ -22,7 +23,7 @@ export function UploadResult({
   complete,
 }: {
   cv: BaseCv;
-  openHref: (baseId: string) => string;
+  openHref?: (baseId: string) => string;
   defaulting: boolean;
   onDefault: () => void;
   /** The start of the run that completes the profile from this CV, or its progress. */
@@ -48,13 +49,18 @@ export function UploadResult({
     <div className="flex flex-col gap-3" data-testid="upload-result">
       <p className="text-sm">
         <bdi className="font-medium">{cv.name}</bdi> is ready to edit
-        {cv.is_default ? ". It is your default CV." : "."}{" "}
-        <Link
-          to={openHref(cv.id)}
-          className="font-medium underline underline-offset-4"
-        >
-          Open it
-        </Link>
+        {cv.is_default ? ". It is your default CV." : "."}
+        {openHref ? (
+          <>
+            {" "}
+            <Link
+              to={openHref(cv.id)}
+              className="font-medium underline underline-offset-4"
+            >
+              Open it
+            </Link>
+          </>
+        ) : null}
       </p>
       {cv.is_default ? null : (
         <Button
@@ -70,9 +76,13 @@ export function UploadResult({
       <p className="text-xs text-muted-foreground">
         Nothing changes in your profile until you accept the proposed changes on
         the{" "}
-        <Link to={FILL_REVIEW} className="underline underline-offset-4">
-          Fill my profile page
-        </Link>
+        {openHref ? (
+          <Link to={FILL_REVIEW} className="underline underline-offset-4">
+            Fill my profile page
+          </Link>
+        ) : (
+          <span className="font-medium">Fill my profile page</span>
+        )}
         , which opens by itself when the reading ends.
       </p>
     </div>

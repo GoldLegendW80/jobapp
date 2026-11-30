@@ -1,6 +1,5 @@
 import { Sparkles } from "lucide-react";
 import { useEffect } from "react";
-import { Link } from "react-router";
 
 import { RunProgress } from "@/components/shared/ingestion/run-progress";
 import { ConsentBox } from "@/components/shared/ingestion/run-start/consent-box";
@@ -170,14 +169,8 @@ export function StepBuilding({
         </p>
         {phase === "ready" && left ? (
           <p className="text-center text-sm text-muted-foreground">
-            {left.lead} in{" "}
-            <Link
-              to="/profile/fill?step=review"
-              className="underline underline-offset-4"
-            >
-              Fill my profile
-            </Link>
-            : {left.reason}.
+            {left.lead} in <span className="font-medium">Fill my profile</span>:{" "}
+            {left.reason}.
           </p>
         ) : null}
         {phase === "reading" ? (
@@ -194,13 +187,8 @@ export function StepBuilding({
       {building.writeFailed ? (
         <p role="alert" className="text-sm text-destructive">
           What was found could not be written. Review it in{" "}
-          <Link
-            to="/profile/fill?step=review"
-            className="underline underline-offset-4"
-          >
-            Fill my profile
-          </Link>
-          .
+          <span className="font-medium">Fill my profile</span> once your setup
+          is done.
         </p>
       ) : null}
     </div>

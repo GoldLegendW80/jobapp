@@ -32,7 +32,7 @@ describe("simple wizard panels (O10)", () => {
     expect(screen.getByLabelText("Industries (optional)")).toBeVisible();
   });
 
-  it("keeps saved role patterns under Advanced with access to Search options", async () => {
+  it("keeps saved role patterns under Advanced, and names Search options without a link out", async () => {
     render(
       <MemoryRouter>
         <StepLooking
@@ -47,8 +47,11 @@ describe("simple wizard panels (O10)", () => {
     expect(screen.getByLabelText("Roles")).toHaveValue("^data.*engineer$");
     expect(screen.getByLabelText("Roles")).toHaveAttribute("readonly");
     expect(
-      screen.getByRole("link", { name: "Search options" }),
-    ).toHaveAttribute("href", "/settings/search");
+      screen.getByText(
+        /once your setup is done, change them in Search options/i,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("puts every contract in one group whose last box is Freelance mission", () => {

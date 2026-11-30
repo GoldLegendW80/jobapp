@@ -43,12 +43,27 @@ export const allAnswered: OnboardingState = {
   steps_left: [],
 };
 
-/** The wizard put off with Skip for now: no redirect, a card on the jobs page instead. */
+/** The wizard put off with Skip for now, before 2026-11-30: no longer lets the member out. */
 export const putOff: OnboardingState = {
   ...firstSignIn,
   dismissed_at: "2026-11-06T09:30:00+00:00",
   open_wizard: false,
 };
+
+/** A profile filled before the wizard existed, never in it: not held, a card on the jobs page. */
+export const filledBefore: OnboardingState = {
+  ...firstSignIn,
+  profile_empty: false,
+  open_wizard: false,
+};
+
+/** A saved Anthropic API key: Model access is done, the wizard opens past it. */
+export const savedCredential = {
+  kind: "anthropic_api_key",
+  last4: "WXyz",
+  verified_at: "2026-11-06T09:30:00Z",
+  updated_at: "2026-11-06T09:30:00Z",
+} as const;
 
 /** The answers of an invented data engineer, with two websites to search. */
 export const savedSearch: Search = {
@@ -112,18 +127,21 @@ const permission = {
 
 /**
  * The wizard's api for one person: their profile (none, or the sections given), their wizard
- * state, and apply's settings. Steps passed, Skip for now and Start answer as the api does.
+ * state, their model credential (`null`: none saved, Model access waits for one), and apply's
+ * settings. Steps passed and Start answer as the api does.
  */
 export function fakeWizard({
   state = firstSignIn,
   search,
   answers,
   identity,
+  credential = savedCredential,
 }: {
   state?: OnboardingState;
   search?: Search;
   answers?: Answers;
   identity?: Identity;
+  credential?: typeof savedCredential | null;
 } = {}) {
   const sections = {
     ...(identity ? { identity } : {}),
@@ -138,6 +156,14 @@ export function fakeWizard({
   let current = { ...state };
   let settings: Record<string, unknown> = { ...defaultApplySettings };
   server.use(
+    http.get("*/api/me/model-credential", () =>
+      credential
+        ? HttpResponse.json(credential)
+        : HttpResponse.json(
+            { detail: "No model credential is saved." },
+            { status: 404 },
+          ),
+    ),
     http.get("*/api/opportunities/onboarding", () =>
       HttpResponse.json(current),
     ),

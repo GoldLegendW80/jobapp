@@ -2,16 +2,17 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { matchRoutes } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { fakeDeck } from "@/test/deck";
 import { fakeSession, member } from "@/test/auth";
 import { fakeDocuments as fakeCvDocuments } from "@/test/documents";
 import { fakeDocument, fakeDocuments, fakePrompt } from "@/test/ingestion";
 import { fakeAdditions, fakeRun, fakeRuns } from "@/test/ingestion-runs";
-import { EMPTY, profileKey } from "@/features/profile/api/profile-api";
+import { EMPTY } from "@/features/profile/api/profile-api";
 import { completeness, fakeProfile, type FakeProfile } from "@/test/profile";
 import { renderApp } from "@/test/render";
+import { phoneScreen } from "@/test/media";
 import { onboardingDone, server } from "@/test/server";
 import { routes } from "@/app/routes";
 
@@ -248,6 +249,17 @@ function fakeKey(initial: ModelCredential | null = null) {
   return calls;
 }
 
+/** Model access is required (2026-11-30): a credential is saved unless a test says otherwise. */
+const SAVED_KEY: ModelCredential = {
+  kind: "anthropic_api_key",
+  last4: "WXyz",
+  verified_at: "2026-11-05T08:01:00Z",
+  updated_at: "2026-11-05T08:00:00Z",
+};
+beforeEach(() => {
+  fakeKey(SAVED_KEY);
+});
+
 /** The roles are saved: every step can open. */
 const withRoles: OnboardingState = { ...fresh, done: ["looking"] };
 
@@ -270,12 +282,13 @@ describe("the first login redirect", () => {
     const app = renderApp(path);
     await screen.findByRole("heading", { level: 1, name: "Welcome" });
     expect(app.location()).toBe(path);
-    expect(document.documentElement.dataset.onboarding).toBe("stay");
-    await user.click(screen.getByRole("button", { name: "Skip for now" }));
-    await waitFor(() => {
-      expect(app.location()).toBe("/jobs");
-    });
-    expect(calls.dismiss).toBe(1);
+    expect(document.documentElement.dataset.onboarding).toBe("welcome");
+    // nothing puts the wizard off any more
+    await screen.findByText(/Step 2 of 10/);
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Skip this step" }));
+    await screen.findByText(/Step 3 of 10/);
+    expect(calls.dismiss).toBe(0);
   });
 
   it.each(["/welcome-again", "/welcome/again", "/welcome%2F", "/%2557elcome"])(
@@ -297,107 +310,6 @@ describe("the first login redirect", () => {
       expect(document.documentElement.dataset.onboarding).toBe("welcome");
     },
   );
-
-  it("sends a new member to /welcome once per session", async () => {
-    fakeSession(member);
-    fakeProfile(null);
-    fakeOnboarding();
-    const first = renderApp("/jobs");
-    await waitFor(() => {
-      expect(first.location()).toBe("/welcome");
-    });
-    // the decision the journeys read, kept after the move to /welcome
-    await screen.findByRole("heading", { level: 1, name: "Welcome" });
-    expect(document.documentElement.dataset.onboarding).toBe("welcome");
-    first.unmount();
-    expect(document.documentElement.dataset.onboarding).toBeUndefined();
-    const again = renderApp("/jobs");
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
-    expect(again.location()).toBe("/jobs");
-    expect(document.documentElement.dataset.onboarding).toBe("stay");
-  });
-
-  it("shows the shell around a skeleton while it checks, never the page asked for", async () => {
-    fakeSession(member);
-    fakeProfile(null);
-    let release: () => void = () => {};
-    const answered = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      http.get("*/api/opportunities/onboarding", async () => {
-        await answered;
-        return HttpResponse.json({ ...fresh, open_wizard: false });
-      }),
-    );
-    renderApp("/jobs");
-    const skeleton = await screen.findByTestId("page-skeleton");
-    expect(skeleton).toHaveAttribute("role", "status");
-    expect(skeleton).toHaveTextContent("Loading");
-    // The frame is there: the main navigation and the footer, around the skeleton.
-    expect(screen.getByRole("navigation", { name: "Main" })).toBeVisible();
-    expect(screen.getByRole("contentinfo")).toBeInTheDocument();
-    expect(screen.getByRole("main")).toContainElement(skeleton);
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "Jobs" }),
-    ).toBeNull();
-    release();
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
-    expect(screen.queryByTestId("page-skeleton")).toBeNull();
-  });
-
-  it("never sends a person the api does not send", async () => {
-    fakeSession(member);
-    const app = renderApp("/jobs");
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
-    // the default answer: finished, so no card either
-    expect(screen.queryByText("Finish setting up")).toBeNull();
-    expect(app.location()).toBe("/jobs");
-  });
-
-  it("sends nobody anywhere and shows no card when the api fails", async () => {
-    fakeSession(member);
-    fakeProfile(null);
-    let asked = 0;
-    server.use(
-      http.get("*/api/opportunities/onboarding", () => {
-        asked += 1;
-        return HttpResponse.json(
-          { detail: "Internal Server Error" },
-          { status: 500 },
-        );
-      }),
-    );
-    const app = renderApp("/jobs?q=data");
-    // the page asked for shows, the decision reads stay
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
-    expect(app.location()).toBe("/jobs?q=data");
-    await waitFor(() => {
-      expect(document.documentElement.dataset.onboarding).toBe("stay");
-    });
-    expect(asked).toBeGreaterThan(0);
-    // the card stays hidden: no answer is no card
-    expect(screen.queryByText("Finish setting up")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Continue setup" })).toBeNull();
-    // and the gate does not ask again in this session
-    app.unmount();
-    const again = renderApp("/jobs");
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
-    expect(again.location()).toBe("/jobs");
-    expect(document.documentElement.dataset.onboarding).toBe("stay");
-  });
-
-  it("shows the card on the home page while steps are left", async () => {
-    fakeSession(member);
-    fakeOnboarding({ ...fresh, open_wizard: false, dismissed_at: "x" });
-    renderApp("/jobs");
-    const card = await screen.findByRole("region", {
-      name: "Finish setting up",
-    });
-    expect(
-      within(card).getByRole("link", { name: "Continue setup" }),
-    ).toHaveAttribute("href", "/welcome");
-  });
 });
 
 describe("the wizard", () => {
@@ -556,9 +468,11 @@ describe("the wizard", () => {
     expect(full).toBeDisabled();
     expect(full).not.toBeChecked();
     expect(screen.queryByText("Available soon")).toBeNull();
+    // named, not linked: nothing leads out of the wizard
     expect(
-      screen.getByRole("link", { name: "Application settings" }),
-    ).toHaveAttribute("href", "/settings/applications");
+      screen.getByText(/Once your setup is done, turn it on in/),
+    ).toHaveTextContent("Application settings");
+    expect(screen.queryByRole("link")).toBeNull();
     expect(
       screen.getByText(/as soon as the form is filled/),
     ).toBeInTheDocument();
@@ -735,31 +649,6 @@ describe("the wizard", () => {
     ).toBeNull();
     expect(screen.queryByText(/board/i)).toBeNull();
     expect(reads).toBe(0);
-  });
-
-  it("Skip for now puts it off and goes home", async () => {
-    fakeSession(member);
-    fakeProfile(null);
-    const calls = fakeOnboarding();
-    const user = userEvent.setup();
-    const app = renderApp("/welcome?step=profile");
-    const skip = await screen.findByRole("button", { name: "Skip for now" });
-    const read = app.client.getQueryState(profileKey)?.dataUpdateCount ?? 0;
-    await user.click(skip);
-    await waitFor(() => {
-      expect(app.location()).toBe("/jobs");
-    });
-    expect(calls.dismiss).toBe(1);
-    // putting it off is a revision of the profile: the cached one is read again before any save
-    await waitFor(() => {
-      const state = app.client.getQueryState(profileKey);
-      expect(
-        state?.isInvalidated === true || (state?.dataUpdateCount ?? 0) > read,
-      ).toBe(true);
-    });
-    expect(
-      await screen.findByRole("region", { name: "Finish setting up" }),
-    ).toBeVisible();
   });
 
   it("shows what was saved in the summary, never what was typed then skipped", async () => {
@@ -955,7 +844,10 @@ describe("the wizard", () => {
   it("keeps a deep link opened at first sign in and opens it at the end", async () => {
     fakeSession(member);
     fakeProfile(null);
-    fakeOnboarding();
+    const calls = fakeOnboarding({
+      ...withRoles,
+      passed: ["profile", "looking", "where", "work", "pay", "apply"],
+    });
     const user = userEvent.setup();
     const app = renderApp("/applications?tab=sent");
     await waitFor(() => {
@@ -965,15 +857,12 @@ describe("the wizard", () => {
     expect(
       screen.queryByRole("heading", { level: 1, name: "Applications" }),
     ).toBeNull();
-    await user.click(
-      await screen.findByRole("button", { name: "Skip this step" }),
-    );
-    await screen.findByText(/Step 2 of 10/);
-    expect(app.location()).toContain("next=%2Fapplications%3Ftab%3Dsent");
-    await user.click(screen.getByRole("button", { name: "Skip for now" }));
-    await waitFor(() => {
-      expect(app.location()).toBe("/applications?tab=sent");
-    });
+    await screen.findByText(/Step 10 of 10/);
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    // finished: the guard lets the page asked for open at once
+    await screen.findByRole("heading", { level: 1, name: "Applications" });
+    expect(app.location()).toBe("/applications?tab=sent");
+    expect(calls.complete).toBe(1);
   });
 
   it("takes the first PDF as the CV without a click, and converts it once read, even from the next step", async () => {
@@ -1317,7 +1206,6 @@ describe("the wizard", () => {
     fakeProfile(null);
     fakeCvDocuments();
     fakeOnboarding();
-    fakeKey();
     renderApp("/welcome?step=profile");
     await screen.findByText(/Step 2 of 10/);
     expect(
@@ -1334,11 +1222,17 @@ describe("the wizard", () => {
     fakeSession(member);
     fakeProfile(null);
     fakeOnboarding();
-    const key = fakeKey();
+    const key = fakeKey(null);
     const user = userEvent.setup();
     renderApp("/welcome");
     await screen.findByText(/Step 1 of 10/);
     expect(stepHeading()).toHaveTextContent("Step 1 of 10: Model access");
+    // required: no Skip, and Next waits for a saved credential, saying so
+    expect(screen.queryByRole("button", { name: "Skip this step" })).toBeNull();
+    expect(next()).toBeDisabled();
+    expect(next()).toHaveAccessibleDescription(
+      "Save a token or a key above to go on: the app cannot work without one.",
+    );
     const form = screen.getByRole("form", { name: "Model access" });
     expect(
       within(form).getByRole("radio", { name: "Claude subscription token" }),
@@ -1360,10 +1254,10 @@ describe("the wizard", () => {
     expect(document.body.innerHTML).not.toContain(KEY.slice(0, 20));
     // Saved here: the step stays open to show it, until Next.
     expect(stepHeading()).toHaveTextContent("Step 1 of 10: Model access");
-    // Skippable all the same: reading, writing and searching wait for a credential.
-    expect(
-      screen.getByRole("button", { name: "Skip this step" }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Skip this step" })).toBeNull();
+    expect(next()).toBeEnabled();
+    await user.click(next());
+    await screen.findByText(/Step 2 of 10/);
   });
 
   it("opens past Model access once a credential is saved, and says which in the summary", async () => {
@@ -1389,55 +1283,39 @@ describe("the wizard", () => {
     );
   });
 
-  it("says no credential is saved in the summary, and Start works without one", async () => {
+  it("opens no later step from the address while no credential is saved", async () => {
     fakeSession(member);
     fakeProfile(null);
-    fakeKey();
+    fakeKey(null);
     const calls = fakeOnboarding(withRoles);
-    fakeDeck([]);
-    const user = userEvent.setup();
-    const end = renderApp("/welcome?step=summary");
-    await screen.findByText(/Step 10 of 10/);
-    expect(screen.getByRole("region", { name: /Summary/ })).toHaveTextContent(
-      "None saved yet: reading, writing and searching wait for it",
-    );
-    expect(screen.queryByLabelText("API key")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Start" }));
-    await waitFor(() => {
-      expect(end.location()).toBe("/jobs");
-    });
-    expect(calls.complete).toBe(1);
+    renderApp("/welcome?step=summary");
+    await screen.findByText(/Step 1 of 10/);
+    expect(stepHeading()).toHaveTextContent("Step 1 of 10: Model access");
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    expect(calls.complete).toBe(0);
   });
 
-  it("shows only the bar and the heading on a narrow page, every name in the side rail on a wide one", async () => {
+  it("shows every name in the dark column on a wide page, the current one marked", async () => {
     fakeSession(member);
     fakeProfile(null);
     fakeOnboarding({ ...withRoles, passed: ["profile", "looking"] });
     renderApp("/welcome?step=where");
     await screen.findByText(/Step 5 of 10/);
     expect(stepHeading()).toHaveTextContent("Step 5 of 10: Where");
+    // what the step is for, in one line under its name
+    expect(
+      screen.getByRole("region", { name: /Where/ }),
+    ).toHaveAccessibleDescription(
+      "Say where you want to work, and how much from home.",
+    );
     const bar = screen.getByRole("progressbar", { name: "Wizard progress" });
     expect(bar).toHaveAttribute("aria-valuetext", "Step 5 of 10: Where");
     // The step is the value, 1 to 10, not the share of the bar that is filled.
     expect(bar).toHaveAttribute("aria-valuenow", "5");
     expect(bar).toHaveAttribute("aria-valuemin", "1");
     expect(bar).toHaveAttribute("aria-valuemax", "10");
-    // The names are display none on a narrow page (Tailwind's hidden) and a column in the side
-    // rail once the body is wide enough for one.
     const names = screen.getByTestId("welcome-step-names");
-    expect(names).toHaveClass("hidden", "@4xl:flex");
-    const labels = within(names)
-      .getAllByRole("listitem")
-      .map((item) => item.firstElementChild as HTMLElement);
-    expect(labels).toHaveLength(10);
-    for (const label of labels)
-      expect(label).toHaveClass(
-        "inline-flex",
-        "min-h-8",
-        "items-center",
-        "leading-5",
-        "whitespace-nowrap",
-      );
+    expect(within(names).getAllByRole("listitem")).toHaveLength(10);
     // The current one is marked; the steps passed open.
     const current = within(names).getByText("Where");
     expect(current).toHaveAttribute("aria-current", "step");
@@ -1447,11 +1325,32 @@ describe("the wizard", () => {
     ).toBeInTheDocument();
   });
 
-  it("uses no dash as a separator in what it shows", async () => {
+  it("shows only the heading and the bar on a phone, with Sign out at the top", async () => {
+    phoneScreen();
+    fakeSession(member);
+    fakeProfile(null);
+    fakeOnboarding({ ...withRoles, passed: ["profile", "looking"] });
+    renderApp("/welcome?step=where");
+    await screen.findByText(/Step 5 of 10/);
+    expect(screen.queryByTestId("welcome-step-names")).toBeNull();
+    expect(
+      screen.getByRole("progressbar", { name: "Wizard progress" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("banner")).toContainElement(
+      screen.getByRole("button", { name: "Sign out" }),
+    );
+    expect(screen.queryAllByRole("link")).toEqual([]);
+  });
+
+  it("uses no dash as a separator, and links to no page of the app, on any step", async () => {
     fakeSession(member);
     fakeProfile(null);
     fakeOnboarding({ ...onboardingDone, open_wizard: false });
+    fakeCvDocuments();
     for (const step of [
+      "access",
+      "profile",
+      "building",
       "looking",
       "where",
       "sites",
@@ -1463,6 +1362,15 @@ describe("the wizard", () => {
       const app = renderApp(`/welcome?step=${step}`);
       await screen.findByText(/Step \d+ of 10/);
       expect(document.body.textContent).not.toMatch(/[–—]| - /);
+      // no link to another page of the app; the Anthropic Console opens in a new tab
+      const out = screen
+        .queryAllByRole("link")
+        .filter(
+          (link) =>
+            !link.getAttribute("href")?.startsWith("https://") ||
+            link.getAttribute("target") !== "_blank",
+        );
+      expect(out).toEqual([]);
       app.unmount();
     }
   });

@@ -36,12 +36,6 @@ export const getOnboarding = (signal?: AbortSignal): Promise<OnboardingState> =>
     validate: (body) => stateSchema.parse(body),
   });
 
-export const dismissOnboarding = (): Promise<OnboardingState> =>
-  request("/opportunities/onboarding/dismiss", {
-    method: "POST",
-    validate: (body) => stateSchema.parse(body),
-  });
-
 /** A step passed (Next or "Skip this step"), kept in the profile for any device. */
 export const passStep = (step: string): Promise<OnboardingState> =>
   request("/opportunities/onboarding/steps", {
@@ -50,9 +44,13 @@ export const passStep = (step: string): Promise<OnboardingState> =>
     validate: (body) => stateSchema.parse(body),
   });
 
-/** "Start". A 409 (a sweep already runs) still finished the wizard: it reads as `running`. */
+/**
+ * "Start". A 409 (a sweep already runs) still finished the wizard: it reads as `running`, with the
+ * finished state, so the route guard lets the person go at once.
+ */
 export async function completeOnboarding(): Promise<
-  CompleteAnswer | { sweep: "running"; sweep_id: string }
+  | CompleteAnswer
+  | { state: OnboardingState; sweep: "running"; sweep_id: string }
 > {
   try {
     return await request("/opportunities/onboarding/complete", {
@@ -63,7 +61,11 @@ export async function completeOnboarding(): Promise<
     if (isApiError(error) && error.kind === "http" && error.status === 409) {
       const running = runningSchema.safeParse(error.body);
       if (running.success)
-        return { sweep: "running", sweep_id: running.data.sweep_id };
+        return {
+          state: running.data.state,
+          sweep: "running",
+          sweep_id: running.data.sweep_id,
+        };
     }
     throw error;
   }
