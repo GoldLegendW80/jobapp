@@ -431,51 +431,56 @@ export function SwipeCard({
             )}
           </li>
         </ul>
-        <PostingNotices notices={card.notices} compact max={2} />
-        {chips ? (
-          <div
-            aria-hidden="true"
-            className="flex min-h-0 flex-col gap-2.5 overflow-hidden"
-          >
-            {matches.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h3 className="mr-1 text-sm font-medium">{WORDING.matches}</h3>
-                {matches.slice(0, MAX_MATCHES).map((match) => (
-                  <Badge
-                    key={match}
-                    variant="secondary"
-                    className="bg-highlight text-sm font-normal text-highlight-foreground"
-                  >
-                    {match}
+        {/* What may not fit gives way first, so the source and More stay in sight. */}
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden sm:gap-4">
+          <PostingNotices notices={card.notices} compact max={2} />
+          {chips ? (
+            <div
+              aria-hidden="true"
+              className="flex min-h-0 flex-col gap-2.5 overflow-hidden"
+            >
+              {matches.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="mr-1 text-sm font-medium">
+                    {WORDING.matches}
+                  </h3>
+                  {matches.slice(0, MAX_MATCHES).map((match) => (
+                    <Badge
+                      key={match}
+                      variant="secondary"
+                      className="bg-highlight text-sm font-normal text-highlight-foreground"
+                    >
+                      {match}
+                    </Badge>
+                  ))}
+                  {matches.length > MAX_MATCHES ? (
+                    <Badge variant="outline" className="text-sm font-normal">
+                      {`${matches.length - MAX_MATCHES} more`}
+                    </Badge>
+                  ) : null}
+                </div>
+              ) : null}
+              {gap ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="mr-1 text-sm font-medium">{WORDING.gap}</h3>
+                  <Badge variant="warning" className="text-sm font-normal">
+                    {gap}
                   </Badge>
-                ))}
-                {matches.length > MAX_MATCHES ? (
-                  <Badge variant="outline" className="text-sm font-normal">
-                    {`${matches.length - MAX_MATCHES} more`}
-                  </Badge>
-                ) : null}
-              </div>
-            ) : null}
-            {gap ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h3 className="mr-1 text-sm font-medium">{WORDING.gap}</h3>
-                <Badge variant="warning" className="text-sm font-normal">
-                  {gap}
-                </Badge>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {reason ? (
-          <p
-            id={reasonId}
-            className={cn(
-              chips ? "sr-only" : "line-clamp-4 text-sm leading-relaxed",
-            )}
-          >
-            {chips ? reason : text}
-          </p>
-        ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {reason ? (
+            <p
+              id={reasonId}
+              className={cn(
+                chips ? "sr-only" : "line-clamp-4 text-sm leading-relaxed",
+              )}
+            >
+              {chips ? reason : text}
+            </p>
+          ) : null}
+        </div>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1 text-sm">
           {source ? (
             url ? (

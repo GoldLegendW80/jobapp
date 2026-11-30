@@ -7,16 +7,20 @@ import { useJob } from "@/features/jobs/api/use-job";
 import { matchBand } from "@/features/jobs/helpers/match-bands";
 
 import type { Card } from "@/features/opportunities/api/opportunities-api";
-import { WHY_IT_FITS } from "@/features/opportunities/helpers/deck/card-text";
+import {
+  WHY_IT_FITS,
+  reasonLine,
+} from "@/features/opportunities/helpers/deck/card-text";
 
 /** The assistant's strengths and gaps shown beside the deck; the posting's page has them all. */
 const MAX_POINTS = 3;
 
 /**
- * Beside the deck on a wide screen, under Like on a phone: why the posting on top fits. Its fit,
- * then the blend, the career and the culture of the assistant's reading (read from the posting,
- * as More reads it) with their strengths and gaps, then what to know before applying in full.
- * A posting with no reading says so; a reading that could not be loaded says so, with Retry.
+ * Beside the deck on a wide screen, under Like on a phone: why the posting on top fits. Its fit
+ * and what it matches, then the blend, the career and the culture of the assistant's reading
+ * (read from the posting, as More reads it) with their strengths and gaps, then what to know
+ * before applying in full. A posting with no reading says so; a reading that could not be
+ * loaded says so, with Retry.
  */
 export function WhyItFits({ card }: { card: Card }) {
   const job = useJob(card.id);
@@ -24,6 +28,7 @@ export function WhyItFits({ card }: { card: Card }) {
   const career = detail?.match_career ?? null;
   const culture = detail?.match_culture ?? null;
   const read = career !== null && culture !== null;
+  const reason = reasonLine(card);
   return (
     <TitledCard title={WHY_IT_FITS.title} description={WHY_IT_FITS.description}>
       <div data-testid="why-it-fits" className="flex flex-col gap-5">
@@ -33,6 +38,9 @@ export function WhyItFits({ card }: { card: Card }) {
           value={card.fit ?? 0}
           valueText={card.fit === null ? WHY_IT_FITS.none : String(card.fit)}
         />
+        {reason ? (
+          <p className="-mt-2 text-sm text-muted-foreground">{reason}</p>
+        ) : null}
         {detail && read ? (
           <>
             {detail.blend !== null ? (

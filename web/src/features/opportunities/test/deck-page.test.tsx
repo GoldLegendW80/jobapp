@@ -273,6 +273,9 @@ describe("why it fits", () => {
       within(panel).getByRole("list", { name: "Gaps in the match" }),
     ).toHaveTextContent("No Scala yet");
     expect(panel).not.toHaveTextContent(WHY_IT_FITS.changed);
+    expect(panel).toHaveTextContent(
+      "Matches: Python, FastAPI. Gap: Kubernetes.",
+    );
   });
 
   it("says when the assistant has not read the posting yet, with the fit alone", async () => {
