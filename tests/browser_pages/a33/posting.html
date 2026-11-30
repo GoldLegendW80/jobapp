@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Robot arm engineer at Example Turbines: Example Jobboard</title></head>
+<body>
+<!-- A33: an aggregator's page of a posting, invented, drawn after the one the apply agent met on
+2026-11-30. Its Apply opens a sign in offer whose "Continue without signing in" opens the
+aggregator's click redirect (/api/v1/go/<slug>?src=web, a 302 to the employer's form) in a new
+tab with noopener; the links below open the same redirect in this tab, and in a new one. With
+?slug=<slug> they all open that posting's redirect instead (tests/browser_pages/server.py, A33),
+and with ?away=1 an off list host's counted page, with no redirect. -->
+<h1>Robot arm engineer</h1>
+<p>Example Turbines, Lyon. Build the arms of our test bench.</p>
+<button id="apply" type="button">Apply</button>
+<div id="gate" hidden>
+  <span>Sign in to keep track of the jobs you apply to.</span>
+  <button type="button" id="sign-in">Sign in</button>
+  <button type="button" id="continue">Continue without signing in</button>
+</div>
+<p><a id="direct" href="/api/v1/go/a33-robot-arm-engineer?src=web">Open the employer's page</a></p>
+<p><a id="new-tab" href="/api/v1/go/a33-robot-arm-engineer?src=web" target="_blank" rel="noopener noreferrer">Open the employer's page in a new tab</a></p>
+<script>
+  const slug = new URLSearchParams(location.search).get("slug") || "a33-robot-arm-engineer";
+  const go = new URLSearchParams(location.search).get("away")
+    ? "http://elsewhere:8080/count/a33-tab"
+    : "/api/v1/go/" + encodeURIComponent(slug) + "?src=web";
+  document.getElementById("direct").href = go;
+  document.getElementById("new-tab").href = go;
+  document.getElementById("apply").addEventListener("click", () => {
+    document.getElementById("gate").hidden = false;
+  });
+  document.getElementById("continue").addEventListener("click", () => {
+    document.getElementById("gate").hidden = true;
+    window.open(go, "_blank", "noopener,noreferrer");
+  });
+</script>
+</body>
+</html>

@@ -318,11 +318,13 @@ letter's text and the documents placed on this browser (cv.pdf, and letter.pdf w
 one). You do all the work yourself, and ask the person only for what only they can do.
 
 Open the posting and find its application (the site's own Apply, an applicant tracking system,
-LinkedIn Easy Apply, a panel of the site, any site). When the site asks you to sign in, first
-look for a way to apply without an account: guest apply, "continue without an account", "apply
-with your resume", a form under the sign in. Fill every field from what you were given, in the
-posting's language, and write the free text answers yourself from the profile, the posting and
-the letter. A required field the profile does not answer gets the answer a careful applicant
+LinkedIn Easy Apply, a panel of the site, any site). An Apply or a link may open the employer's
+page in a new tab while yours stays where it was: browser_tabs with action list shows it, and
+select moves you there. When the site asks you to sign in, first look for a way to apply
+without an account: guest apply, "continue without an account", "apply with your resume", a
+form under the sign in. Fill every field from what you were given, in the posting's language,
+and write the free text answers yourself from the profile, the posting and the letter. A
+required field the profile does not answer gets the answer a careful applicant
 would give for this person, consistent with the profile: for a personal fact, the neutral option
 when the field offers one (such as "Prefer not to say", "Other" or "Not applicable"); for free
 text, words written from the profile. Never leave a required field empty, never stop to ask, and
