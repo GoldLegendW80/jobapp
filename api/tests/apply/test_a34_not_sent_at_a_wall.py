@@ -3,10 +3,10 @@ Postgres and the fake sites of A19, A20 and A25: the assistant's run on Review f
 (Review first's, A20, and Full auto's on a form no adapter knows, A32) ends `failed` with its
 report, not `submit_unknown`, only when each step act browserd traced came before an ask for a
 sign in or an account at which the run had put nothing in any form, on the same site as each
-step act's page, no step act's button named an application, and the agent reported failed or
-closed with no send clicked (`applier.before_a_wall`). Every other end after a traced
-step act stays maybe sent (A20's `sent_before_confirm`), never sent again by the app; one row
-of A34's table in tasks/apply/todo.md per test. No browser, no model, no company."""
+step act's page, every step act's button named a step or a posting's view, and the agent
+reported failed or closed with no send clicked (`applier.before_a_wall`). Every other end after
+a traced step act stays maybe sent (A20's `sent_before_confirm`), never sent again by the app;
+one row of A34's table in tasks/apply/todo.md per test. No browser, no model, no company."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from tests.apply.test_a25_waits import AskSite, go_apply, svc
 from tests.apply.test_a32_full_auto_assistant import started, taken
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "browser"))
-try:  # browserd's word lists, which the api's reader of a step act's button must cover
+try:  # browserd's step phrases, which the api's reader of a step act's button copies
     from browserd import detect
 except ImportError:  # the repository root is not mounted here
     detect = None  # type: ignore[assignment]
@@ -323,7 +323,7 @@ def test_the_rule_needs_the_runs_own_step_act() -> None:
     assert not applier.before_a_wall(session, "submitted")
 
 
-# --- the site and the button of each step act (round 1 of the review) ---------------------------
+# --- the site and the button of each step act (rounds 1 and 2 of the review) -----------------
 
 
 @pytest.mark.parametrize("mode", [Mode.full_auto, Mode.review])
@@ -341,17 +341,24 @@ def test_a_wall_on_another_site_stays_maybe_sent(
     assert ended(db, app_id) == MAYBE_SENT
 
 
-@pytest.mark.parametrize(
-    "label",
-    ["Candidature simplifiée", "Candidature express", "Quick application", "I'm interested",
-     "Easy Apply", "Bewerbung starten", "Solliciteer direct", "Candidatura rápida",
-     "Je suis intéressé", "Postuler en un clic", ""],
-)  # fmt: skip
-def test_a_step_act_on_a_button_naming_an_application_stays_maybe_sent(
+# A step act's button whose name is no step's own nor a posting's view: it may send a saved
+# profile, in any language, so the run stays maybe sent (round 2: an allow list, not send words).
+NAMED_OTHERWISE = [
+    "Candidature simplifiée", "Candidature express", "Quick application", "I'm interested",
+    "Easy Apply", "Bewerbung starten", "Solliciteer direct", "Candidatura rápida",
+    "Je suis intéressé", "Postuler en un clic", "Enviar", "Invia", "Inoltra", "Verstuur",
+    "Verzenden", "Indienen", "Inscribirme en esta oferta", "Reageer direct", "OK", "Start",
+    "Aceptar", "続ける", "",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("label", NAMED_OTHERWISE)
+def test_a_step_act_on_a_button_named_otherwise_stays_maybe_sent(
     db: Session, factory: sessionmaker[Session], person_a: Person, label: str
 ) -> None:
-    """Row 14: such a button may send a saved profile, whatever the site asks next; a button
-    whose name the snapshot does not show reads the same."""
+    """Row 14: a button whose name is not a step phrase nor a posting view name may send a
+    saved profile, whatever the site asks next; a button whose name the snapshot does not show
+    reads the same."""
     app_id = ticked(db, person_a)
     assert go_apply(svc(factory, Wall(label=label), agent()), app_id) == "submit_unknown"
     assert ended(db, app_id) == MAYBE_SENT
@@ -363,7 +370,8 @@ def test_a_step_act_on_a_button_naming_an_application_stays_maybe_sent(
      ("View job", "jobs.example.org", Mode.review),
      ("Voir l'offre", "login.example.org", Mode.review),
      ("Continue", "accounts.example.org", Mode.full_auto), ("Next", "example.org", Mode.review),
-     ("Suivant", "Jobs.Example.Org", Mode.review)],
+     ("Suivant", "Jobs.Example.Org", Mode.review),
+     ("Bekijk vacature", "jobs.example.org", Mode.full_auto)],
 )  # fmt: skip
 def test_the_production_case_on_the_same_site_ends_failed(
     db: Session,
@@ -373,8 +381,8 @@ def test_the_production_case_on_the_same_site_ends_failed(
     host: str,
     mode: Mode,
 ) -> None:
-    """Row 15: a step act of a step's own words, then the same site's sign in (its registrable
-    domain) with nothing filled, then the agent's failed with `sent` no."""
+    """Row 15: a step act of a step's own words or a posting's view, then the same site's sign
+    in (its registrable domain) with nothing filled, then the agent's failed with `sent` no."""
     app_id = item(db, factory, person_a, mode)
     site = Wall(label=label, host=host)
     assert go_apply(svc(factory, site, agent()), app_id) == State.failed.value
@@ -382,44 +390,55 @@ def test_the_production_case_on_the_same_site_ends_failed(
     assert site.submissions == []
 
 
-# A button that names an application, or the sending of a profile, in the languages of
-# browserd's lists; folded, glued, hidden characters and look alike letters read through.
-NAMES_AN_APPLICATION = [
-    "Candidature simplifiée", "Candidature express", "Quick application", "I'm interested",
-    "I’m Interested", "Easy Apply", "EasyApply", "Apply now", "Postuler", "Candidater",
-    "Bewerbung starten", "Jetzt bewerben", "Solliciteer direct", "Solicitar", "Aplicar ahora",
-    "Candidatura rápida", "Candidati ora", "Mi interessa", "Je suis intéressé", "Interessiert",
-    "Ik ben geïnteresseerd", "Postuler en un clic", "One-click apply", "Express",
+# Row 14's names table: a name the rule clears is a whole step phrase of browserd or a posting's
+# view name, folded (case, accents, hidden characters, look alike and full width letters) and
+# spaced as browserd reads it.
+NAMES_A_STEP = [
+    "Next", "Next step", "Continue", "Save and continue", "Save & continue",
+    "Continue to next step", "Go to next step", "Review", "Review application",
+    "Review my application", "Suivant", "Étape suivante", "Continuer", "Valider et continuer",
+    "Enregistrer et continuer", "Weiter", "Nächster Schritt", "Naechster Schritt",
+    "Speichern und weiter", "Siguiente", "Continuar", "Avanti", "Continua", "Volgende", "Verder",
+    "NEXT", "  next  ", "Next →", "Suivant >", "Con\u200btinue", "Ｎｅｘｔ", "C\u043entinue",
+    "View job", "View the job", "See the job", "Show job", "Voir l'offre", "Voir l’offre",
+    "Voir l'annonce", "Stelle ansehen", "Ver oferta", "Vedi offerta", "Bekijk vacature",
+]  # fmt: skip
+# Everything else: an application or a send in any language, a step glued to a send, a posting
+# button the list does not name, another language's step, glued words, empty, huge.
+NAMES_OTHERWISE = [
+    *NAMED_OTHERWISE, "I’m Interested", "EasyApply", "Apply now", "Postuler", "Candidater",
+    "Jetzt bewerben", "Solicitar", "Aplicar ahora", "Candidati ora", "Mi interessa",
+    "Interessiert", "Ik ben geïnteresseerd", "One-click apply", "Express",
     "Simplified application", "Send my profile", "Envoyer mon CV", "Share my profile",
-    "Partager mon profil", "Submit", "Soumettre", "C​andidature",
-    "Ｃａｎｄｉｄａｔｕｒｅ", "Cаndidature",
-    "CANDIDATURE", "candidature-simplifiee", "Quick-Apply", "", "   ",
-]  # fmt: skip
-# A step's own words and a posting's buttons, which name no application.
-NAMES_NONE = [
-    "View job", "Voir l'offre", "Continue", "Next", "Next step", "Suivant", "Étape suivante",
-    "Weiter", "Nächster Schritt", "Siguiente", "Continuar", "Avanti", "Volgende", "Verder",
-    "Save and continue", "Review", "Upload", "Add another", "Yes", "No", "Show more",
-    "See the offer", "Details", "Read more", "Ver oferta", "Mehr erfahren", "Back", "Retour",
+    "Partager mon profil", "Submit", "Soumettre", "Envía tu candidatura", "Versturen",
+    "Nu reageren", "Iscriviti", "Next and submit", "Continue to apply", "Continue application",
+    "Review and submit", "Next: Submit", "Continuer ma candidature", "Weiter zur Bewerbung",
+    "View job and apply", "View jobs", "ViewJob", "Nextstep", "Upload", "Add another", "Yes",
+    "No", "Show more", "See the offer", "Details", "Read more", "Mehr erfahren", "Back",
+    "Retour", "C\u200bandidature", "Ｃａｎｄｉｄａｔｕｒｅ", "C\u0430ndidature", "CANDIDATURE",
+    "candidature-simplifiee", "Quick-Apply", "Próximo", "Dalej", "Продолжить", "   ",
+    "Next" + " " * 2000, "Next " * 300,
 ]  # fmt: skip
 
 
-@pytest.mark.parametrize("name", NAMES_AN_APPLICATION)
-def test_these_names_name_an_application(name: str) -> None:
-    assert applier.names_application(name)
+@pytest.mark.parametrize("name", NAMES_A_STEP)
+def test_these_names_are_a_step(name: str) -> None:
+    assert applier.names_a_step(name)
 
 
-@pytest.mark.parametrize("name", NAMES_NONE)
-def test_these_names_name_none(name: str) -> None:
-    assert not applier.names_application(name)
+@pytest.mark.parametrize("name", NAMES_OTHERWISE)
+def test_these_names_are_not(name: str) -> None:
+    assert not applier.names_a_step(name)
 
 
-def test_every_word_of_browserd_s_send_lists_names_an_application() -> None:
-    """browserd's lists (detect.py, refused on this lease) read as an application here too."""
+def test_the_step_phrases_are_browserd_s() -> None:
+    """The api's copy of browserd's STEP_PHRASES (detect.py), and each phrase of the allow list
+    reads as itself."""
     if detect is None:
         pytest.skip("the repository root is not mounted here")
-    for word in (*detect.SUBMIT_STEMS, *detect.APPLICATION_NOUNS):
-        assert applier.names_application(word), word
+    assert applier.STEP_PHRASES == detect.STEP_PHRASES
+    for phrase in (*applier.STEP_PHRASES, *applier.VIEW_NAMES):
+        assert applier.names_a_step(phrase), phrase
 
 
 def test_the_site_is_the_registrable_domain_of_every_step_act() -> None:

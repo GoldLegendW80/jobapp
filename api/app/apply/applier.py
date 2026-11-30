@@ -301,13 +301,18 @@ REVIEW_EVALUATE = (
     "a script could fill a field, leave it and say so in apply_ready's chosen."
 )
 STEP_SENT = "agent_step_submit"  # the event of a step act browserd traced (A20, ids only)
-# A34: a step act's button whose name, folded and glued, holds one of these may send a saved
-# profile: browserd's SUBMIT_STEMS and APPLICATION_NOUNS (detect.py, the test compares), the
-# same words in the other languages of its STEP_PHRASES, and a board's one click names.
-APPLICATION_WORDS = (
-    "submit", "soumet", "soumis", "soumission", "send", "envoy", "envoi", "apply", "applic",
-    "aplic", "postul", "candidat", "candidar", "bewerb", "sollicit", "solicit", "interes",
-    "express", "simplif", "quick", "easy", "clic", "profil", "share", "partag",
+# A34: the only names of a traced step act's button the wall rule clears, folded and spaced:
+# browserd's STEP_PHRASES (detect.py, copied: the test compares) and a posting's view buttons.
+STEP_PHRASES = frozenset({
+    "next", "next step", "continue", "save and continue", "save continue", "continue to next step",
+    "go to next step", "review", "review application", "review my application",
+    "suivant", "etape suivante", "continuer", "valider et continuer", "enregistrer et continuer",
+    "weiter", "nachster schritt", "naechster schritt", "speichern und weiter",
+    "siguiente", "continuar", "avanti", "continua", "volgende", "verder",
+})  # fmt: skip
+VIEW_NAMES = (
+    "View job", "View the job", "See the job", "Show job", "Voir l'offre", "Voir l'annonce",
+    "Stelle ansehen", "Ver oferta", "Vedi offerta", "Bekijk vacature",
 )  # fmt: skip
 NAME_READ = 1000
 ASK_SENTENCE = "The assistant applying for you needs you on this page."
@@ -597,7 +602,7 @@ class ApplySession:
     # nothing put in any form, on the site of every traced step act (`before_a_wall`).
     walled: bool = False
     step_hosts: set[str] = field(default_factory=set)  # the page's host of each traced step act
-    step_named: bool = False  # a traced step act's button names an application, or no name read
+    step_named: bool = False  # a traced step act's button named no step nor view, or no name read
     traced: Callable[[], Awaitable[None]] | None = None
     chosen_extra: list[dict[str, str]] = field(default_factory=list, repr=False)
     opened: tuple[str, str, str] | None = None  # (step, ref, label) of the list last opened
@@ -875,10 +880,10 @@ class ApplySession:
     async def _step_sent(self, url: str, name: str) -> None:
         """browserd let a step act on a submit element through (review lease): recorded once.
         A34 keeps the host of the page it was made on (`url`, the host only) and whether the
-        name the snapshot gave its button names an application."""
+        name the snapshot gave its button is other than a step's own or a posting's view."""
         self.walled = False
         self.step_hosts.add(host_of(url))
-        self.step_named = self.step_named or names_application(name)
+        self.step_named = self.step_named or not names_a_step(name)
         if self.step_sent:
             return
         self.step_sent = True
@@ -1847,12 +1852,12 @@ def _finish_review(
 def before_a_wall(session: ApplySession, outcome: str | None) -> bool:
     """A34: the run's traced step acts could not have sent the form. Each came before an ask
     for a sign in or an account at which the run had put nothing in any form, on the site of
-    every step act's page (`walled`), no step act's button named an application (`step_named`),
-    and the agent reported failed or closed with no send clicked. A site that sends on a step
-    with nothing typed holds the person's profile, so it does not ask who they are after it. Any
-    other end after a traced step act stays maybe sent (tasks/apply/todo.md, A34's table).
-    A step act known from the events only is never cleared here: `prepare` refuses that run
-    (`already_run`, `_clicked_before`)."""
+    every step act's page (`walled`), every step act's button named a step or a posting's view
+    (`step_named` False), and the agent reported failed or closed with no send clicked. A site
+    that sends on a step with nothing typed holds the person's profile, so it does not ask who
+    they are after it. Any other end after a traced step act stays maybe sent
+    (tasks/apply/todo.md, A34's table). A step act known from the events only is never cleared
+    here: `prepare` refuses that run (`already_run`, `_clicked_before`)."""
     return (
         session.step_sent
         and session.walled
@@ -1868,12 +1873,18 @@ def on_step_sites(hosts: set[str], host: str) -> bool:
     return bool(hosts) and all(domains.same_organisation(one, host) for one in hosts)
 
 
-def names_application(name: str) -> bool:
-    """A34: a step act's button whose name says an application or a send (APPLICATION_WORDS),
-    read folded (case, accents, hidden characters, look alike letters) and glued; a name the
-    snapshot did not give reads as one (fail closed)."""
-    glued = re.sub(r"[^0-9a-z]+", "", fold_seen(name[:NAME_READ]))
-    return not glued or any(word in glued for word in APPLICATION_WORDS)
+def spaced(name: str) -> str:
+    return " ".join(word for word in re.split(r"[^0-9a-z]+", fold_seen(name)) if word)
+
+
+STEP_NAMES = STEP_PHRASES | {spaced(name) for name in VIEW_NAMES}
+
+
+def names_a_step(name: str) -> bool:
+    """A34: the name the snapshot gave a step act's button is, folded (case, accents, hidden
+    characters, look alike letters) and spaced, one of STEP_PHRASES or VIEW_NAMES. Any other
+    name, an empty one or one the snapshot did not give is not (fail closed)."""
+    return len(name) <= NAME_READ and spaced(name) in STEP_NAMES
 
 
 def on_review_lease(db: Session, application: Application) -> bool:
