@@ -116,6 +116,14 @@ def _searching(db: Session, user_id: uuid.UUID) -> bool:
     )
 
 
+def repaired(row: Any) -> bool:
+    """Whether the Arbeitnow repair rewrites the stored text of this posting."""
+    stored = row.posting_text
+    return (
+        bool(stored) and arbeitnow.is_its(row.source) and arbeitnow.repair(stored).text is not None
+    )
+
+
 def _bound(job: Job) -> bool:
     """A posting reader's or a rating's run holds it until its end is settled."""
     return job.read_run_id is not None or (isinstance(job.match, dict) and "run" in job.match)
@@ -169,6 +177,8 @@ def _clean_one(
                 service.user_skills(db, job.user_id), service.user_search(db, job.user_id)
             )
         values = {**texts, **_derived(job, texts, people[job.user_id])}
+        if "posting_text" in texts and job.read_at is not None and repaired(job):
+            values.update(read_at=None, read_attempts=0)
         db.execute(
             sa.update(Job)
             .where(Job.id == job_id)
