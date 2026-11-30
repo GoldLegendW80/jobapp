@@ -20,7 +20,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The interview preparation of one posting: the questions to expect (inferred from the posting and the hiring panel, never reported), the gaps and how to answer them, STAR stories from the profile, questions to ask and the Debrief in the main column; Practice in the side rail. Route /jobs/:id/interview, opened from the posting page.",
+          "The interview preparation of one posting: the questions to expect (inferred from the posting and the hiring panel, never reported), the gaps and how to answer them, STAR stories from the profile, questions to ask and the Debrief in the main column, after four key figures that count them; Practice opens the side rail and comes first on a phone. Route /jobs/:id/interview, opened from the posting page.",
       },
     },
   },
@@ -109,5 +109,14 @@ export const Debrief: Story = {
         ],
       }),
     );
+  },
+};
+
+/** As a person on my phone before an interview, I want Practice first and the size of each part, so that I start rehearsing without scrolling. */
+export const PrepareOnMyPhone: Story = {
+  globals: { viewport: { value: "mobile2", isRotated: false } },
+  beforeEach: () => {
+    fakeSession(camille);
+    fakeInterviewPrep(JOB, preparedFor());
   },
 };
