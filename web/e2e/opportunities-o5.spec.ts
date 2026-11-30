@@ -586,8 +586,9 @@ test("person B gets the wizard and cannot leave it before it is done", async () 
   await expect(pageB.getByRole("button", { name: "Skip for now" })).toHaveCount(
     0,
   );
-  // Nothing leads out but Sign out.
-  await expect(pageB.getByRole("link")).toHaveCount(0);
+  // No link to another page of the app: only Sign out leads out (the Anthropic Console opens
+  // in a new tab).
+  await expect(pageB.locator('a:not([target="_blank"])')).toHaveCount(0);
   // Any page of the app sends B back, the page asked for kept for the end.
   await pageB.goto("/applications?tab=sent");
   await expect(pageB).toHaveURL(

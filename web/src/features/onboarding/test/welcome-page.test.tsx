@@ -1342,11 +1342,15 @@ describe("the wizard", () => {
     expect(screen.queryAllByRole("link")).toEqual([]);
   });
 
-  it("uses no dash as a separator in what it shows", async () => {
+  it("uses no dash as a separator, and links to no page of the app, on any step", async () => {
     fakeSession(member);
     fakeProfile(null);
     fakeOnboarding({ ...onboardingDone, open_wizard: false });
+    fakeCvDocuments();
     for (const step of [
+      "access",
+      "profile",
+      "building",
       "looking",
       "where",
       "sites",
@@ -1358,6 +1362,15 @@ describe("the wizard", () => {
       const app = renderApp(`/welcome?step=${step}`);
       await screen.findByText(/Step \d+ of 10/);
       expect(document.body.textContent).not.toMatch(/[–—]| - /);
+      // no link to another page of the app; the Anthropic Console opens in a new tab
+      const out = screen
+        .queryAllByRole("link")
+        .filter(
+          (link) =>
+            !link.getAttribute("href")?.startsWith("https://") ||
+            link.getAttribute("target") !== "_blank",
+        );
+      expect(out).toEqual([]);
       app.unmount();
     }
   });

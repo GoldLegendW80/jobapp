@@ -196,7 +196,8 @@ choice made by the build that stands until the owner says otherwise.
   stays optional within the wizard**, which must still be finished (it lives under Advanced in
   Your profile, and Your profile keeps its "Skip this step"). So a signed in person whose wizard
   is not done is sent to `/welcome` from every page of the app, deep links kept for the end;
-  "Skip for now" is gone and nothing leads out of the wizard but Sign out; the public pages and
+  "Skip for now" is gone and no link leads to another page of the app, only Sign out (the
+  Anthropic Console link of Model access opens in a new tab); the public pages and
   the sign in pages are not guarded. The web guards the routes; the api refuses nothing new, and
   the wizard's own steps keep their rules. Planner defaults the owner may change (UI8): "not
   done" means a member (admins are still never held, 2026-10-20) without `completed_at` whose

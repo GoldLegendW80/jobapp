@@ -9,10 +9,11 @@ import { useIsPhone } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
 /**
- * The wizard's own frame, in the shell's look (#931) without its navigation: nothing leads out of
- * the wizard but Sign out (owner, 2026-11-30). A wide screen: the dark frame holds a dark column
- * (the app's mark, `rail`: the steps, and who is signed in with Sign out at its foot) and the
- * white panel. A phone: a header with the mark and Sign out above the page.
+ * The wizard's own frame, in the shell's look (#931) without its navigation: no page of the app
+ * is reached from it but through Sign out (owner, 2026-11-30); a help link to another site, such as
+ * the Anthropic Console, opens in a new tab. A wide screen: the dark frame holds a dark column (the
+ * app's mark, `rail`: the steps, and who is signed in with Sign out at its foot) and the white
+ * panel. A phone: a header with the mark and Sign out above the page.
  */
 export function WizardFrame({
   rail,
