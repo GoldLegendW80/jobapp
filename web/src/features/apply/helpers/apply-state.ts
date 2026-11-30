@@ -499,6 +499,10 @@ const EVENTS: Record<string, string> = {
     "Back to sending by itself: the document check that stopped it is gone",
   kept_for_approval:
     "Kept for your approval: it cannot send by itself any more",
+  agent_full_auto:
+    "Handed to the assistant, which fills the form for Full auto",
+  assistant_kept:
+    "Left for you: the assistant does not send this one by itself",
 };
 
 export function eventLine(event: ApplicationEvent): string {

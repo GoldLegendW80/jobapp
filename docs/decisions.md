@@ -411,8 +411,10 @@ choice made by the build that stands until the owner says otherwise.
   the person can still cancel until the send happens (A24). This replaces "a hold of at least 15
   minutes with Cancel before each submit". Every other guard stays (the fit threshold, one per
   company, the caps, the safety ceiling, never apply, duplicates, a closed posting, the check by
-  model), and the gate still clicks (hard rule 4). The rehearsals of before that day, still waiting
-  for an answer or parked `no_adapter`, go on by themselves while their Like is valid (A32's wake).
+  model), and the gate still clicks (hard rule 4). A rehearsal of before that day parked
+  `no_adapter` goes on by itself while its Like is valid (A32's wake); one still waiting for its
+  answer keeps its Yes and No (the orchestrator, round 2 of the review of #930: the wake covers
+  parked unknown forms only, never an e-mail application).
 - 2026-11-28 (B34, issue #879), orchestrator default, reversible: the browser image follows Debian's security updates of Chromium each time its install layer is built (`CHROMIUM_VERSION` empty by default); the deploy reuses that layer from its build cache, so not at each deploy, and no step of the deploy starts Chromium, so a Chromium that misbehaves shows at the first lease ([B34](../tasks/browser/todo.md#b34-the-browser-image-follows-debians-chromium)).
 
 ## Likes (2026-10-21)
@@ -467,7 +469,9 @@ them ([tasks/apply/todo.md](../tasks/apply/todo.md), [tasks/browser/todo.md](../
   items already parked that way go on by themselves after the deploy, only while their Like is
   valid (under 7 days, given while Full auto was on and on since, never decided) and the
   application is still waiting (never a cancelled or ended one); since the round 1 answers of
-  the same day, a rehearsal too.
+  the same day, a rehearsal parked that way too. The wake covers parked unknown forms only (the
+  orchestrator, round 2 of the review of #930): never a rehearsal still waiting for its answer,
+  which keeps its Yes and No, and never an e-mail application (hard rule 3).
 
 - 2026-10-21 (#528): a skipped (passed) posting is refused with `passed` at start, at the
   decision and at both submission rechecks, in Review first and Full auto. Apply myself only

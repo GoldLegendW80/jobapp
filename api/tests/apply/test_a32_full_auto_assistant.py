@@ -807,3 +807,17 @@ def test_a_paced_item_is_sent_once_when_the_hosts_slot_frees(
     assert asked[1] - asked[0] >= timedelta(seconds=confirm.PACE_POLL_S)
     assert site.gate_clicks == [("e9", "Submit application")]
     assert len(site.submissions) == 1
+
+
+def test_a_review_first_item_parked_on_an_unknown_form_gets_no_line_from_the_wake(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    turn_on(db, person_a)
+    located(db, person_a)
+    started_ = service.start(db, person_a.user_id, person_a.posting_id, Mode.review, False, now=AT)
+    app_id = started_.application.id
+    parked(factory, app_id)
+    wake(factory, AT + timedelta(days=1))
+    found = application(db, app_id)
+    assert (found.state, found.needs, found.mode) == (State.needs_person, "no_adapter", Mode.review)
+    assert not {assistant.TAKEN, assistant.KEPT} & set(kinds(db, app_id))

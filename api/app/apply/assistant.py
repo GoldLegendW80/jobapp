@@ -86,10 +86,16 @@ def _last_hand_over(db: Session, application: Application) -> str | None:
 
 def parked() -> sa.Select[tuple[uuid.UUID, uuid.UUID]]:
     """(application, person) of every application `wake` has still to read: an unknown form
-    parked in Review first, never an e-mail application (hard rule 3)."""
-    marker = aliased(ApplicationEvent)
+    parked in Review first that a Full auto Like started, never an e-mail application (hard rule
+    3). A Review first item from its start is never read, so its history gets no line."""
+    marker, created = aliased(ApplicationEvent), aliased(ApplicationEvent)
     read = sa.exists().where(
         marker.application_id == Application.id, marker.kind.in_((TAKEN, KEPT))
+    )
+    full_auto = sa.exists().where(
+        created.application_id == Application.id,
+        created.kind == "created",
+        created.data["mode"].astext == Mode.full_auto.value,
     )
     return (
         sa.select(Application.id, Application.user_id)
@@ -98,6 +104,7 @@ def parked() -> sa.Select[tuple[uuid.UUID, uuid.UUID]]:
             Application.needs == PARKED,
             Application.mode == Mode.review,
             Application.ats != "email",
+            full_auto,
             ~read,
         )
         .order_by(Application.updated_at, Application.id)
