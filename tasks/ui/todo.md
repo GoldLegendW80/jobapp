@@ -42,9 +42,90 @@ Issue #932. Depends on: none. Done on branch `ui/UI1-foundation`.
 The signed in home: what needs you, the key figures, the searches, the best matches, the
 applications under way, the next search, each with its action.
 
+Issue #933. Depends on: UI1 (merged). Branch `ui/UI2-overview`.
+
+- Its jobs for the person: (1) see at once what waits for them and act on it; (2) see how the
+  search goes (postings, open to apply, sent) and what to apply to next.
+- Key information, first and largest: "What needs you" (the applications waiting for an
+  answer, a review or a sign in, and the workflow runs that failed in the last two days, unless a
+  later run of the same work succeeded), then four key figures with today's change: Postings
+  (found today), Open to apply (postings with no application, not applied to, closed, rejected
+  or skipped; found today), Applications sent (sent today), Waiting for you (started today).
+- Then, in cards: postings found per search (the last six searches that ended, found and new);
+  best matches by blend (the open postings with the best fit, the hundred the list's first page
+  holds, ranked by blend); the applications under way with their state; the next search, the
+  other scheduled ones, and its schedule.
+- Main action: each row of What needs you leads to its place (the posting's Apply section, the
+  run's page). Every card has the one action that fits: a key figure opens the list it counts;
+  the searches open the newest one's postings; a match opens the posting or applies through the
+  Jobs list's own confirmation (`BulkApplyDialog`, no new step); the applications open
+  Applications; the next search opens its schedule (`ScheduleDialog`) in place.
+- What moves to a secondary place: nothing is removed. The sweep history stays in Jobs (More
+  actions, Past searches); each card names the page that holds the rest.
+- Home: `/`, sign in, an invitation, a reset and the brand lead to `/overview`; the phone's tab
+  bar is Overview, Jobs, Discover, Applications, Activity, and Profile moves to the account menu
+  on a phone. The sidebar's foot card opens the schedule of the next search (or of the main
+  search when none is scheduled) in place, instead of leading to `/jobs`.
+- Shared words: the pill of an application is the Applications page's own stage (`stageOf`,
+  UI5), a sign in named "Sign in"; Finish setting up shows on the Overview while the wizard is put
+  off.
+- Left to UI8: the wizard's "Skip for now" still ends on `/jobs` (UI8 removes the skip).
+
 ## UI3: Jobs, a posting's page, the map, Insights
 
+Issue #934. Depends on: UI1 (merged). Branch `ui/UI3-jobs`.
+
+- **Jobs, the list (`/jobs`).** Jobs: tell at a glance which postings are worth the person's time,
+  and act on them without leaving the list. Key information, on each row and first: the fit and
+  the blend (fit with career and culture) as figures, New for a posting found in the last two days
+  and still untouched, the title and company, then the place and pay, and the badges that change
+  the decision: outside the criteria (a language the profile lacks among them), may be closed,
+  seen only in a list. Main action: Apply on the row, with Like and Pass beside it as round icon
+  buttons, and the title that opens the posting. Secondary: the filters stay in the toolbar and its
+  sheet, the bulk bar appears only with a selection, the automatic search, past searches and
+  rescoring stay in the header's menu. The header says in one line what the page is for.
+- **A posting (`/jobs/:id`).** Jobs: decide whether to apply, then apply and follow the
+  application. Key information, in this order: what it is (title, company, place, pay, may be
+  closed, outside the criteria), why it fits or not (a "Why it fits" card with the fit, the blend,
+  career and culture as figures, and the notices such as a visa or a language under the header),
+  the application and its documents (first in the rail), then the posting's text. Main action: the
+  application panel's Apply (features/apply, unchanged), with Like and Pass in the header beside
+  Chat and Edit details. Secondary: the history and the imported fields behind one disclosure,
+  "History and imported fields"; assessing, interview preparation, status and fit, the facts and
+  the liveness check stay in the rail under the documents.
+- **The map (`/jobs/map`).** Job: see where the postings are and narrow the list to a place. Key
+  information: the map and the places with their counts. Main action: pick a place. Secondary: the
+  region buttons and zoom stay on the map; the unplaced postings stay under the places. The map
+  and the places sit in cards of the new look.
+- **Insights (`/jobs/insights`).** Job: know where the search stands and what to change. Key
+  information: four key figures first (found, applied, answer rate, interview rate), then the
+  funnel. Main action: close the silent applications (its section keeps its button). Secondary:
+  the tables by fit, site and source, the time to an answer, the reasons to pass and what the app
+  closed stay below, in cards.
+- Left open: nothing hides a feature; the e2e specs whose selectors change are listed in the pull
+  request.
 ## UI4: Discover
+
+Issue #935. Depends on: UI1 (#932), merged. Branch `ui/UI4-discover`. Presentation only: no api
+change (the reading of career and culture is the posting's own `GET /api/jobs/{id}`, which More
+already read), every gesture, key and button does what it did.
+
+### `/discover`, the deck
+
+- Jobs: judge one posting at a time, Like or Pass; know what a Like does before giving one.
+- Key information: the posting on top (title, company, place, contract, pay, its fit) and why it
+  fits: the fit, the blend, the career and culture scores of the assistant's reading with their
+  strengths and gaps, and what to know before applying (visa, language, a closing date, an
+  application already made); the postings left; the mode a Like runs in.
+- Main action: Pass and Like, large and round under the card, named under them; right under
+  them, what a Like does in the mode in force in words ("A Like applies" in Full auto, "A Like
+  prepares the application" in Review first), with Change the mode. No confirmation step.
+- Layout: the page header (Discover, a line on what the page is for, the postings left, the
+  mode badge), the deck on a stage in the white panel (no longer bleeding under the header), the
+  controls and what a Like does under it; beside it on a wide screen, under it on a phone, Why it
+  fits, then Your deck.
+- Secondary: the keys and the filters (Your deck, the filters under Advanced), the whole posting
+  under More, the reason of a Pass under the controls after a Pass.
 
 ## UI5: Applications and the application settings
 
@@ -92,6 +173,66 @@ Full auto", "Full auto is on" and each card's article name stay).
 - Secondary: the screenshots, in the rail.
 
 ## UI6: Profile, the CV pages, Fill, Templates, a posting's documents, Interview prep
+
+Issue #937. Depends on: UI1 (#932), merged. Branch `ui/UI6-profile`. Presentation only: no api
+change, every button does what it did, no feature removed; no version of a document is approved
+anywhere (owner, 2026-11-29, D33). No e2e selector changes: the headings, buttons and fields the
+journeys find keep their names.
+
+### `/profile` and its tabs
+
+- Jobs: see what the search, the CVs and the forms still lack, and fix it; keep each part of the
+  profile up to date.
+- Key information: how complete the profile is, and for each use (scoring postings, writing CVs,
+  filling forms) whether it is ready and what is missing, in words.
+- Main action: the fix of the first use that is not ready (Add your skills, Add your experience,
+  Add your contact details, ...), the primary button of the card that opens the page.
+- Layout: the card "What your profile still needs" first, above the tabs and at every width (it
+  was at the foot of the page on a phone): the share complete as a bar, then one row per use with
+  its state as a pill, what it lacks and its fix. Once every use is ready it shrinks to "Your
+  profile is ready" with the bar. The tabs (CVs, Experience, About you, Contact) under it.
+- Secondary: the person at a glance (photo, name, headline) and the link to Settings, Search stay
+  in the side rail; History, Export and Import stay under More actions.
+
+### `/profile/cv/:id`, one base CV
+
+- Jobs: read and change the CV every document for a posting starts from; make it the default.
+- Key information: whether it is the default, where it comes from, the version shown.
+- Main action: unchanged in place (Make default, or Rename for the default), the CV below.
+- Layout: a line on what the CV is for; Default as a pill in the accent beside its source.
+
+### `/profile/fill`
+
+- Jobs: give the agent what to read, start a run, then accept or refuse what it proposes.
+- Key information: the step the person is at, and their documents.
+- Main action: the step's own (Choose files, Start, Accept).
+- Kept as it was: the stepper already puts the step and its one action first, and the documents
+  sit beside it; it takes the new look from UI1's tokens.
+
+### `/documents/templates`
+
+- Jobs: compare the looks a CV and its letter can take; choose one for a document.
+- Key information: each template's preview, name and what helps choose (columns, photo, easy for
+  hiring software to read).
+- Main action: opened from a document, Use on a template; opened alone, Open my CVs in the
+  header, since a look is chosen from a document.
+
+### `/jobs/:id/documents/:kind`
+
+- Jobs: read the CV or letter written for a posting; change it by hand or through the chat.
+- Key information: the version shown and whether it is the latest, which is the one an
+  application sends.
+- Main action: Download PDF, first in the header.
+- Layout: a line under the title says the latest version is the one an application sends.
+
+### `/jobs/:id/interview`
+
+- Jobs: get ready for an interview at this posting; practise answering.
+- Key information: how many questions to expect, gaps, stories and questions to ask, at a glance.
+- Main action: Start practice, which now opens the side rail and comes first on a phone (it was
+  last, under the Debrief).
+- Layout: a line on what the page is for; four key figures; then the questions, the gaps, the
+  stories, the questions to ask and the Debrief as before.
 
 ## UI7: Activity, a workflow run, Account, Search settings, Admin, the pages before sign in
 

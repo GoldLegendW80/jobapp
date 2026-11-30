@@ -19,7 +19,7 @@ export function ListCard({
   return (
     <div
       className={cn(
-        "flex min-h-0 flex-col overflow-hidden rounded-xl bg-card text-card-foreground",
+        "flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground",
         className,
       )}
     >

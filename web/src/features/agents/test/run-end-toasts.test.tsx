@@ -372,10 +372,10 @@ describe("the toast of a run's end", () => {
     await user.click(
       within(screen.getByRole("navigation", { name: "Main" })).getByRole(
         "link",
-        { name: /^Profile/ },
+        { name: /^Overview/ },
       ),
     );
-    expect(app.location()).toBe("/profile");
+    expect(app.location()).toBe("/overview");
     await readCount(app);
     const title = await screen.findByText("Job search: Succeeded");
     await user.click(

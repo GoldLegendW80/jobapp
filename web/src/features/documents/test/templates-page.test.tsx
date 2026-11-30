@@ -64,6 +64,11 @@ describe("the gallery", () => {
       .getAllByRole("heading", { level: 2 })
       .map((one) => one.textContent);
     expect(headings).toEqual(["From your CV", "All templates"]);
+    // Opened alone, a look is chosen from a document: the header leads to the CVs.
+    expect(screen.getByRole("link", { name: "Open my CVs" })).toHaveAttribute(
+      "href",
+      "/profile#your-cv",
+    );
     expect(cardNames(section("From your CV"))).toEqual(["My uploaded look"]);
     expect(cardNames(section("All templates"))).toEqual([
       "Band",
@@ -172,6 +177,7 @@ describe("the gallery", () => {
         "Choose the look of this CV. The words stay the same.",
       ),
     ).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open my CVs" })).toBeNull();
     const band = screen.getByTestId("template-band");
     expect(within(band).getByText("In use")).toBeVisible();
     expect(

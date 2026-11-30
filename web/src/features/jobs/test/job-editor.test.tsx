@@ -22,6 +22,8 @@ const PATH = `/jobs/${JOB_ID}`;
 
 beforeEach(() => {
   fakeSession(admin);
+  // The history is the trail these tests read: as for a person who opened it once.
+  window.localStorage.setItem("advanced:posting-history", "1");
 });
 
 afterEach(() => {

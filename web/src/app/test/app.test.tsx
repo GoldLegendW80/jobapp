@@ -9,7 +9,7 @@ describe("App shell", () => {
     fakeSession(admin);
     renderApp("/");
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("main")).toHaveLength(1);
     expect(
@@ -19,15 +19,15 @@ describe("App shell", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "jobapp" })).toHaveAttribute(
       "href",
-      "/jobs",
+      "/overview",
     );
   });
 
-  it("sends / to the jobs dashboard, the home page", async () => {
+  it("sends / to the Overview, the home page", async () => {
     fakeSession(member);
     const { location } = renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
-    expect(location()).toBe("/jobs");
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
+    expect(location()).toBe("/overview");
   });
 
   it("lists the main navigation in its groups and marks Jobs current", async () => {

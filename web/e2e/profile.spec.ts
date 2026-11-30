@@ -263,7 +263,7 @@ test("a new account gets a profile through the CLI and sees every section", asyn
   await expect(
     page.getByRole("heading", { level: 1, name: "Profile" }),
   ).toBeVisible();
-  // A tab per part, each its own address; Ready for and the completeness in the side rail.
+  // What the profile needs (Ready for, the completeness) above the tabs, each its own address.
   await expect(
     page
       .getByRole("tablist", { name: "Parts of your profile" })
@@ -468,7 +468,7 @@ test("saving the same section from two browsers shows the conflict dialog", asyn
   const second = await other.newPage();
   const secondErrors = watchErrors(second);
   await signIn(second, EMAIL, PASSWORD);
-  await expect(second).toHaveURL(/\/jobs$/);
+  await expect(second).toHaveURL(/\/overview$/);
   await second.goto("/profile/contact");
   await page.goto("/profile/contact");
   await expect(second.getByLabel("City", { exact: true })).toHaveValue(
@@ -552,7 +552,7 @@ test("unsaved changes: another tab of the profile or another page asks first", a
 
   await page.getByRole("link", { name: "jobapp" }).click();
   await guard.getByRole("button", { name: "Discard changes" }).click();
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/overview$/);
   await page.goto("/profile/contact");
   await expect(page.getByLabel("Headline", { exact: true })).toHaveValue(
     "Senior Applied AI Engineer",

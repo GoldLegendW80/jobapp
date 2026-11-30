@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import type { DeckSignals } from "@/features/opportunities/hooks/deck/use-deck-signals";
 
 /**
- * The deck's backdrop, edge to edge: a warm wash of the brand colour that drifts slowly, and a
+ * The deck's backdrop, the stage's own corners: a warm wash of the brand colour that drifts slowly, and a
  * tint that follows the card on top, orange toward Like, red toward Pass. With reduced motion it
  * holds still.
  */
@@ -52,7 +52,7 @@ export function DeckBackdrop({
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+      className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]"
     >
       <div className="absolute inset-0 bg-[linear-gradient(180deg,color-mix(in_oklch,var(--highlight)_55%,var(--background))_0%,var(--background)_70%)]" />
       <div

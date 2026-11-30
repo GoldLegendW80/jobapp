@@ -82,7 +82,10 @@ describe("account page", () => {
     account();
     const { location, user } = await (async () => {
       const utils = renderApp("/");
-      await screen.findByRole("heading", { level: 1, name: "Jobs" });
+      await screen.findByRole("heading", {
+        level: 1,
+        name: /^Welcome back/,
+      });
       return { ...utils, user: userEvent.setup() };
     })();
     await user.click(

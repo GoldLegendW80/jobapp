@@ -74,8 +74,9 @@ describe("who must finish the wizard", () => {
   it("keeps the page asked for in next, except the home page", () => {
     const at = (pathname: string, search = "", hash = "") =>
       welcomeFrom({ pathname, search, hash });
-    expect(at("/jobs")).toBe("/welcome");
+    expect(at("/overview")).toBe("/welcome");
     expect(at("/")).toBe("/welcome");
+    expect(at("/jobs")).toBe("/welcome?next=%2Fjobs");
     expect(at("/jobs/p1", "?tab=letter", "#top")).toBe(
       "/welcome?next=%2Fjobs%2Fp1%3Ftab%3Dletter%23top",
     );
@@ -84,8 +85,8 @@ describe("who must finish the wizard", () => {
 
 describe("the route guard", () => {
   it.each([
-    ["/jobs", "/welcome"],
-    ["/overview", "/welcome?next=%2Foverview"],
+    ["/overview", "/welcome"],
+    ["/jobs", "/welcome?next=%2Fjobs"],
     ["/discover", "/welcome?next=%2Fdiscover"],
     ["/applications?tab=sent", "/welcome?next=%2Fapplications%3Ftab%3Dsent"],
     ["/jobs/p1", "/welcome?next=%2Fjobs%2Fp1"],
@@ -119,7 +120,7 @@ describe("the route guard", () => {
     await waitFor(() => {
       expect(app.location()).toBe("/welcome?next=%2Fdiscover");
     });
-    await app.router.navigate("/jobs");
+    await app.router.navigate("/overview");
     await waitFor(() => {
       expect(app.location()).toBe("/welcome");
     });

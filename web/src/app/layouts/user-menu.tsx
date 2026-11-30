@@ -1,4 +1,4 @@
-import { LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
+import { IdCard, LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { Link, NavLink } from "react-router";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -17,14 +17,18 @@ import { useAuth } from "@/features/auth/helpers/auth-context";
 import { initials } from "./initials";
 
 /**
- * The account menu at the right of the header: Account, Settings, Admin for an admin on a phone
- * (a wide screen has it in the sidebar), and Sign out. Activity is in the main navigation.
+ * The account menu at the right of the header: Account, Profile and Admin for an admin on a phone
+ * (a wide screen has them in the sidebar), Settings, and Sign out. Activity is in the main
+ * navigation.
  */
 export function UserMenu({
   user,
   adminLink = false,
+  profileLink = false,
 }: {
   user: User;
+  /** Show Profile here: the phone's tab bar has no room for it. */
+  profileLink?: boolean;
   /** Show Admin here: the header shows no navigation (a phone) and the user is an admin. */
   adminLink?: boolean;
 }) {
@@ -65,6 +69,14 @@ export function UserMenu({
             Account
           </Link>
         </DropdownMenuItem>
+        {profileLink ? (
+          <DropdownMenuItem asChild>
+            <Link to="/profile">
+              <IdCard aria-hidden="true" />
+              Profile
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem asChild>
           <Link to="/settings/search">
             <Settings aria-hidden="true" />

@@ -46,6 +46,12 @@ describe("the page of a posting's document", () => {
       1,
     );
     expect(after(title, download)).toBe(true);
+    // A line under the title says what the page is for and which version is sent.
+    expect(
+      screen.getByText(
+        "Written for this posting. Change it by hand or ask the chat: an application sends its latest printed version.",
+      ),
+    ).toBeVisible();
     // The page of the document comes next, its text edited where it is read.
     const sheet = await screen.findByTestId("document-sheet");
     expect(after(download, sheet)).toBe(true);

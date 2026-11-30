@@ -296,9 +296,12 @@ export const handlers = [
   http.get("*/api/apply/followups", () =>
     HttpResponse.json({ enabled: true, today: "2026-11-07", items: [] }),
   ),
-  // Nothing waits in the review queue (the app shell's Applications count).
+  // Nothing waits in the review queue (the app shell's Applications count, the Overview).
   http.get("*/api/apply/queue/count", () =>
     HttpResponse.json({ waiting_on_you: 0 }),
+  ),
+  http.get("*/api/apply/queue", () =>
+    HttpResponse.json({ items: [], waiting_on_you: 0 }),
   ),
   // The browser free (the job page's live view slot, apply A10a).
   http.get("*/api/browser", () =>

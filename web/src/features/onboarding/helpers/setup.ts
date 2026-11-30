@@ -7,7 +7,7 @@ import type { OnboardingState } from "../api/onboarding-api";
 /** The wizard's address. */
 export const WELCOME = "/welcome";
 /** The home page: no need to come back to it after the wizard, which ends on its own page. */
-const HOME = "/jobs";
+const HOME = "/overview";
 
 /**
  * Whether the person must finish the wizard before any other page opens (owner, 2026-11-30:

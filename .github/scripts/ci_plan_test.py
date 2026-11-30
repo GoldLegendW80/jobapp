@@ -2290,13 +2290,12 @@ class JourneysTest(unittest.TestCase):
 
     API_PINS: ClassVar[dict[str, frozenset[str] | str]] = {
         # Narrowed: an apply submit, the browser registry, a sandbox handler, a mail parser,
-        # the deck, an apply agent's fake answers. (A browser source follows its finder, see
+        # an apply agent's fake answers. (A browser source follows its finder, see
         # test_a_browser_source_runs_what_its_finder_runs.)
         # Reached from main.py's start since apply/profile_router.py's find_spec of
         # app.browser.later_handoff counts as the edge it is.
         "api/app/apply/submit.py": ci_plan.EVERY,
         "api/app/browser/registry.py": frozenset({"apply", "browser"}),
-        "api/app/opportunities/deck.py": frozenset({"opportunities"}),
         "api/app/ingestion/sandbox/pdf_text.py": frozenset(
             {"documents", "ingestion", "opportunities"}
         ),
@@ -2319,6 +2318,10 @@ class JourneysTest(unittest.TestCase):
         "api/app/apply/agents.py": ci_plan.EVERY,
         "api/app/apply/failures.py": ci_plan.EVERY,
         "api/app/documents/router.py": ci_plan.EVERY,
+        # The Jobs list's Pass calls the deck's routes (/api/postings/*), and the Jobs pages
+        # are on every journey's way.
+        "api/app/opportunities/deck.py": ci_plan.EVERY,
+        "api/app/opportunities/router.py": ci_plan.EVERY,
         # main.py runs their middleware and the 500 handler uses them; the start builds the
         # mail client (accounts.py), which reaches google.py.
         "api/app/mail/routers.py": ci_plan.EVERY,

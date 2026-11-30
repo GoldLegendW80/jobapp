@@ -25,7 +25,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The postings found for the person, scored against their profile: the List view of Jobs. Route /jobs, the first page after signing in. One header for both views (Find jobs, Add a posting, and More actions: the automatic search, past searches, rescoring), the List and Map tabs, then a toolbar: search, Filters, and the status toggles with their counts. From 1024px wide the list and the selected posting sit side by side, each scrolling on its own; the selection is in the address (`/jobs?job=<id>`), the first posting when none. Below, the list alone, a tap opening the posting's page.",
+          "The postings found for the person, scored against their profile: the List view of Jobs. Route /jobs, the first page after signing in. Each row says first what decides: the fit and the blend beside the title, then New, the status, may be closed, what is outside the criteria (a language among them) and seen only in a list, and acts in place with Like, Pass and Apply. One header for both views (Find jobs, Add a posting, and More actions: the automatic search, past searches, rescoring), the List and Map tabs, then a toolbar: search, Filters, and the status toggles with their counts. From 1024px wide the list and the selected posting sit side by side, each scrolling on its own; the selection is in the address (`/jobs?job=<id>`), the first posting when none. Below, the list alone, a tap opening the posting's page.",
       },
     },
   },
@@ -46,6 +46,54 @@ function postings(rows = POSTINGS) {
 export const BrowsePostings: Story = {
   beforeEach: () => {
     postings();
+  },
+};
+
+/** Today, as the story runs, so the first postings read New on any day. */
+const TODAY = new Date().toISOString().slice(0, 10);
+
+/** As a job seeker, I want each row to say first its fit and blend, whether it is new, closed or asks a language I lack, with Like, Pass and Apply on it, so that I tell at a glance which postings deserve my time and act without leaving the list. */
+export const SeeWhichPostingsAreWorthMyTime: Story = {
+  beforeEach: () => {
+    const [first, second, third, ...rest] = POSTINGS;
+    postings([
+      ...(first
+        ? [{ ...first, status: "found", found_on: TODAY, blend: 84 }]
+        : []),
+      ...(second
+        ? [
+            {
+              ...second,
+              status: "found",
+              found_on: TODAY,
+              blend: 71,
+              outside_criteria: [],
+              languages_missing: ["German"],
+            },
+          ]
+        : []),
+      ...(third
+        ? [
+            {
+              ...third,
+              status: "shortlisted",
+              liveness: {
+                verdict: "may_be_closed",
+                reason: "closed_words",
+                checked_at: `${TODAY}T07:00:00Z`,
+              },
+            },
+          ]
+        : []),
+      ...rest,
+    ]);
+  },
+  play: async ({ canvasElement }) => {
+    const list = within(
+      await within(canvasElement).findByRole("list", { name: "Postings" }),
+    );
+    await expect((await list.findAllByText("New")).length).toBeGreaterThan(0);
+    await expect(await list.findByText(/^Blend 84/)).toBeVisible();
   },
 };
 

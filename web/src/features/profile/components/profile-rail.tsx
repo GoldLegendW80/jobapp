@@ -1,18 +1,15 @@
-import { CircleCheck, CircleDashed } from "lucide-react";
 import { Link } from "react-router";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 import { photoUrl } from "../api/photo-api";
 import type { Profile } from "../api/profile-api";
-import { readiness, type Readiness } from "../helpers/readiness";
 
 /**
  * The side rail of the profile page, kept in view on a wide screen: the person at a glance
- * (photo, name and headline), how complete the profile is, and "Ready for" (three uses of the
- * profile, each with what it still lacks and the one button that opens the tab that fixes it).
+ * (photo, name and headline), and where the search is set. What the profile still lacks opens
+ * the page (profile-needs.tsx).
  */
 export function ProfileRail({ profile }: { profile: Profile }) {
   const identity = profile.sections.identity;
@@ -27,7 +24,7 @@ export function ProfileRail({ profile }: { profile: Profile }) {
   return (
     <div className="flex flex-col gap-4 @4xl:sticky @4xl:top-24">
       <Card role="region" aria-label="You">
-        <CardContent className="flex flex-col gap-6">
+        <CardContent>
           <div className="flex items-center gap-4">
             <Avatar className="size-14">
               {profile.has_photo && profile.photo_etag ? (
@@ -51,24 +48,6 @@ export function ProfileRail({ profile }: { profile: Profile }) {
               )}
             </div>
           </div>
-          <div className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <p id="ready-for" className="text-sm font-medium">
-                Ready for
-              </p>
-              <p
-                className="text-sm text-muted-foreground tabular-nums"
-                data-testid="profile-completeness"
-              >
-                {profile.completeness.overall}% complete
-              </p>
-            </div>
-            <ul aria-labelledby="ready-for" className="flex flex-col gap-3">
-              {readiness(profile).map((line) => (
-                <ReadyLine key={line.name} line={line} />
-              ))}
-            </ul>
-          </div>
         </CardContent>
       </Card>
       <p className="px-3 text-sm text-muted-foreground">
@@ -82,38 +61,5 @@ export function ProfileRail({ profile }: { profile: Profile }) {
         .
       </p>
     </div>
-  );
-}
-
-function ReadyLine({ line }: { line: Readiness }) {
-  return (
-    <li className="flex flex-col items-start gap-2 text-sm">
-      <span className="flex items-center gap-2">
-        {line.ready ? (
-          <CircleCheck aria-hidden="true" className="size-4 text-success" />
-        ) : (
-          <CircleDashed
-            aria-hidden="true"
-            className="size-4 text-muted-foreground"
-          />
-        )}
-        <span>
-          {line.name}
-          <span className="sr-only">
-            {line.ready ? ": ready" : ": not ready yet"}
-          </span>
-        </span>
-      </span>
-      {!line.ready && line.missing.length > 0 ? (
-        <p className="ml-6 text-muted-foreground">
-          Missing: {line.missing.join(", ")}.
-        </p>
-      ) : null}
-      {line.fix ? (
-        <Button asChild variant="outline" size="sm" className="ml-6">
-          <Link to={line.fix.href}>{line.fix.label}</Link>
-        </Button>
-      ) : null}
-    </li>
   );
 }
