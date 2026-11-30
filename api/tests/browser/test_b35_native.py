@@ -78,7 +78,8 @@ def test_a_results_list_that_grows_is_read_without_a_close_for_memory(b35: Stack
         assert search("browser_wait_for", text="Showing 25 results")["ok"]
         figures.append(working_set_mib(b35))
         for shown in range(50, 25 * (SCROLLS + 2), 25):
-            assert search("browser_scroll", dy=20_000)["ok"], (shown, figures)
+            moved = search("browser_scroll", dy=20_000)
+            assert moved["ok"], (shown, moved, figures)
             waited = search("browser_wait_for", text=f"Showing {shown} results")
             assert waited["ok"], (shown, waited, figures)
             figures.append(working_set_mib(b35))
