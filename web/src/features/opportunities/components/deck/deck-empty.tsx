@@ -96,7 +96,7 @@ export function DeckEmpty({
         ];
   return (
     <section aria-label={WORDING.deck} className="w-full">
-      <Empty className="gap-5 rounded-3xl bg-card/80 px-6 py-10 shadow-lg ring-1 ring-foreground/5 backdrop-blur-sm md:px-8 md:py-12">
+      <Empty className="gap-5 rounded-2xl border bg-card/90 px-6 py-10 shadow-sm backdrop-blur-sm md:px-8 md:py-12">
         <EmptyHeader className="gap-2">
           <EmptyMedia className="mb-1">
             <DeckScene

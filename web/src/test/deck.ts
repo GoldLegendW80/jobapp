@@ -1,12 +1,16 @@
 /**
  * A fake of the deck's api for the tests of this folder: the deck in pages of `pageSize`, the
- * Pass and its undo, apply's Like and cancel, and the application read before a cancel. Every
+ * Pass and its undo, apply's Like and cancel, the application read before a cancel, and each card's
+ * posting (`GET /api/jobs/{id}`, with the fields of `postings`: a text, a reading). Every
  * call is recorded in order (`calls`), so a test can assert what was sent and what never was.
  */
 import { http, HttpResponse, type JsonBodyType } from "msw";
 
 import { fakeApplication } from "@/test/apply";
+import { makeDetail } from "@/test/jobs";
 import { server } from "@/test/server";
+
+import type { JobDetail } from "@/features/jobs/api/jobs-api";
 
 import type {
   Card,
@@ -54,7 +58,14 @@ export function fakeDeck(
     mode = "review",
     minFit = 70,
     pageSize = 20,
-  }: { mode?: Mode; minFit?: number; pageSize?: number } = {},
+    postings = {},
+  }: {
+    mode?: Mode;
+    minFit?: number;
+    pageSize?: number;
+    /** By posting id: fields of its posting (its text, the career and culture reading). */
+    postings?: Record<string, Partial<JobDetail>>;
+  } = {},
 ): FakeDeck {
   const state: FakeDeck = {
     calls: [],
@@ -82,6 +93,24 @@ export function fakeDeck(
         min_fit: minFit,
         rules_unreadable: false,
       });
+    }),
+    http.get("*/api/jobs/:id", ({ params }) => {
+      const card = cards.find((one) => one.id === params.id);
+      // Another posting: the handlers set before this one answer it.
+      if (!card) return undefined;
+      return HttpResponse.json(
+        makeDetail({
+          id: card.id,
+          title: card.title,
+          company: card.company,
+          location: card.location,
+          contract_type: card.contract_type,
+          url: card.url,
+          source: card.source,
+          fit: card.fit,
+          ...postings[card.id],
+        }),
+      );
     }),
     http.post("*/api/postings/:id/pass", ({ params }) => {
       const id = String(params.id);

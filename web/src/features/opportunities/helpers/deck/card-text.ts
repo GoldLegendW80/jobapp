@@ -87,6 +87,33 @@ export const MODE_SENTENCES: Record<Mode, string> = {
     "Your Like is your approval: the app fills the form, checks it, then submits it for you. You can cancel until it is sent.",
 };
 
+/** What a Like does in that mode, in a few words, said beside Like before the click. */
+export const MODE_HEADLINES: Record<Mode, string> = {
+  review: "A Like prepares the application",
+  full_auto: "A Like applies",
+};
+
+/** The words of Why it fits, beside the deck. */
+export const WHY_IT_FITS = {
+  title: "Why it fits",
+  description: "How the posting on top meets your profile.",
+  fit: "Fit",
+  fitDetail: "Your profile's words found in the posting",
+  none: "None",
+  blend: "Blend",
+  blendDetail: "Fit, career and culture together",
+  career: "Career",
+  culture: "Culture",
+  strengths: "Strengths",
+  gaps: "Gaps in the match",
+  changed: "The posting's text changed since the assistant read it.",
+  notRead:
+    "The assistant has not read this posting against your career and culture yet, so there is no blend.",
+  failed: "Career and culture could not be loaded.",
+  loading: "Loading career and culture",
+  beforeYouApply: "Before you apply",
+} as const;
+
 /** The toast after a Like, in the mode the deck said a Like runs in. */
 export const LIKED: Record<Mode, string> = {
   review: "Liked. Your documents are being written.",

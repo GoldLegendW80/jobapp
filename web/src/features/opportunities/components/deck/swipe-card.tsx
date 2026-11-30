@@ -366,20 +366,20 @@ export function SwipeCard({
         transformOrigin: role === "behind" ? "50% 100%" : "50% 50%",
       }}
       className={cn(
-        "absolute inset-x-0 top-0 bottom-8 flex flex-col overflow-hidden rounded-3xl bg-card text-card-foreground shadow-lg ring-1 ring-foreground/5 select-none will-change-transform",
+        "absolute inset-x-0 top-0 bottom-8 flex flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-md select-none will-change-transform",
         front && motion && "touch-none",
         draggable && motion && "cursor-grab active:cursor-grabbing",
       )}
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-[linear-gradient(180deg,color-mix(in_oklch,var(--brand)_16%,var(--card))_0%,color-mix(in_oklch,var(--highlight)_40%,var(--card))_50%,var(--card)_100%)]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-[linear-gradient(180deg,color-mix(in_oklch,var(--brand)_10%,var(--card))_0%,var(--card)_100%)]"
       />
-      <div className="relative flex min-h-0 flex-1 flex-col gap-4 p-5 sm:p-6">
+      <div className="relative flex min-h-0 flex-1 flex-col gap-3 p-5 sm:gap-4 sm:p-6">
         <div className="flex items-start justify-between gap-4">
           <span
             aria-hidden="true"
-            className="grid size-14 shrink-0 place-items-center rounded-2xl bg-[linear-gradient(140deg,color-mix(in_oklch,var(--brand)_70%,white),var(--brand))] text-lg font-semibold text-brand-foreground shadow-md"
+            className="grid size-14 shrink-0 place-items-center rounded-full bg-frame text-lg font-semibold text-brand"
           >
             {initials(card.company)}
           </span>
@@ -435,32 +435,30 @@ export function SwipeCard({
         {chips ? (
           <div
             aria-hidden="true"
-            className="flex min-h-0 flex-col gap-3 overflow-hidden"
+            className="flex min-h-0 flex-col gap-2.5 overflow-hidden"
           >
             {matches.length > 0 ? (
-              <div className="flex flex-col gap-1.5">
-                <h3 className="text-sm font-medium">{WORDING.matches}</h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {matches.slice(0, MAX_MATCHES).map((match) => (
-                    <Badge
-                      key={match}
-                      variant="secondary"
-                      className="bg-highlight text-sm font-normal text-highlight-foreground"
-                    >
-                      {match}
-                    </Badge>
-                  ))}
-                  {matches.length > MAX_MATCHES ? (
-                    <Badge variant="outline" className="text-sm font-normal">
-                      {`${matches.length - MAX_MATCHES} more`}
-                    </Badge>
-                  ) : null}
-                </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 className="mr-1 text-sm font-medium">{WORDING.matches}</h3>
+                {matches.slice(0, MAX_MATCHES).map((match) => (
+                  <Badge
+                    key={match}
+                    variant="secondary"
+                    className="bg-highlight text-sm font-normal text-highlight-foreground"
+                  >
+                    {match}
+                  </Badge>
+                ))}
+                {matches.length > MAX_MATCHES ? (
+                  <Badge variant="outline" className="text-sm font-normal">
+                    {`${matches.length - MAX_MATCHES} more`}
+                  </Badge>
+                ) : null}
               </div>
             ) : null}
             {gap ? (
-              <div className="flex flex-col gap-1.5">
-                <h3 className="text-sm font-medium">{WORDING.gap}</h3>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 className="mr-1 text-sm font-medium">{WORDING.gap}</h3>
                 <Badge variant="warning" className="text-sm font-normal">
                   {gap}
                 </Badge>
