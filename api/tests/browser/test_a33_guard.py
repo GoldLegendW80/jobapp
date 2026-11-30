@@ -25,8 +25,9 @@ from browserd import pages
 from browserd.tools import actions
 
 TOKEN = "q" + uuid.uuid4().hex[:12]
-EMPLOYER = f"https://careers.example-turbines.test/jobs/{TOKEN}/apply?utm_source=jobboard.example"
-GO = f"https://jobboard.example.test/api/v1/go/{TOKEN}?src=web"
+# Parameters, so fixed: xdist's workers must collect the same ids.
+EMPLOYER = "https://careers.example-turbines.test/jobs/42/apply?utm_source=jobboard.example"
+GO = "https://jobboard.example.test/api/v1/go/a33-robot-arm-engineer?src=web"
 
 
 class NoFrameError(Exception):
@@ -122,7 +123,7 @@ def test_the_agents_new_tab_to_any_http_address_goes_on(purpose: str, url: str) 
         "data:text/html,<p>x</p>",
         "javascript:alert(1)",
         "view-source:https://jobboard.example.test/",
-        f"https://user:{TOKEN}@jobboard.example.test/",
+        "https://e2e-user:e2e-password@jobboard.example.test/",
         "https://jobboard.example.test\\@evil.example.test/",
         "",
     ],
@@ -199,7 +200,7 @@ def test_the_agents_failed_navigation_logs_why_and_its_host_only(monkeypatch, ca
     failed = {
         "ok": False,
         "error": "navigation_failed",
-        "detail": f"net::ERR_TUNNEL_CONNECTION_FAILED at {GO} {TOKEN}",
+        "detail": f"net::ERR_TUNNEL_CONNECTION_FAILED at {GO}{TOKEN} {TOKEN}",
     }
 
     async def front(**_: Any) -> Page:
@@ -235,7 +236,7 @@ def test_an_error_thrown_around_the_agents_navigation_is_logged(monkeypatch, cap
     monkeypatch.setitem(sys.modules, "playwright.async_api", playwright.async_api)
 
     async def thrown(*_: Any) -> dict:
-        raise error(f"net::ERR_ABORTED at {GO} {TOKEN}")
+        raise error(f"net::ERR_ABORTED at {GO}{TOKEN} {TOKEN}")
 
     monkeypatch.setitem(actions.TOOLS, "browser_navigate", thrown)
     with caplog.at_level(logging.WARNING, logger="browserd"):
