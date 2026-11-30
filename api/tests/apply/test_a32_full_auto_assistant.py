@@ -821,3 +821,27 @@ def test_a_review_first_item_parked_on_an_unknown_form_gets_no_line_from_the_wak
     found = application(db, app_id)
     assert (found.state, found.needs, found.mode) == (State.needs_person, "no_adapter", Mode.review)
     assert not {assistant.TAKEN, assistant.KEPT} & set(kinds(db, app_id))
+
+
+@pytest.mark.parametrize(
+    ("waiter", "purpose", "gives_up"),
+    [
+        ("other", "apply_fill", True),
+        ("other", "full_auto", True),
+        ("other", "apply_submit", True),
+        ("other", "sweep", False),
+        ("own", "takeover", True),
+        ("own", "signin", True),
+        ("own", "apply_manual", True),
+        ("own", "profile_edit", True),
+        ("own", "full_auto", False),
+        ("own", "apply_submit", False),
+        ("own", "apply_fill", False),
+        ("own", "apply_agent", False),
+    ],
+)
+def test_who_the_assistants_full_auto_item_gives_the_browser_up_to(
+    waiter: str, purpose: str, gives_up: bool
+) -> None:
+    user = "u1" if waiter == "own" else "u2"
+    assert confirm.yields(user, "u1", purpose, confirm.OWN_SESSIONS) is gives_up
