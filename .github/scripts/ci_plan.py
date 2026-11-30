@@ -520,6 +520,7 @@ AREA_GROUPS: dict[str, frozenset[str] | str] = {
     "admin": EVERY,
     "onboarding": EVERY,
     "health": EVERY,
+    "overview": EVERY,
     "ingestion": frozenset({"ingestion", "documents"}),
     "mail": frozenset({"mail"}),
     "documents": frozenset({"documents", "apply"}),
