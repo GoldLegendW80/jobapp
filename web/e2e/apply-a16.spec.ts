@@ -183,7 +183,7 @@ test("Review fills the modal, declines Follow company, and submits once after ap
   expect(sent[0]!.fields).not.toHaveProperty("follow_company");
 });
 
-test("three rehearsals send nothing, then Full auto holds and submits exactly once", async () => {
+test("the first Full auto Like submits exactly once, with no rehearsal and no hold", async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.emulateMedia({ colorScheme: "light" });
   expect(
@@ -214,46 +214,12 @@ test("three rehearsals send nothing, then Full auto holds and submits exactly on
       })
     ).status(),
   ).toBe(200);
-  for (const number of [4100000102, 4100000103, 4100000104]) {
-    const id = await posting(number);
-    expect(
-      (
-        await page.request.post(`/api/postings/${id}/like`, { headers: CSRF })
-      ).status(),
-    ).toBe(201);
-    await expect
-      .poll(async () => (await latest(id)).state, { timeout: FILL })
-      .toBe("rehearsed");
-    expect(await accepted()).toHaveLength(1);
-    const app = await latest(id);
-    expect(
-      (
-        await page.request.post(`/api/applications/${app.id}/rehearsal`, {
-          headers: CSRF,
-          data: { answer: "yes" },
-        })
-      ).status(),
-    ).toBe(200);
-  }
   const id = await posting(4100000105);
   expect(
     (
       await page.request.post(`/api/postings/${id}/like`, { headers: CSRF })
     ).status(),
   ).toBe(201);
-  await expect
-    .poll(async () => (await latest(id)).state, { timeout: FILL })
-    .toBe("held");
-  await page.goto("/applications");
-  const heldCard = page.getByRole("article", {
-    name: `${person.posting.title} 4100000105`,
-    exact: true,
-  });
-  await expect(heldCard).toContainText(
-    "Full auto: your Like approved it. It is held so you can cancel, then checked once more and submitted.",
-  );
-  await expect(heldCard.getByRole("timer")).toBeVisible();
-  await shots(page, "held");
   await expect
     .poll(async () => (await latest(id)).state, { timeout: FILL })
     .toBe("submitted");
@@ -270,9 +236,12 @@ test("three rehearsals send nothing, then Full auto holds and submits exactly on
   );
   const clicks = events.filter((e) => e.kind === "click");
   expect(clicks).toHaveLength(1);
+  // No hold: the decision's `until` is its own time, and no rehearsal came before it.
+  expect(Date.parse(String(held!.data.until))).toBe(Date.parse(held!.at));
   expect(Date.parse(clicks[0]!.at)).toBeGreaterThanOrEqual(
     Date.parse(String(held!.data.until)),
   );
+  expect(events.map((e) => e.kind)).not.toContain("rehearsal_yes");
 });
 
 test("unknown questions and expired sign-in go to review, company links use their adapter", async () => {
