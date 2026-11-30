@@ -1,4 +1,4 @@
-import type { ProfileField } from "../api/site-profile-api";
+import type { ProfileField, ProfileSection } from "../api/site-profile-api";
 
 const REFUSALS = new Map([
   ["email", "Your e-mail address can only be changed by you on the site."],
@@ -105,4 +105,21 @@ export function newerTime(current: string, acknowledged: string): boolean {
     !!right &&
     (left[0] > right[0] || (left[0] === right[0] && left[1] > right[1]))
   );
+}
+
+/** The sections the person is done with: saved on the site, skipped, or left by the run. */
+const SECTION_DONE = new Set(["saved", "skipped", "left"]);
+
+export const sectionsDone = (sections: readonly ProfileSection[]) =>
+  sections.filter((section) => SECTION_DONE.has(section.state)).length;
+
+/** The tint of the run's state: the person's turn, a stop, the end, or the assistant at work. */
+export function runTone(
+  state: string,
+): "warning" | "danger" | "success" | "neutral" | "info" {
+  if (state === "ready" || state === "needs_person") return "warning";
+  if (state === "failed") return "danger";
+  if (state === "done") return "success";
+  if (state === "cancelled") return "neutral";
+  return "info";
 }

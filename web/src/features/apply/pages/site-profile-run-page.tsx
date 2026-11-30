@@ -6,7 +6,9 @@ import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
+import { ProgressBar } from "@/components/blocks/progress-bar";
 import { Section } from "@/components/blocks/section";
+import { StatusPill } from "@/components/blocks/status-pill";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,6 +27,7 @@ import {
 } from "../api/use-site-profile-run";
 import { SectionReview } from "../components/site-profile/section-review";
 import { SectionScreenshots } from "../components/site-profile/section-screenshots";
+import { runTone, sectionsDone } from "../helpers/site-profile-fields";
 
 const TRAIL = [{ to: "/account", label: "Account" }];
 const ENDED = ["cancelled", "done", "failed"];
@@ -35,9 +38,10 @@ export function SiteProfileRunPage() {
 }
 
 /**
- * /site-profiles/:id, an item page: the sections to review in the main column, each with its
- * fields table and its Approve and Skip; where the run stands and the screenshots of the site in
- * the side rail; Stop in the header.
+ * /site-profiles/:id, an item page: a line on what it is for, then the sections to review in the
+ * main column, each with its fields table and its Approve and Skip; where the run stands (its
+ * state in a pill, the sections done) and the screenshots of the site in the side rail; Stop in
+ * the header.
  */
 function SiteProfileRunContent({ id }: { id: string }) {
   const { handoff: currentHandoff } = useHandoff();
@@ -111,7 +115,12 @@ function SiteProfileRunContent({ id }: { id: string }) {
       <PageHeader
         trail={TRAIL}
         title={`Complete your profile on ${run.host}`}
-        description={<span className="break-all">{run.url}</span>}
+        description={
+          <>
+            Review each section the assistant fills on this site, then approve
+            or skip it. <span className="block break-all">{run.url}</span>
+          </>
+        }
         actions={
           ENDED.includes(run.state) ? null : (
             <Button
@@ -202,6 +211,8 @@ function SiteProfileRunContent({ id }: { id: string }) {
 
 /** Where the run stands, why it stopped, and the screenshots of the site. */
 function RunAside({ run }: { run: ProfileRun }) {
+  const total = run.sections.length;
+  const done = sectionsDone(run.sections);
   const shot = run.sections.some((section) =>
     section.screenshots.some(
       (one) => one.kind === "before" || one.kind === "after",
@@ -212,9 +223,21 @@ function RunAside({ run }: { run: ProfileRun }) {
       <Section title="Progress">
         <Card>
           <CardContent className="flex flex-col gap-3">
-            <p role="status" className="text-sm font-medium">
-              {siteProfileStateWord(run.state)}
-            </p>
+            <StatusPill
+              tone={runTone(run.state)}
+              className="rounded-lg px-3 py-1.5 text-sm whitespace-normal"
+            >
+              <span role="status">{siteProfileStateWord(run.state)}</span>
+            </StatusPill>
+            {total > 0 ? (
+              <ProgressBar
+                label="Sections done"
+                detail="Saved or skipped"
+                value={done}
+                max={total}
+                valueText={`${done} of ${total}`}
+              />
+            ) : null}
             {run.error_code && (
               <Alert variant="destructive">
                 <CircleAlert aria-hidden="true" />
