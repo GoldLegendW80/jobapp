@@ -25,6 +25,11 @@ converted the plain way, its tags staying words, which is never worse than befor
 postings (app/jobs/visible_pass.py) repairs this feed's stored texts (`is_its`) by `repair`, which
 removes markup and never a word: only a text of the failed shape (`failed_shape`) whose conversion
 keeps every word a reader sees (`kept_words`); any other text is left as stored, and said why.
+
+Jobs J46 (issue #927): an answer escaped once with a real tag in it (a `<br />`, a link) is not
+`escaped_twice`, so its conversion wrote every escaped tag out as a word. `text_of` now repairs
+what its own conversion left as the failed shape (`mended`), by the pass's rule: no word lost,
+else the text stays as converted.
 """
 
 import html
@@ -130,7 +135,22 @@ def text_of(description: object) -> str:
         text = converted(body)
         if text is not None:
             return text
-    return plain_text(description)
+    text = plain_text(description)
+    if failed_shape(text):
+        return mended(description) or text
+    return text
+
+
+def mended(description: object) -> str | None:
+    """The text of an answer whose conversion left the failed shape (`failed_shape`): the tags
+    written out as words (an answer escaped once with a real tag anywhere in it was never
+    `escaped_twice`), converted once more as the pass repairs a stored one (`converted_whole`),
+    over all the conversion reads, not the TEXT_MAX characters kept; None when that would lose
+    a word."""
+    full = plain_text(description, READ_MAX)
+    body = CUT_END.sub("", full) if len(full) >= READ_MAX else full
+    repaired = converted_whole(body, READ_MAX).text
+    return repaired[:TEXT_MAX] if repaired is not None else None
 
 
 def converted(body: str) -> str | None:
@@ -198,8 +218,14 @@ def repair(text: str) -> Repair:
         return Repair(left="not_a_document")
     cut = CUT_TAG.search(text) if len(text) >= TEXT_MAX else None
     body = text[: cut.start()] if cut and cut.group(2).lower() in MARKUP else text
-    # Equal words, never a prefix: a conversion cut at TEXT_MAX would drop stored words.
-    repaired = visible(plain_text(body))
+    return converted_whole(body, TEXT_MAX)
+
+
+def converted_whole(body: str, limit: int) -> Repair:
+    """`body` converted when the conversion, cut at `limit` characters, keeps every word a reader
+    sees in it (`kept_words`), in order; else left with why. Equal words, never a prefix: a
+    conversion cut at `limit` would drop stored words."""
+    repaired = visible(plain_text(body, limit))
     if repaired.split() != kept_words(body):
         return Repair(left="loses_words")
     if failed_shape(repaired):  # escaped once more: a second walk would convert it again
