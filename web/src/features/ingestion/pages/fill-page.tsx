@@ -127,21 +127,15 @@ export function FillPage() {
       />
 
       <nav aria-label="Steps">
-        <ol className="flex items-start gap-1 sm:gap-2">
+        <ol className="grid grid-cols-3 gap-2 sm:gap-4">
           {STEPS.map((step, index) => (
-            <li key={step.id} className="flex min-w-0 flex-1 items-start gap-2">
+            <li key={step.id} className="flex min-w-0">
               <StepLink
                 step={step}
                 number={index + 1}
                 current={!deciding && step.id === current.id}
                 onOpen={goTo}
               />
-              {index < STEPS.length - 1 ? (
-                <span
-                  aria-hidden="true"
-                  className="mt-5 hidden h-px min-w-6 flex-1 bg-border sm:block"
-                />
-              ) : null}
             </li>
           ))}
         </ol>
@@ -159,16 +153,31 @@ export function FillPage() {
           className="flex flex-col gap-6"
           data-step={current.id}
         >
-          {/* The steps above show which one is open: "Step N" is said, not shown again. */}
-          <h2 id="step-heading" className="text-lg font-medium tracking-tight">
-            <span className="sr-only">Step {number}:</span> {current.heading}
-          </h2>
+          <div className="flex flex-col gap-1">
+            {/* Shown for the eye; the heading says "Step N:" to a screen reader. */}
+            <p
+              aria-hidden="true"
+              className="text-xs font-medium tracking-wide text-muted-foreground uppercase"
+            >
+              Step {number} of {STEPS.length}
+            </p>
+            <h2
+              id="step-heading"
+              className="text-xl font-semibold tracking-tight"
+            >
+              <span className="sr-only">Step {number}:</span> {current.heading}
+            </h2>
+          </div>
           <Panel goTo={goTo} />
         </section>
       )}
     </Page>
   );
 }
+
+/** One step of the list: a card the width of its column, its number in the accent when open. */
+const STEP_CARD =
+  "flex w-full min-w-0 flex-col items-start gap-2 rounded-xl border bg-card px-2.5 py-3 text-left sm:flex-row sm:gap-3 sm:px-4";
 
 function StepLink({
   step,
@@ -186,10 +195,10 @@ function StepLink({
       <span
         aria-hidden="true"
         className={cn(
-          "grid size-6 shrink-0 place-items-center rounded-full border text-xs font-medium tabular-nums",
+          "grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums",
           current
-            ? "border-primary bg-primary text-primary-foreground"
-            : "bg-card text-muted-foreground",
+            ? "bg-brand text-brand-foreground"
+            : "bg-secondary text-muted-foreground",
         )}
       >
         {number}
@@ -213,7 +222,9 @@ function StepLink({
   if (!step.ready) {
     // Not a control: there is nothing to open yet, so nothing takes the keyboard focus.
     return (
-      <span className="flex items-start gap-3 px-2 py-2 opacity-70">
+      <span
+        className={cn(STEP_CARD, "border-dashed bg-transparent opacity-70")}
+      >
         {body}
       </span>
     );
@@ -223,7 +234,11 @@ function StepLink({
       type="button"
       variant="ghost"
       aria-current={current ? "step" : undefined}
-      className="h-auto min-w-0 shrink items-start justify-start gap-3 px-2 py-2 whitespace-normal"
+      className={cn(
+        STEP_CARD,
+        "h-auto justify-start font-normal whitespace-normal hover:bg-accent",
+        current && "border-foreground/40 shadow-xs",
+      )}
       onClick={() => {
         onOpen(step.id);
       }}

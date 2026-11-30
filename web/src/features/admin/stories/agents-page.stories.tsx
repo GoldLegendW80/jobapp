@@ -27,7 +27,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Every agent of the app grouped by category, each category's workflow drawn above its table, what each agent runs on, its version and its last run. Route /admin/agents, for administrators only.",
+          "The agents at a glance (how many, in how many categories, how many run a saved version, how many the code changed since) and a link to each category, then every agent of the app grouped by category, each category's workflow drawn above its table, what each agent runs on, its version and its last run. Route /admin/agents, for administrators only.",
       },
     },
   },

@@ -345,6 +345,61 @@ place de l'écran ? corrige et déploie". Presentation only.
   posting's description and assessment, the notes, the settings frame's 3xl column); no page's
   text block needed a new cap.
 
+## UI11: Search settings, Admin and Fill my profile in the new hierarchy
+
+Issue #953. Depends on: UI1 (#932), UI7 (#938), UI9 (#948), merged. Branch
+`ui/UI11-settings-admin-fill`. UI6 and UI7 gave these pages UI1's look and left their layout; this
+task ranks what is on them. Presentation only: no api change, every button does what it did, no
+feature removed, no new confirmation step. No e2e selector changes: the headings, regions,
+tables and buttons the journeys find keep their names (Admin, Users keeps exactly two h2,
+Accounts then Invites, which `users.spec.ts` and `users-section.test.tsx` hold).
+
+### `/settings/search`
+
+- Jobs: tell the search what to look for and where; see at once what it uses now.
+- Key information, first: "Your search at a glance", four key figures read from the saved
+  profile (never the unsaved typing): the job titles (how many, the first ones named), the places
+  (how many, or Anywhere), the minimum fit, the automatic search (On or Off, and when).
+- Main action: each form's Save, which floats at the foot of the window while there are unsaved
+  changes (unchanged).
+- Secondary: the history of the settings in the header; the sections stay in the order the form
+  saves them.
+
+### `/admin/users`
+
+- Jobs: let someone in (an invite or a reset link); see who can sign in.
+- Key information, first: three key figures, Accounts (how many, how many disabled when every
+  account is listed), Admins (the active admins), Open links (the links still active, counted on
+  the newest page of links, and said so when there are more).
+- Main action: Invite someone, moved from the Invites section to the page header, first.
+- Secondary: an account's actions stay in its menu; the accounts stay above the invites.
+
+### `/admin/agents`
+
+- Jobs: see how the agents run; open one to read or change it.
+- Key information, first: four key figures (Agents, Categories, Running a saved version, Code
+  changed since a save), then a row of links to each category with its count, so a category is
+  one click away on a long page.
+- Main action: open an agent (its name in its table).
+- Secondary: each category's workflow stays drawn above its table.
+
+### `/admin/agents/:name`
+
+- Jobs: know how this agent runs; change its editable parts and save them as a version.
+- Key information, first: what the code changed since a save (unchanged), then four key figures:
+  the model, the version runs use, the last run (with its status) and the tools it may use.
+- Main action: Save as a new version, right after the editable parts.
+- Layout: the editable parts first (Identity with the description, System prompt, First message,
+  Tools, Model and limits), then Save; then what is read only: Recent runs, Parameters it takes,
+  How Claude Code is run for it, History of versions.
+
+### `/profile/fill`
+
+- Jobs: give the agent what to read, start a run, then accept or refuse what it proposes.
+- Key information: which step this is, "Step N of 3" over the step's heading, and the steps as
+  three cards with the open one in the accent; the documents beside the step.
+- Main action: the step's own (Choose files, Start, Accept), unchanged.
+
 ## UI10: wide screens and the follow ups of the redesign
 
 Issue #952. Depends on: UI1 to UI9, merged. Branch `ui/UI10-wide-and-follow-ups`. The owner's

@@ -37,7 +37,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Fill my profile with an agent: analyze your computer, add documents, then review what the agent proposes, one step open at a time. Route /profile/fill, the open step in `?step=`.",
+          "Fill my profile with an agent: analyze your computer, add documents, then review what the agent proposes, one step open at a time: the three steps as cards, the open one in the accent, and Step N of 3 over its heading. Route /profile/fill, the open step in `?step=`.",
       },
     },
   },

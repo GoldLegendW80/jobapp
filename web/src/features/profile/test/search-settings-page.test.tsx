@@ -57,4 +57,44 @@ describe("Settings, Search", () => {
       expect(location()).toBe("/settings/search");
     });
   });
+
+  it("opens on what the search uses as saved, and leaves the unsaved typing out of it", async () => {
+    fakeSession(member);
+    fakeProfile();
+    const user = userEvent.setup();
+    renderApp("/settings/search");
+    const summary = await screen.findByRole("region", {
+      name: "Your search at a glance",
+    });
+    const figure = (label: string) =>
+      within(summary).getByText(label).closest("[data-slot=key-figure]");
+    expect(figure("Job titles")).toHaveTextContent(
+      "Job titles2applied ai, llm",
+    );
+    expect(figure("Places")).toHaveTextContent("Places2Paris, Remote");
+    expect(figure("Minimum fit")).toHaveTextContent("Minimum fit70");
+    expect(figure("Automatic search")).toHaveTextContent(
+      "Automatic searchOffSet it in Jobs",
+    );
+    // It comes before the form, at the top of the page.
+    const form = screen.getByRole("form", { name: "Search" });
+    expect(
+      summary.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user.type(
+      screen.getByLabelText("New term for Job titles"),
+      "ai engineer{enter}",
+    );
+    expect(figure("Job titles")).toHaveTextContent(
+      "Job titles2applied ai, llm",
+    );
+    await user.click(within(form).getByRole("button", { name: "Save search" }));
+    await screen.findByText("Search saved.");
+    await waitFor(() => {
+      expect(figure("Job titles")).toHaveTextContent(
+        "Job titles3applied ai, llm and 1 more",
+      );
+    });
+  });
 });

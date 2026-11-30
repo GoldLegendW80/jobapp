@@ -709,3 +709,91 @@ describe("revoke", () => {
     ).toHaveTextContent("Revoked");
   });
 });
+
+describe("the top of Users", () => {
+  function fakeUsers(active: boolean[], activeAdmins: number) {
+    server.use(
+      http.get("*/api/admin/users", () =>
+        HttpResponse.json({
+          items: active.map((is_active, index) => ({
+            id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
+            email: `e2e-someone${String(index)}@example.org`,
+            name: `Someone ${String(index)}`,
+            role: index < activeAdmins ? "admin" : "member",
+            is_active,
+            created_at: new Date().toISOString(),
+            last_login_at: null,
+            sessions: 0,
+            browsers: 1,
+          })),
+          total: active.length,
+          limit: 50,
+          offset: 0,
+          active_admins: activeAdmins,
+          browsers_max: 2,
+        }),
+      ),
+    );
+  }
+  const figure = (label: string) =>
+    within(
+      screen.getByRole("region", { name: "Accounts and links at a glance" }),
+    )
+      .getByText(label)
+      .closest("[data-slot=key-figure]") as HTMLElement;
+
+  it("counts the accounts, the admins and the links still open, with Invite someone in the header", async () => {
+    fakeSession(admin);
+    fakeUsers([true, true, false], 1);
+    fakeInvites([
+      makeInvite(),
+      makeInvite({ status: "used", used_at: new Date().toISOString() }),
+      makeInvite({ kind: "reset", role: null }),
+      makeInvite({ status: "expired" }),
+    ]);
+    renderApp("/admin/users");
+    await screen.findByRole("region", {
+      name: "Accounts and links at a glance",
+    });
+    await waitFor(() => {
+      expect(figure("Accounts")).toHaveTextContent("Accounts3");
+    });
+    expect(figure("Accounts")).toHaveTextContent("1 disabled");
+    expect(figure("Admins")).toHaveTextContent("Admins1");
+    await waitFor(() => {
+      expect(figure("Open links")).toHaveTextContent("Open links2");
+    });
+    expect(figure("Open links")).toHaveTextContent(
+      "Not used, revoked or expired yet",
+    );
+    // The page's main action is the header's, before the accounts and the links.
+    const invite = screen.getByRole("button", { name: "Invite someone" });
+    const accounts = screen.getByRole("heading", {
+      name: "Accounts",
+      level: 2,
+    });
+    expect(
+      invite.compareDocumentPosition(accounts) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: "Invite someone" }),
+    ).toHaveLength(1);
+  });
+
+  it("says the open links are counted among the newest page when there are more", async () => {
+    fakeSession(admin);
+    fakeUsers([true], 1);
+    fakeInvites(Array.from({ length: 25 }, () => makeInvite()));
+    renderApp("/admin/users");
+    await screen.findByRole("region", {
+      name: "Accounts and links at a glance",
+    });
+    await waitFor(() => {
+      expect(figure("Open links")).toHaveTextContent(
+        "Among the newest 20 links",
+      );
+    });
+    expect(figure("Accounts")).toHaveTextContent("All can sign in");
+  });
+});

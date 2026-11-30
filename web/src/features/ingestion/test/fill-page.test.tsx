@@ -72,6 +72,10 @@ describe("/profile/fill", () => {
       }),
     ).toBeVisible();
     expect(app.location()).toBe("/profile/fill?step=documents");
+    // Which step this is shows above its heading, for the eye only.
+    const count = screen.getByText("Step 2 of 3");
+    expect(count).toHaveAttribute("aria-hidden", "true");
+    expect(count.nextElementSibling).toHaveAttribute("id", "step-heading");
     const prepare = within(steps()).getByRole("button", {
       name: /Step 1: Prepare/,
     });
