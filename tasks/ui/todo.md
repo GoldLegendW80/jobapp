@@ -236,6 +236,74 @@ journeys find keep their names.
 
 ## UI7: Activity, a workflow run, Account, Search settings, Admin, the pages before sign in
 
+Issue #938. Depends on: UI1 (#932), merged. Branch `ui/UI7-activity-admin-public`. Presentation
+only: no api change, every button does what it did. The e2e spec whose selector changes:
+`web/e2e/agents-runs.spec.ts` (group apps, and the CI job that runs it), the runs now sit in a
+region named "Workflow runs" that holds one list per group. The sidebar's foot card stays UI2's:
+the schedule of a search lives on the Jobs page (each search's menu, Schedule), and UI2 opens it in
+place.
+
+### `/activity` and `/activity/:workflow`
+
+- Jobs: see what went wrong and open it; follow what runs now.
+- Key information: the runs that failed or ended with a problem, first; then the runs under way;
+  then the runs that ended (succeeded, skipped, cancelled); a count of each, of the runs loaded.
+- Main action: open a run that needs a look, to read why it stopped and what it was about.
+- Layout: the header (the workflow chosen and its sentence in its line), three key figures (Needs
+  a look, Under way, Ended), then one card per group that has runs: Needs a look, Under way,
+  Ended, each a list of its runs, newest first.
+- Secondary: the workflows (a filter) and the note on what a run's amount means, in the side
+  rail; the test run, outside production, after them.
+
+### `/activity/runs/:id`
+
+- Jobs: understand what a run did and, when it went wrong, why and what to do next.
+- Key information: its status as a pill by the title; why it failed, ended with a problem or had
+  nothing to do, first and in its own card, with the posting it was about; then its summary.
+- Main action: open the posting the run was about, when there is one.
+- Secondary: the graph, the steps and the log of each step stay under the summary, as before.
+
+### `/account`
+
+- Jobs: keep the model key the assistants run on working; manage how you sign in and what the
+  app reads for you.
+- Key information: whether a model key is set, then the name, the password, Gmail, the browser's
+  websites, the other keys.
+- Main action: set or check the model key (its card is first).
+- Layout: grouped under three headings: Your assistants (the model key), Signing in (name,
+  password), Connected services (Gmail, the browser, the job feed keys).
+- Secondary: the setup wizard stays in the header as an outline button.
+
+### `/settings/search`
+
+- Jobs: tell the search what to look for and where.
+- Key information: the word lists, the place, the contracts, the minimum fit; the automatic
+  search, read only, with its link to Jobs where it is scheduled.
+- Main action: each section's Save.
+- Secondary: the history of the settings, in the header. Unchanged beyond UI1's look: the
+  sections are UI6's folder (`features/profile/components/`) and the frame
+  (`components/shared/profile/settings-frame.tsx`) is shared with UI5's application settings.
+
+### `/admin/users`, `/admin/agents`, `/admin/agents/:name`
+
+- Jobs: let someone in (an invite or a reset link), and see who can sign in; see how the agents
+  run.
+- Key information: the accounts and the links still open; each agent's category, model and last
+  run.
+- Main action: Invite someone, in the header of Invites.
+- Layout: unchanged beyond UI1's look: the accounts stay above the invites (an order its tests
+  hold), the agents by category with their workflow drawn above.
+- Secondary: an account's actions stay in its menu; an agent's editable parts stay on its page.
+
+### `/`, `/privacy`, `/terms`, `/login`, `/invite/:token`, `/reset/:token`, the not found page
+
+- Jobs: the home says what the app is and leads to sign in; privacy and terms are read; the sign
+  in pages sign in or set a password; the not found page leads home.
+- Key information and main action: the home's Sign in; each sign in page's one form and button.
+- Layout: the new look without the signed in shell: the grey ground, the dark frame, the white
+  panel with the app's mark; on a phone the panel alone. The not found page keeps the shell
+  (it shows inside it) and leads home.
+
 ## UI8: the onboarding wizard in the new look, and no way to leave it before it is done
 
 Issue #939. Depends on: UI1 and Apply A32 (both merged). Branch `ui/UI8-onboarding`. The owner's

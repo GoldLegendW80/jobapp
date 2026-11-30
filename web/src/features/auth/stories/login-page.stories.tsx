@@ -15,7 +15,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The e-mail address and password of an account, one card under the app's mark. Route /login; a protected page sends a signed out visitor here with the page in `next`.",
+          "The e-mail address and password of an account, one card under the app's mark, in the panel of the new look without the signed in shell. Route /login; a protected page sends a signed out visitor here with the page in `next`.",
       },
     },
   },

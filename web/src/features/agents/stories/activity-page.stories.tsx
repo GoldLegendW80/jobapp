@@ -28,7 +28,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's workflow runs, in the pattern of GitHub Actions: the workflows on the side, the runs of the one chosen, newest first, with how each was triggered, what it is about, its status, when and how long. A run's page shows its summary, the workflow's graph with each step's status and duration, its steps, and the log of the agent step chosen, live while it runs. Routes /activity, /activity/:workflow and /activity/runs/:id; /runs and /runs/:id lead there. Activity is in the main navigation.",
+          "The person's workflow runs: what needs a look first (failed, done with a problem), then what is under way, then what ended, each group newest first with its count, and a key figure for each above them on a wide screen. The workflows are a filter in the side rail. Each run says how it was triggered, what it is about, its status, when and how long. A run's page shows its status by the title, why it failed or ended with a problem first with the posting to open, then its summary, the workflow's graph with each step's status and duration, its steps, and the log of the agent step chosen, live while it runs. Routes /activity, /activity/:workflow and /activity/runs/:id; /runs and /runs/:id lead there. Activity is in the main navigation.",
       },
     },
   },
@@ -38,7 +38,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** As a job seeker, I want to see every run of every workflow, how each started and how it went, so that I know what the app did for me. */
+/** As a job seeker, I want to see first what failed or ended with a problem, then what runs, then what ended, so that I know at a glance what needs me and what the app did for me. */
 export const AllWorkflows: Story = {
   beforeEach: () => {
     fakeSession(member);
@@ -78,7 +78,7 @@ export const ARunUnderWay: Story = {
   render: () => <AppAt path={`/activity/runs/${RUN_UNDER_WAY_ID}`} />,
 };
 
-/** As a job seeker, I want a failed run to show which step failed and why, so that I know what to do next. */
+/** As a job seeker, I want a failed run to show by its title that it failed, which step failed and why, so that I know what to do next. */
 export const AFailedRun: Story = {
   beforeEach: () => {
     fakeSession(member);

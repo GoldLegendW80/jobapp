@@ -17,7 +17,8 @@ import {
 } from "../helpers/format";
 import { FlowStatusIcon } from "./flow-status-icon";
 
-/** The summary over a workflow run: its trigger, who, status, total duration, tokens and cost. */
+/** The summary over a workflow run: its trigger, who, status, total duration, tokens and cost;
+ * why it stopped is RunReason's, above it. */
 export function WorkflowRunSummary({
   run,
   now,
@@ -48,11 +49,6 @@ export function WorkflowRunSummary({
             {formatTokens(run.input_tokens, run.output_tokens)}
           </Fact>
           <Fact label={costLabel(kind)}>{formatCost(run.cost_usd)}</Fact>
-          {run.reason ? (
-            <Fact label="Why" className="col-span-2 @3xl:col-span-6">
-              <span data-testid="run-reason">{run.reason}</span>
-            </Fact>
-          ) : null}
           {run.subject ? (
             <Fact label="About" className="col-span-2 @3xl:col-span-6">
               {run.subject.job_id ? (

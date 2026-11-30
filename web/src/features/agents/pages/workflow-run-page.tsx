@@ -1,5 +1,6 @@
 /**
- * /activity/runs/:id: one workflow run, as a GitHub Actions run page. Its summary (trigger, who,
+ * /activity/runs/:id: one workflow run, as a GitHub Actions run page. Its status by the title,
+ * why it failed or ended with a problem first, then its summary (trigger, who,
  * status, total duration, tokens, cost), the workflow's graph with each step's status and
  * duration, its steps listed on the side, and the log of the agent step chosen (`?step=`), live.
  * While the run goes on its statuses and durations are read again by themselves, and the steps
@@ -25,6 +26,8 @@ import { ACTIVE_FLOW_STATUSES } from "../api/activity-api";
 import { useWorkflowRun } from "../api/use-activity";
 import { AgentStepLog } from "../components/agent-step-log";
 import { WorkflowRunSteps } from "../components/workflow-run-steps";
+import { FlowStatusPill } from "../components/flow-status-pill";
+import { RunReason } from "../components/run-reason";
 import { WorkflowRunSummary } from "../components/workflow-run-summary";
 import { groupStates, nodeStates, stepHref } from "../helpers/activity";
 import { formatDateTime } from "@/lib/format";
@@ -98,11 +101,13 @@ export function WorkflowRunPage() {
         titleRef={titleRef}
         title={run.subject?.words ?? run.workflow_title}
         description={`${run.workflow_title}, started ${formatDateTime(run.created_at)}`}
+        actions={<FlowStatusPill status={run.status} />}
       />
       <div
         className="flex min-w-0 flex-col gap-6"
         data-workflow-status={run.status}
       >
+        <RunReason run={run} />
         <WorkflowRunSummary run={run} now={now} />
         {query.isRefetchError ? (
           <p className="text-xs text-warning" role="status">

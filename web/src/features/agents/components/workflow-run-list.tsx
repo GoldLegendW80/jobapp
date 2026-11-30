@@ -10,7 +10,7 @@ import { durationWords, secondsOf } from "../helpers/activity";
 import { FlowStatusIcon } from "./flow-status-icon";
 
 /**
- * The runs of the selected workflow, newest first, as the run list of GitHub Actions: each with
+ * Runs of the selected workflow, newest first, as the run list of GitHub Actions: each with
  * its status, its subject (or the workflow's name), the workflow and how it was triggered, when
  * it started and how long it took.
  */
@@ -18,15 +18,18 @@ export function WorkflowRunList({
   runs,
   now,
   showWorkflow,
+  label,
 }: {
   runs: WorkflowRun[];
   now: number;
+  /** The list's accessible name: its group on Activity. */
+  label: string;
   /** All workflows: each row names its workflow. */
   showWorkflow: boolean;
 }) {
   return (
     <Card className="gap-0 overflow-hidden py-0">
-      <ul aria-label="Workflow runs" className="divide-y">
+      <ul aria-label={label} className="divide-y">
         {runs.map((run) => {
           const took = durationWords(secondsOf(run, now));
           return (

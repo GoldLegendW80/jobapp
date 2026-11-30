@@ -16,7 +16,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's own settings: the model key the assistant runs on, their name, their password, Gmail, the websites their browser is signed in to and their other keys. Route /account, from the account menu.",
+          "The person's own settings in three groups: Your assistants (the model key the assistant runs on, first), Signing in (their name, their password), Connected services (Gmail, the websites their browser is signed in to, their other keys). Route /account, from the account menu.",
       },
     },
   },
