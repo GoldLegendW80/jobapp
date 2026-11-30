@@ -1,7 +1,9 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fakeApplication } from "@/test/apply";
 import { admin, fakeSession } from "@/test/auth";
 import { fakeJobsApi, makeDetail, makeJob } from "@/test/jobs";
 import { renderApp } from "@/test/render";
@@ -59,7 +61,7 @@ describe("a posting in the jobs list", () => {
     ).toHaveTextContent(/^L$/);
     expect(
       within(card!).getByRole("link", { name: "Senior data engineer" }),
-    ).toHaveClass("font-medium");
+    ).toHaveClass("font-semibold");
     expect(within(card!).getByText("lumen Freight")).toBeInTheDocument();
     expect(
       within(card!).getByText("Lyon, France, Hybrid, Permanent"),
@@ -167,5 +169,108 @@ describe("a posting in the jobs list", () => {
     expect(fit(a!)).toHaveTextContent(/^Fit 13$/);
     expect(fit(b!)).toHaveTextContent(/^Fit 42manual$/);
     expect(fit(c!)).toHaveTextContent(/^Unscored$/);
+  });
+});
+
+describe("what a row says first, and what it acts on in place", () => {
+  const today = new Date().toISOString().slice(0, 10);
+
+  it("says New for an untouched posting found today, the blend beside the fit, and may be closed", async () => {
+    fakeJobsApi([
+      makeJob(1, { status: "found", found_on: today, fit: 80, blend: 74 }),
+      makeJob(2, {
+        status: "shortlisted",
+        found_on: today,
+        blend: null,
+        liveness: {
+          verdict: "may_be_closed",
+          checked_at: "2026-11-02T08:00:00Z",
+          reason: "closed_words",
+        },
+      }),
+    ]);
+    await openJobs();
+    const [first, second] = items();
+    expect(within(first!).getByText("New")).toBeInTheDocument();
+    expect(within(first!).getByText(/^Blend 74/)).toHaveTextContent(
+      "Blend 74 out of 100, your fit with career and culture",
+    );
+    expect(within(second!).queryByText("New")).not.toBeInTheDocument();
+    expect(within(second!).queryByText(/^Blend/)).not.toBeInTheDocument();
+    expect(within(second!).getByTestId("liveness-badge")).toBeInTheDocument();
+  });
+
+  it("likes and passes a posting from its row, with Undo after a Pass, and offers neither once it is applied", async () => {
+    const calls: string[] = [];
+    server.use(
+      http.post("*/api/postings/:id/like", ({ params }) => {
+        calls.push(`like ${String(params.id)}`);
+        return HttpResponse.json(
+          {
+            application: fakeApplication("queued", {
+              posting_id: String(params.id),
+            }),
+            documents: ["cv"],
+          },
+          { status: 201 },
+        );
+      }),
+      http.post("*/api/postings/:id/pass", ({ params }) => {
+        calls.push(`pass ${String(params.id)}`);
+        return HttpResponse.json({
+          id: String(params.id),
+          status: "skipped",
+          changed: true,
+        });
+      }),
+      http.delete("*/api/postings/:id/pass", ({ params }) => {
+        calls.push(`undo ${String(params.id)}`);
+        return HttpResponse.json({
+          id: String(params.id),
+          status: "found",
+          changed: true,
+        });
+      }),
+    );
+    const one = makeJob(1, {
+      title: "Data engineer",
+      company: "Example Robotics",
+    });
+    fakeJobsApi([one, makeJob(2, { status: "applied" })]);
+    const user = userEvent.setup();
+    await openJobs();
+    const [first, second] = items();
+    await user.click(
+      within(first!).getByRole("button", {
+        name: "Like Data engineer at Example Robotics",
+      }),
+    );
+    expect(
+      await screen.findByText(/^Liked Data engineer at Example Robotics\./),
+    ).toBeInTheDocument();
+    await user.click(
+      within(first!).getByRole("button", {
+        name: "Pass Data engineer at Example Robotics",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "Passed Data engineer at Example Robotics. It is now Skipped.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => {
+      expect(calls).toEqual([
+        `like ${one.id}`,
+        `pass ${one.id}`,
+        `undo ${one.id}`,
+      ]);
+    });
+    expect(
+      within(second!).queryByRole("button", { name: /^Like / }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(second!).queryByRole("button", { name: /^Pass / }),
+    ).not.toBeInTheDocument();
   });
 });

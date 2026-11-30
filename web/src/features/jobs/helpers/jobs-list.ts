@@ -7,8 +7,8 @@ import type { JobListItem } from "../api/jobs-api";
 export const OVERSCAN = 8;
 /** Start fetching the next page when the view gets this close to the last loaded item. */
 export const PREFETCH_ROWS = 20;
-/** The height of an item before it is measured: a title on one line, the four lines under it. */
-export const ITEM_ESTIMATE = 132;
+/** The height of an item before it is measured: a title on one line, the lines and actions under it. */
+export const ITEM_ESTIMATE = 164;
 /** The space between two items, and above the first and under the last. */
 export const ITEM_GAP = 4;
 export const LIST_PADDING = 8;
@@ -35,3 +35,28 @@ export function placeLine(job: JobListItem): string {
 export function initialOf(company: string): string {
   return (/[\p{L}\p{N}]/u.exec(company)?.[0] ?? "?").toUpperCase();
 }
+
+/** A posting found this many days ago at most, still untouched, reads New on the list. */
+export const NEW_DAYS = 2;
+
+/** New: still Found (nobody acted on it) and found today or in the last NEW_DAYS days. */
+export function isNewPosting(
+  job: Pick<JobListItem, "status" | "found_on">,
+  today: Date,
+): boolean {
+  if (job.status !== "found") return false;
+  const found = Date.parse(`${job.found_on.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(found)) return false;
+  const day = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const age = (day - found) / 86_400_000;
+  return age >= 0 && age <= NEW_DAYS;
+}
+
+/** The statuses where a Like or a Pass still means something: nothing was sent or decided yet. */
+const OPEN_STATUSES: ReadonlySet<string> = new Set([
+  "found",
+  "shortlisted",
+  "cv_ready",
+]);
+
+export const canChoose = (status: string): boolean => OPEN_STATUSES.has(status);
