@@ -435,3 +435,19 @@ def test_the_site_is_the_registrable_domain_of_every_step_act() -> None:
     assert not same({""}, "jobs.example.org")
     assert not same(set(), "jobs.example.org")
     assert not same({"localhost"}, "localhost")
+
+
+def test_a_run_over_a_step_act_known_from_the_events_is_refused(
+    db: Session, person_a: Person
+) -> None:
+    """Row 12, the guard that `before_a_wall`'s docstring names: `prepare` refuses a run whose
+    application holds a step act after its last Try again (`_clicked_before`), so the rule never
+    reads a step act its session did not trace."""
+    from app.apply import run as apply_run
+
+    app_id = ticked(db, person_a)
+    assert isinstance(applier.prepare(db, app_id, AT), applier.Brief)
+    db.rollback()
+    apply_run._event(db, application(db, app_id), applier.STEP_SENT, AT)
+    db.commit()
+    assert applier.prepare(db, app_id, AT) == "already_run"
