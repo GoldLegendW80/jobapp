@@ -20,7 +20,7 @@ import { UserMenu } from "./user-menu";
 const BOTTOM_BAR = "calc(3.5rem + 1px + env(safe-area-inset-bottom))";
 
 /**
- * The signed in frame (#931). A wide screen: one dark frame on the light grey ground, holding the
+ * The signed in frame (#931). A wide screen: one dark frame filling the whole window, edge to edge, holding the
  * dark sidebar (the navigation, the search of postings, the next search) and the white content
  * panel, whose header holds the theme switch and the account menu. A phone (below `sm`): a header
  * with the app's name, the theme switch and the account menu (which then holds Profile and Admin
@@ -35,18 +35,16 @@ export function AppShell() {
   const admin = user.role === "admin";
   // One tree at every width: crossing `sm` keeps the page mounted, with its drafts.
   return (
-    <div className={cn("min-h-dvh", !phone && "p-3 xl:p-6")}>
+    <div className="min-h-dvh">
       <SkipLink />
       <div
         className={cn(
           "flex",
-          phone
-            ? "min-h-dvh flex-col"
-            : "mx-auto min-h-[calc(100dvh-1.5rem)] max-w-[100rem] gap-3 rounded-[1.75rem] bg-frame p-3 xl:min-h-[calc(100dvh-3rem)]",
+          phone ? "min-h-dvh flex-col" : "min-h-dvh gap-3 bg-frame p-3",
         )}
       >
         {phone ? null : (
-          <div className="sticky top-6 h-[calc(100dvh-3rem)] w-56 shrink-0 overflow-y-auto [scrollbar-width:none] lg:w-60 xl:top-9 xl:h-[calc(100dvh-4.5rem)]">
+          <div className="sticky top-3 h-[calc(100dvh-1.5rem)] w-56 shrink-0 overflow-y-auto [scrollbar-width:none] lg:w-60">
             <Sidebar admin={admin} />
           </div>
         )}

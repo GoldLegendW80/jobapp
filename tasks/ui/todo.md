@@ -328,3 +328,19 @@ answer on the two skippable steps is in docs/decisions.md, "the wizard cannot be
 - Journeys: `e2e/stack.ts` finishes the wizard through its route for every account it creates
   (`finishWelcome`, was `skipWelcome`); `opportunities-o5` and `opportunities-o10` follow the new
   flow.
+
+## UI9: the app takes the whole window
+
+Issue #948. Depends on: UI1 (#932), UI7 (#938), UI8 (#939), merged. Branch `ui/UI9-full-window`.
+The owner's words, 2026-11-30, looking at the live app: "pourquoi le design ne prend pas toute la
+place de l'écran ? corrige et déploie". Presentation only.
+
+- The dark frame of the shell, of the onboarding wizard (`WizardFrame`) and of the pages before
+  sign in (`PanelFrame`) fills the window at every width: no outer margin, no max width, no
+  rounded outer corners, `min-h-dvh`. The sidebar (and the wizard's column) is sticky at the
+  window's height less the frame's 12 px padding. The white panel, its rounded corners and the 12
+  px gap are unchanged, and so is the phone layout.
+- `Page` no longer caps its width (was 1,440 px): the pages use the panel's full width. Running
+  text keeps its own cap where it already had one (`max-w-prose` on the page header's line, the
+  posting's description and assessment, the notes, the settings frame's 3xl column); no page's
+  text block needed a new cap.

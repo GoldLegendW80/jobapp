@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 /**
  * The wizard's own frame, in the shell's look (#931) without its navigation: no page of the app
  * is reached from it but through Sign out (owner, 2026-11-30); a help link to another site, such as
- * the Anthropic Console, opens in a new tab. A wide screen: the dark frame holds a dark column (the
+ * the Anthropic Console, opens in a new tab. A wide screen: the dark frame fills the whole window and holds a dark column (the
  * app's mark, `rail`: the steps, and who is signed in with Sign out at its foot) and the white
  * panel. A phone: a header with the mark and Sign out above the page.
  */
@@ -24,17 +24,17 @@ export function WizardFrame({
 }) {
   const phone = useIsPhone();
   return (
-    <div className={cn("min-h-dvh", !phone && "p-3 xl:p-6")}>
+    <div className="min-h-dvh">
       <div
         className={cn(
           "flex",
           phone
             ? "min-h-dvh flex-col bg-background"
-            : "mx-auto min-h-[calc(100dvh-1.5rem)] max-w-[100rem] gap-3 rounded-[1.75rem] bg-frame p-3 xl:min-h-[calc(100dvh-3rem)]",
+            : "min-h-dvh gap-3 bg-frame p-3",
         )}
       >
         {phone ? null : (
-          <div className="sticky top-6 h-[calc(100dvh-3rem)] w-56 shrink-0 overflow-y-auto [scrollbar-width:none] lg:w-60 xl:top-9 xl:h-[calc(100dvh-4.5rem)]">
+          <div className="sticky top-3 h-[calc(100dvh-1.5rem)] w-56 shrink-0 overflow-y-auto [scrollbar-width:none] lg:w-60">
             <div className="flex h-full flex-col gap-6 px-3 py-4 text-sidebar-foreground">
               <Mark className="px-1.5 text-lg" />
               {rail}
