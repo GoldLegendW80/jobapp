@@ -1,0 +1,290 @@
+"""A traced step act before a sign in wall is not a send (apply A34, issue #951), on a real
+Postgres and the fake sites of A19, A20 and A25: the assistant's run on Review first's lease
+(Review first's, A20, and Full auto's on a form no adapter knows, A32) ends `failed` with its
+report, not `submit_unknown`, only when each step act browserd traced came before an ask for a
+sign in or an account at which the run had put nothing in any form, and the agent reported
+failed or closed with no send clicked (`applier.before_a_wall`). Every other end after a traced
+step act stays maybe sent (A20's `sent_before_confirm`), never sent again by the app; one row
+of A34's table in tasks/apply/todo.md per test. No browser, no model, no company."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any
+
+import pytest
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.apply import applier, gate
+from app.apply.models import ApplicationAnswer, Mode, State
+from tests.apply.conftest import AT, Person
+from tests.apply.test_a5_run import application, events
+from tests.apply.test_a13_full_auto import turn_on
+from tests.apply.test_a20_review_first import ticked
+from tests.apply.test_a25_review_first import AskStep
+from tests.apply.test_a25_waits import AskSite, go_apply, svc
+from tests.apply.test_a32_full_auto_assistant import started, taken
+
+WALL = "This site's sign in page takes only its own accounts. Sign in there, please."
+# The assistant's report of the production run of 2026-11-30, its site's words left out.
+REPORT = (
+    "I could not reach an application form. The View job button did nothing, and the Login "
+    "page only accepts the site's own accounts. I filled nothing and sent nothing."
+)
+MAYBE_SENT = (State.submit_unknown, "sent_before_confirm")
+
+
+class Wall(AskStep):
+    """A20's review lease whose Next (e6) browserd traces (`step_submit`) and does nothing on
+    the posting page, with browserd's ask. `back`: the person takes the browser over during the
+    ask and gives it back, and the next call says so (`person_used`); `used`: what the ask's
+    begin says of a take over since the run's last call."""
+
+    def __init__(self, *, back: bool = True, used: bool | None = False) -> None:
+        super().__init__({1: self._give_back} if back else None)
+        self.used_at_begin, self.used_next = used, False
+
+    def _give_back(self, _: AskSite) -> None:
+        self.where, self.used_next = "back", True
+
+    async def ask_begin(
+        self, left_s: int, ask: str = "", code: bool = False
+    ) -> tuple[str, bool | None]:
+        host, _ = await super().ask_begin(left_s, ask, code)
+        return host, self.used_at_begin
+
+    def act(self, name: str, args: dict[str, Any], capability: Any) -> dict[str, Any]:
+        if self.used_next and self.where == "back":
+            self.used_next = False
+            return {"ok": False, "error": "person_used"}
+        return super().act(name, args, capability)
+
+
+def agent(
+    *,
+    fill_first: bool = False,
+    kind: str = "signin",
+    step_after: bool = False,
+    outcome: str = "failed",
+    sent: str | None = "no",
+) -> Any:
+    """Opens the posting, clicks its View job (a traced step act that does nothing), asks the
+    person, reads the page once they are back, then reports. `fill_first`: types a field before
+    the step act; `step_after`: one more traced step act after the ask."""
+
+    async def go(session: applier.ApplySession, message: str) -> applier.Ran:
+        await session.navigate(json.loads(message)["posting"]["url"])
+        if fill_first:
+            await session.interact("browser_type", {"ref": "e8", "text": "One month"})
+        await session.interact("browser_click", {"ref": "e6"})
+        go.said = await session.ask_person(kind, WALL)  # type: ignore[attr-defined]
+        if session.stopped:
+            return applier.Ran(5, 1)
+        await session.snapshot()
+        if step_after:
+            await session.interact("browser_click", {"ref": "e6"})
+        session.finish(outcome, REPORT, session.url if outcome == "submitted" else "", sent=sent)
+        return applier.Ran(5, 1)
+
+    return go
+
+
+def no_ask(*, sent: str = "no") -> Any:
+    """A traced step act with nothing filled and no ask after it, then failed with `sent`."""
+
+    async def go(session: applier.ApplySession, message: str) -> applier.Ran:
+        await session.navigate(json.loads(message)["posting"]["url"])
+        await session.interact("browser_click", {"ref": "e6"})
+        await session.snapshot()
+        session.finish("failed", REPORT, "", sent=sent)
+        return applier.Ran(5, 1)
+
+    return go
+
+
+def assistant_item(db: Session, factory: sessionmaker[Session], person: Person) -> uuid.UUID:
+    """A Full auto Like on a form no adapter knows, handed to the assistant (A32)."""
+    turn_on(db, person)
+    app_id = started(db, person)
+    taken(factory, app_id)
+    return app_id
+
+
+def item(db: Session, factory: sessionmaker[Session], person: Person, mode: Mode) -> uuid.UUID:
+    return assistant_item(db, factory, person) if mode is Mode.full_auto else ticked(db, person)
+
+
+def ended(db: Session, app_id: uuid.UUID) -> tuple[State, str | None]:
+    found = application(db, app_id)
+    return found.state, found.error_code
+
+
+def trail(db: Session, app_id: uuid.UUID) -> list[tuple[str, dict[str, Any]]]:
+    read = ("agent_step_submit", "agent_asked", "agent_goes_on", "person_used", "agent_done")
+    return [(e.kind, e.data or {}) for e in events(db, app_id) if e.kind in read]
+
+
+# --- not a send: the run's report ends it -------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", [Mode.full_auto, Mode.review])
+def test_the_production_run_ends_failed_with_its_report(
+    db: Session, factory: sessionmaker[Session], person_a: Person, mode: Mode
+) -> None:
+    """Row 1: the run of 2026-11-30, as its events read: a traced step act, a sign in asked with
+    nothing filled, the person's take over given back, then the agent's failed with `sent` no."""
+    app_id = item(db, factory, person_a, mode)
+    site = Wall()
+    assert go_apply(svc(factory, site, agent()), app_id) == State.failed.value
+    assert ended(db, app_id) == (State.failed, "agent_failed")
+    assert trail(db, app_id) == [
+        (applier.STEP_SENT, {}),
+        ("agent_asked", {"kind": "signin", "filled": 0}),
+        ("agent_goes_on", {"how": "browser"}),
+        ("person_used", {}),
+        ("agent_done", {"outcome": "failed", "code": None, "sent": "no"}),
+    ]
+    report = db.get(ApplicationAnswer, (app_id, applier.REPORT_KEY))
+    assert report is not None
+    assert report.value["summary"] == REPORT
+    assert site.gate_clicks == []
+    assert site.submissions == []
+
+
+@pytest.mark.parametrize("back", [True, False])
+def test_an_account_asked_ends_failed_whether_or_not_the_person_came(
+    db: Session, factory: sessionmaker[Session], person_a: Person, back: bool
+) -> None:
+    """Row 2: an account page in place of the sign in, the person's answer typed in the app or
+    their take over."""
+    app_id = ticked(db, person_a)
+
+    def answered(_: AskSite) -> None:
+        with factory() as s:
+            applier.answer_question(s, person_a.user_id, app_id, "I have none.", False, AT)
+            s.commit()
+
+    site = Wall(back=back)
+    if not back:
+        site.hooks = {1: answered}
+    assert go_apply(svc(factory, site, agent(kind="account")), app_id) == State.failed.value
+    assert ended(db, app_id) == (State.failed, "agent_failed")
+
+
+def test_a_closed_posting_after_the_wall_ends_posting_closed(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    """Row 3."""
+    app_id = ticked(db, person_a)
+    script = agent(outcome="posting_closed")
+    assert go_apply(svc(factory, Wall(), script), app_id) == State.posting_closed.value
+    assert ended(db, app_id) == (State.posting_closed, "posting_closed")
+
+
+# --- maybe sent: every other end after a traced step act ----------------------------------------
+
+
+@pytest.mark.parametrize("mode", [Mode.full_auto, Mode.review])
+def test_a_step_act_after_a_field_was_filled_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person, mode: Mode
+) -> None:
+    """Row 4: the ask's `filled` is 1, so the step act may have sent what was typed."""
+    app_id = item(db, factory, person_a, mode)
+    assert go_apply(svc(factory, Wall(), agent(fill_first=True)), app_id) == "submit_unknown"
+    assert ended(db, app_id) == MAYBE_SENT
+    asked = [data for kind, data in trail(db, app_id) if kind == "agent_asked"]
+    assert asked == [{"kind": "signin", "filled": 1}]
+
+
+@pytest.mark.parametrize("mode", [Mode.full_auto, Mode.review])
+def test_a_step_act_with_no_wall_after_it_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person, mode: Mode
+) -> None:
+    """Row 5: nothing filled, but nothing shows the site did not know the person (a one click
+    apply with a saved profile sends on such a click)."""
+    app_id = item(db, factory, person_a, mode)
+    assert go_apply(svc(factory, Wall(), no_ask()), app_id) == "submit_unknown"
+    assert ended(db, app_id) == MAYBE_SENT
+
+
+def test_a_step_act_after_the_wall_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    """Row 6: the person may have signed in during the take over, and the site then knows them."""
+    app_id = ticked(db, person_a)
+    assert go_apply(svc(factory, Wall(), agent(step_after=True)), app_id) == "submit_unknown"
+    assert ended(db, app_id) == MAYBE_SENT
+
+
+@pytest.mark.parametrize("kind", ["code", "captcha", "confirmation_link", "other"])
+def test_an_ask_that_is_no_wall_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person, kind: str
+) -> None:
+    """Row 7: a code, a captcha, a link or another ask does not show who the site knows."""
+    app_id = ticked(db, person_a)
+    assert go_apply(svc(factory, Wall(), agent(kind=kind)), app_id) == "submit_unknown"
+    assert ended(db, app_id) == MAYBE_SENT
+
+
+@pytest.mark.parametrize("used", [True, None])
+def test_the_persons_take_over_before_the_ask_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person, used: bool | None
+) -> None:
+    """Row 8: the ask's begin says the person used the browser before it (or cannot say), so
+    the ask's `filled` is 1."""
+    app_id = ticked(db, person_a)
+    assert go_apply(svc(factory, Wall(used=used), agent()), app_id) == "submit_unknown"
+    assert ended(db, app_id) == MAYBE_SENT
+
+
+@pytest.mark.parametrize(("outcome", "sent"), [("failed", "yes"), ("failed", "unsure"),
+                                               ("submitted", None)])  # fmt: skip
+def test_the_agents_word_of_a_send_after_the_wall_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person, outcome: str, sent: str | None
+) -> None:
+    """Row 9."""
+    app_id = ticked(db, person_a)
+    script = agent(outcome=outcome, sent=sent)
+    assert go_apply(svc(factory, Wall(), script), app_id) == "submit_unknown"
+    assert ended(db, app_id) == MAYBE_SENT
+
+
+def test_nobody_in_time_at_the_wall_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    """Row 10: no report of the agent."""
+    app_id = ticked(db, person_a)
+    script = agent()
+    assert go_apply(svc(factory, Wall(back=False), script), app_id) == "submit_unknown"
+    assert script.said == (applier.ENDS[applier.PERSON_LATE], True)
+    assert ended(db, app_id) == MAYBE_SENT
+
+
+def test_a_cancel_during_the_wall_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    """Row 11: the person's Cancel during the wait, before any report."""
+    app_id = ticked(db, person_a)
+
+    def stop(_: AskSite) -> None:
+        with factory() as s:
+            gate.cancel(s, person_a.user_id, app_id, AT, reject=False)
+            s.commit()
+
+    site = Wall(back=False)
+    site.hooks = {1: stop}
+    assert go_apply(svc(factory, site, agent()), app_id) == "superseded"
+    assert ended(db, app_id) == (State.submit_unknown, gate.CANCELLED_BY_PERSON)
+
+
+def test_the_rule_needs_the_runs_own_step_act() -> None:
+    """Row 12: a step act the session did not trace itself (an event only) is never cleared."""
+    session = applier.ApplySession(None, None, None, None, review=True)  # type: ignore[arg-type]
+    session.walled, session.sent = True, "no"
+    assert not applier.before_a_wall(session, "failed")
+    session.step_sent = True
+    assert applier.before_a_wall(session, "failed")
+    assert applier.before_a_wall(session, "posting_closed")
+    assert not applier.before_a_wall(session, None)
+    assert not applier.before_a_wall(session, "submitted")

@@ -186,6 +186,7 @@ POSTING_TEXT_MAX = 50_000
 STOP_CODES = frozenset({"submit_disabled", "paused"})
 # A25: what the agent may ask the person for; the wait's `needs`, its rows and its ends.
 ASK_KINDS = ("signin", "account", "code", "captcha", "confirmation_link", "other")
+WALLS = frozenset({"signin", "account"})  # the asks of a site that does not know the person
 WAITS = "agent_waits"  # the run waits for the person now
 ASKED = "agent_asked"  # nobody came in time: the run ended, Try again runs the agent once more
 ASK_KEY = "agent:ask:"
@@ -576,9 +577,12 @@ class ApplySession:
     title: str = ""
     clicked: bool = False  # the gate's click on the person's Confirm went through (A20)
     # A20: a step act browserd traced (`step_submit`) may have sent the form: every end of the
-    # run but `ready` is then `submit_unknown` (`sent_before_confirm`). `traced` writes its
-    # event once.
+    # run but `ready` is then `submit_unknown` (`sent_before_confirm`), A34's `before_a_wall`
+    # aside. `traced` writes its event once.
     step_sent: bool = False
+    # A34: since the last traced step act, the run asked for a sign in or an account with
+    # nothing put in any form (`before_a_wall`).
+    walled: bool = False
     traced: Callable[[], Awaitable[None]] | None = None
     chosen_extra: list[dict[str, str]] = field(default_factory=list, repr=False)
     opened: tuple[str, str, str] | None = None  # (step, ref, label) of the list last opened
@@ -854,6 +858,7 @@ class ApplySession:
 
     async def _step_sent(self) -> None:
         """browserd let a step act on a submit element through (review lease): recorded once."""
+        self.walled = False
         if self.step_sent:
             return
         self.step_sent = True
@@ -917,10 +922,13 @@ class ApplySession:
             self.used = self.must_read = True
         await self._code_gone("next_ask")  # browserd dropped it at the begin
         lease = str(getattr(self.tools, "lease_id", "") or "")
-        key = await self.waits.asked(str(kind), text, host, left, lease, ask, self.put_in_forms())
+        filled = self.put_in_forms()
+        key = await self.waits.asked(str(kind), text, host, left, lease, ask, filled)
         if key is None:
             self.stopped = "superseded"
             return self._ended()
+        if kind in WALLS and filled == 0:
+            self.walled = True
         text, error = await self._wait(key, left)
         if _gave_code(text):
             self.code_waits = True
@@ -1779,7 +1787,8 @@ def _finish_review(
     the gate, a confirmation the agent reports (a step control sent it), or any other end after
     a step act browserd traced (the agent failed, no agent, a lost lease), is `submit_unknown`
     with `sent_before_confirm`: maybe sent, so the app never sends it again by itself (A19's
-    rule after an act on a submit element); `failed` otherwise."""
+    rule after an act on a submit element), unless those step acts came before a sign in wall
+    (`before_a_wall`, A34); `failed` otherwise."""
     from app.apply import confirm, run, submit
 
     outcome = session.done[0] if session.done and not session.stopped else None
@@ -1794,7 +1803,10 @@ def _finish_review(
         confirm.write_ready(db, application, session, now)
         return State.ready.value
     said = outcome in ("failed", "posting_closed") and session.sent in SAID_SENT
-    if outcome == "submitted" or session.step_sent or stepped(db, application) or said:
+    traced = session.step_sent or stepped(db, application)
+    if traced and before_a_wall(session, outcome):
+        traced = False
+    if outcome == "submitted" or traced or said:
         if outcome == "submitted" or said:
             # The agent's own word (a confirmation, a send it clicked): Try again runs it again.
             run._event(db, application, SAID_SENT_EVENT, now, sent=session.sent or "yes")
@@ -1810,6 +1822,20 @@ def _finish_review(
         return queued
     run._end(db, application, State.failed, code, now)
     return State.failed.value
+
+
+def before_a_wall(session: ApplySession, outcome: str | None) -> bool:
+    """A34: the run's traced step acts could not have sent the form. Each came before an ask
+    for a sign in or an account at which the run had put nothing in any form (`walled`), and
+    the agent reported failed or closed with no send clicked. A site that sends on a step with
+    nothing typed holds the person's profile, so it does not ask who they are after it. Any
+    other end after a traced step act stays maybe sent (tasks/apply/todo.md, A34's table)."""
+    return (
+        session.step_sent
+        and session.walled
+        and outcome in ("failed", "posting_closed")
+        and session.sent == "no"
+    )
 
 
 def on_review_lease(db: Session, application: Application) -> bool:
