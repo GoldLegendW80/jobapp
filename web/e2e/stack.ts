@@ -285,25 +285,34 @@ export async function setPassword(page: Page, password: string, name?: string) {
   await page
     .getByRole("button", { name: /Create account|Save password/ })
     .click();
-  if (await skipWelcome(page)) return;
+  await finishWelcome(page);
   await expect(page).toHaveURL(/\/overview$/);
   // The Overview is the home; the journeys go on from Jobs, the home before it.
   await page.goto("/jobs");
 }
 
 /**
- * A new member with an empty profile is sent to the first login wizard (opportunities O5): wait
- * for the app's decision (`data-onboarding` on the root element) and, when it opened /welcome,
- * press "Skip for now", which ends on Jobs. True when it did.
+ * A new member with an empty profile must finish the first login wizard before any other page
+ * opens (owner, 2026-11-30): wait for the app's decision (`data-onboarding` on the root element,
+ * "welcome" while the wizard holds the person) and, when it holds this one, finish the wizard
+ * through its own route (Start, on an empty profile: no website, so no search starts), then open
+ * the home page, so the journey goes on from there as before.
  */
-export async function skipWelcome(page: Page): Promise<boolean> {
+export async function finishWelcome(page: Page) {
   const root = page.locator("html[data-onboarding]");
   await expect(root).toHaveCount(1);
-  if ((await root.getAttribute("data-onboarding")) !== "welcome") return false;
+  if ((await root.getAttribute("data-onboarding")) !== "welcome") return;
   await expect(page).toHaveURL(/\/welcome$/);
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await expect(page).toHaveURL(/\/jobs$/);
-  return true;
+  const done = await page.request.post(
+    "/api/opportunities/onboarding/complete",
+    {
+      headers: { "X-Requested-With": "jobapp" },
+    },
+  );
+  expect(done.status(), await done.text()).toBe(200);
+  expect(((await done.json()) as { sweep: string }).sweep).toBe("no_websites");
+  await page.goto("/overview");
+  await expect(root).toHaveAttribute("data-onboarding", "stay");
 }
 
 export async function signIn(page: Page, email: string, password: string) {

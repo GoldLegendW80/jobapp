@@ -37,7 +37,7 @@ export function BestMatchesCard() {
   return (
     <TitledCard
       title="Best matches"
-      description="Open postings with your best fit, ranked by blend of fit, career and culture."
+      description="Ranked by blend of fit, career and culture, among the 100 open postings with the best fit."
       action={
         <Button asChild variant="outline" className="h-11">
           <Link to={jobsLink(OPEN_FILTERS)}>See all</Link>

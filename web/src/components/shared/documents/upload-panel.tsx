@@ -60,7 +60,8 @@ export function UploadPanel({
 /**
  * What follows a CV chosen for conversion: its reading, the converted CV and, with `completeHere`, the start of the run that completes the profile from
  * it. Nothing shows before a file is chosen. The upload panel draws it under its drop zone; a
- * page that adds files its own way (the welcome wizard) draws it under them.
+ * page that adds files its own way (the welcome wizard) draws it under them. Without `openHref`
+ * the result links to no other page (the wizard, which nothing leaves).
  */
 export function CvConversion({
   upload,
@@ -68,7 +69,7 @@ export function CvConversion({
   completeHere = true,
 }: {
   upload: ReturnType<typeof useCvUpload>;
-  openHref: (baseId: string) => string;
+  openHref?: (baseId: string) => string;
   completeHere?: boolean;
 }): ReactNode {
   const { profileRun, uploadId, cv } = upload;

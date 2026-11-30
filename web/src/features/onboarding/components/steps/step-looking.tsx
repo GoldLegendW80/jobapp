@@ -1,5 +1,4 @@
 import { useId } from "react";
-import { Link } from "react-router";
 
 import { AdvancedSection } from "@/components/blocks/advanced-section";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -87,9 +86,9 @@ export function StepLooking({ draft, change, patterns, problem }: PanelProps) {
         {patterns?.roles ? (
           <>
             {roles}
-            <Link className="text-sm underline" to="/settings/search">
-              {WORDING.searchOptions}
-            </Link>
+            <p className="text-sm text-muted-foreground">
+              Once your setup is done, change them in {WORDING.searchOptions}.
+            </p>
           </>
         ) : null}
         <Choices

@@ -51,8 +51,15 @@ export const UNSTORED: ReadonlySet<StepId> = new Set([
   "sites",
 ]);
 
-/** Steps that cannot be skipped: the roles, and the summary that ends the wizard. */
-export const ESSENTIAL: ReadonlySet<StepId> = new Set(["looking", "summary"]);
+/**
+ * Steps that cannot be skipped: Model access (owner, 2026-11-30: no agent works without it), the
+ * roles, and the summary that ends the wizard.
+ */
+export const ESSENTIAL: ReadonlySet<StepId> = new Set([
+  "access",
+  "looking",
+  "summary",
+]);
 
 export const isStepId = (value: string | null): value is StepId =>
   value !== null && (STEP_IDS as readonly string[]).includes(value);
@@ -455,15 +462,18 @@ export function resumeStep(
 }
 
 /**
- * The step to open for `?step=`: the one asked for, unless no role is saved yet and it lies
- * after the roles (a step typed in the address never reaches Start without a role): then the
- * first step not done, the roles at the latest.
+ * The step to open for `?step=`: Model access while no credential is saved (`hasKey`), so no
+ * address passes it; else the one asked for, unless no role is saved yet and it lies after the
+ * roles (a step typed in the address never reaches Start without a role): then the first step
+ * not done, the roles at the latest.
  */
 export function openStep(
   requested: string | null,
   done: readonly string[],
   passed: readonly StepId[],
+  hasKey: boolean,
 ): StepId {
+  if (!hasKey) return "access";
   // The roles count as passed only while saved: the first step left is the roles at the latest.
   const first = resumeStep(
     done,
