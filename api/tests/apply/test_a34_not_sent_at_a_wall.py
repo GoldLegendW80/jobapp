@@ -2,15 +2,18 @@
 Postgres and the fake sites of A19, A20 and A25: the assistant's run on Review first's lease
 (Review first's, A20, and Full auto's on a form no adapter knows, A32) ends `failed` with its
 report, not `submit_unknown`, only when each step act browserd traced came before an ask for a
-sign in or an account at which the run had put nothing in any form, and the agent reported
-failed or closed with no send clicked (`applier.before_a_wall`). Every other end after a traced
+sign in or an account at which the run had put nothing in any form, on the same site as each
+step act's page, no step act's button named an application, and the agent reported failed or
+closed with no send clicked (`applier.before_a_wall`). Every other end after a traced
 step act stays maybe sent (A20's `sent_before_confirm`), never sent again by the app; one row
 of A34's table in tasks/apply/todo.md per test. No browser, no model, no company."""
 
 from __future__ import annotations
 
 import json
+import sys
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,10 +24,17 @@ from app.apply.models import ApplicationAnswer, Mode, State
 from tests.apply.conftest import AT, Person
 from tests.apply.test_a5_run import application, events
 from tests.apply.test_a13_full_auto import turn_on
+from tests.apply.test_a19_applier import POSTING
 from tests.apply.test_a20_review_first import ticked
 from tests.apply.test_a25_review_first import AskStep
 from tests.apply.test_a25_waits import AskSite, go_apply, svc
 from tests.apply.test_a32_full_auto_assistant import started, taken
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "browser"))
+try:  # browserd's word lists, which the api's reader of a step act's button must cover
+    from browserd import detect
+except ImportError:  # the repository root is not mounted here
+    detect = None  # type: ignore[assignment]
 
 WALL = "This site's sign in page takes only its own accounts. Sign in there, please."
 # The assistant's report of the production run of 2026-11-30, its site's words left out.
@@ -36,14 +46,23 @@ MAYBE_SENT = (State.submit_unknown, "sent_before_confirm")
 
 
 class Wall(AskStep):
-    """A20's review lease whose Next (e6) browserd traces (`step_submit`) and does nothing on
-    the posting page, with browserd's ask. `back`: the person takes the browser over during the
-    ask and gives it back, and the next call says so (`person_used`); `used`: what the ask's
-    begin says of a take over since the run's last call."""
+    """A20's review lease whose button e6, `label` on the posting page (View job), browserd
+    traces (`step_submit`) and does nothing, with browserd's ask on the tab's host `host`.
+    `back`: the person takes the browser over during the ask and gives it back, and the next
+    call says so (`person_used`); `used`: what the ask's begin says of a take over since the
+    run's last call."""
 
-    def __init__(self, *, back: bool = True, used: bool | None = False) -> None:
+    def __init__(
+        self,
+        *,
+        back: bool = True,
+        used: bool | None = False,
+        label: str = "View job",
+        host: str = "jobs.example.org",
+    ) -> None:
         super().__init__({1: self._give_back} if back else None)
         self.used_at_begin, self.used_next = used, False
+        self.label, self.host = label, host
 
     def _give_back(self, _: AskSite) -> None:
         self.where, self.used_next = "back", True
@@ -51,8 +70,14 @@ class Wall(AskStep):
     async def ask_begin(
         self, left_s: int, ask: str = "", code: bool = False
     ) -> tuple[str, bool | None]:
-        host, _ = await super().ask_begin(left_s, ask, code)
-        return host, self.used_at_begin
+        await super().ask_begin(left_s, ask, code)
+        return self.host, self.used_at_begin
+
+    def text(self) -> str:
+        if self.page != POSTING:
+            return super().text()
+        named = f' "{self.label}"' if self.label else ""
+        return f'- link "Apply" [ref=e1]\n- button{named} [ref=e6]'
 
     def act(self, name: str, args: dict[str, Any], capability: Any) -> dict[str, Any]:
         if self.used_next and self.where == "back":
@@ -296,3 +321,117 @@ def test_the_rule_needs_the_runs_own_step_act() -> None:
     assert applier.before_a_wall(session, "posting_closed")
     assert not applier.before_a_wall(session, None)
     assert not applier.before_a_wall(session, "submitted")
+
+
+# --- the site and the button of each step act (round 1 of the review) ---------------------------
+
+
+@pytest.mark.parametrize("mode", [Mode.full_auto, Mode.review])
+@pytest.mark.parametrize(
+    "host", ["login.example.net", "jobs.example.org.example.net", "example.com", ""]
+)
+def test_a_wall_on_another_site_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person, mode: Mode, host: str
+) -> None:
+    """Row 13: a board that knows the person may send their saved profile on the step act, then
+    lead to another site's sign in (an employer's), which says nothing of the board. A wall whose
+    host browserd did not note reads the same."""
+    app_id = item(db, factory, person_a, mode)
+    assert go_apply(svc(factory, Wall(host=host), agent()), app_id) == "submit_unknown"
+    assert ended(db, app_id) == MAYBE_SENT
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["Candidature simplifiée", "Candidature express", "Quick application", "I'm interested",
+     "Easy Apply", "Bewerbung starten", "Solliciteer direct", "Candidatura rápida",
+     "Je suis intéressé", "Postuler en un clic", ""],
+)  # fmt: skip
+def test_a_step_act_on_a_button_naming_an_application_stays_maybe_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person, label: str
+) -> None:
+    """Row 14: such a button may send a saved profile, whatever the site asks next; a button
+    whose name the snapshot does not show reads the same."""
+    app_id = ticked(db, person_a)
+    assert go_apply(svc(factory, Wall(label=label), agent()), app_id) == "submit_unknown"
+    assert ended(db, app_id) == MAYBE_SENT
+
+
+@pytest.mark.parametrize(
+    ("label", "host", "mode"),
+    [("View job", "jobs.example.org", Mode.full_auto),
+     ("View job", "jobs.example.org", Mode.review),
+     ("Voir l'offre", "login.example.org", Mode.review),
+     ("Continue", "accounts.example.org", Mode.full_auto), ("Next", "example.org", Mode.review),
+     ("Suivant", "Jobs.Example.Org", Mode.review)],
+)  # fmt: skip
+def test_the_production_case_on_the_same_site_ends_failed(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    label: str,
+    host: str,
+    mode: Mode,
+) -> None:
+    """Row 15: a step act of a step's own words, then the same site's sign in (its registrable
+    domain) with nothing filled, then the agent's failed with `sent` no."""
+    app_id = item(db, factory, person_a, mode)
+    site = Wall(label=label, host=host)
+    assert go_apply(svc(factory, site, agent()), app_id) == State.failed.value
+    assert ended(db, app_id) == (State.failed, "agent_failed")
+    assert site.submissions == []
+
+
+# A button that names an application, or the sending of a profile, in the languages of
+# browserd's lists; folded, glued, hidden characters and look alike letters read through.
+NAMES_AN_APPLICATION = [
+    "Candidature simplifiée", "Candidature express", "Quick application", "I'm interested",
+    "I’m Interested", "Easy Apply", "EasyApply", "Apply now", "Postuler", "Candidater",
+    "Bewerbung starten", "Jetzt bewerben", "Solliciteer direct", "Solicitar", "Aplicar ahora",
+    "Candidatura rápida", "Candidati ora", "Mi interessa", "Je suis intéressé", "Interessiert",
+    "Ik ben geïnteresseerd", "Postuler en un clic", "One-click apply", "Express",
+    "Simplified application", "Send my profile", "Envoyer mon CV", "Share my profile",
+    "Partager mon profil", "Submit", "Soumettre", "C​andidature",
+    "Ｃａｎｄｉｄａｔｕｒｅ", "Cаndidature",
+    "CANDIDATURE", "candidature-simplifiee", "Quick-Apply", "", "   ",
+]  # fmt: skip
+# A step's own words and a posting's buttons, which name no application.
+NAMES_NONE = [
+    "View job", "Voir l'offre", "Continue", "Next", "Next step", "Suivant", "Étape suivante",
+    "Weiter", "Nächster Schritt", "Siguiente", "Continuar", "Avanti", "Volgende", "Verder",
+    "Save and continue", "Review", "Upload", "Add another", "Yes", "No", "Show more",
+    "See the offer", "Details", "Read more", "Ver oferta", "Mehr erfahren", "Back", "Retour",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", NAMES_AN_APPLICATION)
+def test_these_names_name_an_application(name: str) -> None:
+    assert applier.names_application(name)
+
+
+@pytest.mark.parametrize("name", NAMES_NONE)
+def test_these_names_name_none(name: str) -> None:
+    assert not applier.names_application(name)
+
+
+def test_every_word_of_browserd_s_send_lists_names_an_application() -> None:
+    """browserd's lists (detect.py, refused on this lease) read as an application here too."""
+    if detect is None:
+        pytest.skip("the repository root is not mounted here")
+    for word in (*detect.SUBMIT_STEMS, *detect.APPLICATION_NOUNS):
+        assert applier.names_application(word), word
+
+
+def test_the_site_is_the_registrable_domain_of_every_step_act() -> None:
+    """The wall's host against the hosts of the step acts' pages: a private suffix splits two
+    sites, and a host with no registrable domain or none read is never the same site."""
+    same = applier.on_step_sites
+    assert same({"jobs.example.org"}, "login.example.org")
+    assert same({"jobs.example.org", "example.org"}, "accounts.example.org")
+    assert not same({"jobs.example.org", "board.example.net"}, "login.example.org")
+    assert not same({"one.github.io"}, "two.github.io")
+    assert not same({""}, "")
+    assert not same({"jobs.example.org"}, "")
+    assert not same({""}, "jobs.example.org")
+    assert not same(set(), "jobs.example.org")
+    assert not same({"localhost"}, "localhost")

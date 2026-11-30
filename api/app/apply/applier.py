@@ -101,6 +101,8 @@ from app.apply.models import ENDED, AnswerSource, Application, ApplicationAnswer
 from app.browser import screenshot, tool_sessions
 from app.browser.client import BrowserError
 from app.browser.leases import StoreUnavailableError
+from app.jobs.never_apply import fold as fold_seen
+from app.mail import domains
 from app.profile import service as profile_service
 
 if TYPE_CHECKING:
@@ -299,6 +301,15 @@ REVIEW_EVALUATE = (
     "a script could fill a field, leave it and say so in apply_ready's chosen."
 )
 STEP_SENT = "agent_step_submit"  # the event of a step act browserd traced (A20, ids only)
+# A34: a step act's button whose name, folded and glued, holds one of these may send a saved
+# profile: browserd's SUBMIT_STEMS and APPLICATION_NOUNS (detect.py, the test compares), the
+# same words in the other languages of its STEP_PHRASES, and a board's one click names.
+APPLICATION_WORDS = (
+    "submit", "soumet", "soumis", "soumission", "send", "envoy", "envoi", "apply", "applic",
+    "aplic", "postul", "candidat", "candidar", "bewerb", "sollicit", "solicit", "interes",
+    "express", "simplif", "quick", "easy", "clic", "profil", "share", "partag",
+)  # fmt: skip
+NAME_READ = 1000
 ASK_SENTENCE = "The assistant applying for you needs you on this page."
 PROMPT = """You apply to one job posting for a person, the way the person would, in their own
 browser, with the Playwright tools. Your first message holds the posting, the person's profile
@@ -581,8 +592,10 @@ class ApplySession:
     # aside. `traced` writes its event once.
     step_sent: bool = False
     # A34: since the last traced step act, the run asked for a sign in or an account with
-    # nothing put in any form (`before_a_wall`).
+    # nothing put in any form, on the site of every traced step act (`before_a_wall`).
     walled: bool = False
+    step_hosts: set[str] = field(default_factory=set)  # the page's host of each traced step act
+    step_named: bool = False  # a traced step act's button names an application, or no name read
     traced: Callable[[], Awaitable[None]] | None = None
     chosen_extra: list[dict[str, str]] = field(default_factory=list, repr=False)
     opened: tuple[str, str, str] | None = None  # (step, ref, label) of the list last opened
@@ -788,7 +801,7 @@ class ApplySession:
             return REVIEW_EVALUATE, True
         if self.must_read:
             return "Refused: " + USED, True
-        page, step = self.page, step_of(self.page, self.title)
+        page, step, url = self.page, step_of(self.page, self.title), self.url
 
         async def work() -> tuple[str, bool]:
             paced = name in PACED and (
@@ -809,7 +822,8 @@ class ApplySession:
                 if await self._used(result):
                     return "The act was not done. " + USED, True
                 if self.review and result.get("step_submit"):
-                    await self._step_sent()
+                    pressed = args.get("submit" if name == "browser_type_code" else "ref")
+                    await self._step_sent(url, control(page, pressed)[1])
                 if result.get("error") == "submit_permit" and self.review:
                     # A20: no capability in this mode: the gate clicks it on the person's Confirm.
                     said = REVIEW_CODE_SUBMIT if name == "browser_type_code" else REVIEW_SUBMIT
@@ -856,9 +870,13 @@ class ApplySession:
 
         return await self._guarded(work, told=name != "browser_type_code")
 
-    async def _step_sent(self) -> None:
-        """browserd let a step act on a submit element through (review lease): recorded once."""
+    async def _step_sent(self, url: str, name: str) -> None:
+        """browserd let a step act on a submit element through (review lease): recorded once.
+        A34 keeps the host of the page it was made on (`url`, the host only) and whether the
+        name the snapshot gave its button names an application."""
         self.walled = False
+        self.step_hosts.add(host_of(url))
+        self.step_named = self.step_named or names_application(name)
         if self.step_sent:
             return
         self.step_sent = True
@@ -927,7 +945,7 @@ class ApplySession:
         if key is None:
             self.stopped = "superseded"
             return self._ended()
-        if kind in WALLS and filled == 0:
+        if kind in WALLS and filled == 0 and on_step_sites(self.step_hosts, host):
             self.walled = True
         text, error = await self._wait(key, left)
         if _gave_code(text):
@@ -1826,16 +1844,34 @@ def _finish_review(
 
 def before_a_wall(session: ApplySession, outcome: str | None) -> bool:
     """A34: the run's traced step acts could not have sent the form. Each came before an ask
-    for a sign in or an account at which the run had put nothing in any form (`walled`), and
-    the agent reported failed or closed with no send clicked. A site that sends on a step with
-    nothing typed holds the person's profile, so it does not ask who they are after it. Any
-    other end after a traced step act stays maybe sent (tasks/apply/todo.md, A34's table)."""
+    for a sign in or an account at which the run had put nothing in any form, on the site of
+    every step act's page (`walled`), no step act's button named an application (`step_named`),
+    and the agent reported failed or closed with no send clicked. A site that sends on a step
+    with nothing typed holds the person's profile, so it does not ask who they are after it. Any
+    other end after a traced step act stays maybe sent (tasks/apply/todo.md, A34's table).
+    A step act known from the events only is never cleared here: `prepare` refuses that run
+    (`already_run`, `_clicked_before`)."""
     return (
         session.step_sent
         and session.walled
+        and not session.step_named
         and outcome in ("failed", "posting_closed")
         and session.sent == "no"
     )
+
+
+def on_step_sites(hosts: set[str], host: str) -> bool:
+    """A34: the wall's host has the registrable domain of every traced step act's page; never
+    for a host without one, nor before any step act."""
+    return bool(hosts) and all(domains.same_organisation(one, host) for one in hosts)
+
+
+def names_application(name: str) -> bool:
+    """A34: a step act's button whose name says an application or a send (APPLICATION_WORDS),
+    read folded (case, accents, hidden characters, look alike letters) and glued; a name the
+    snapshot did not give reads as one (fail closed)."""
+    glued = re.sub(r"[^0-9a-z]+", "", fold_seen(name[:NAME_READ]))
+    return not glued or any(word in glued for word in APPLICATION_WORDS)
 
 
 def on_review_lease(db: Session, application: Application) -> bool:
