@@ -76,6 +76,13 @@ request is refused), makes the next request of that start page, and only that on
 LinkedIn's security check (b10/linkedin/checkpoint/challenge/) or its sign in page in place (a
 website search refuses every redirect); any other value clears it. Every other request of the
 start page answers as before.
+
+Apply A33 (api/tests/browser/test_a33_native.py): an aggregator's click redirect, GET
+/api/v1/go/<slug> on any host, answers 302 to the address A33_GO keeps for that slug, as the
+aggregator of 2026-11-30 does (the destination comes from its table, never from the request): the
+employer's invented form on the other host `elsewhere` (a33/form.html), or what a guard refuses
+(the app's own service `client`, a private address, a `file:` address, an off list host whose
+requests are counted). Any other slug answers 410.
 """
 
 import http.server
@@ -130,6 +137,13 @@ B20_SEEN = threading.Condition(J15_LOCK)  # a request logged on a B20 host
 B20_PERSON = threading.Event()  # GET /b20/person: the sign in page's own submit goes
 B20_ATS = "http://ats.b20-hire.test:8080/example-robotics/jobs/42"
 B20_JOB = re.compile(r"/jobs/([0-9]{1,3})")
+A33_GO = {
+    "a33-robot-arm-engineer": "http://elsewhere:8080/a33/form.html?utm_source=jobboard.example",
+    "a33-app": "http://client:8080/",
+    "a33-private": "http://10.0.0.1:8080/",
+    "a33-file": "file:///etc/passwd",
+    "a33-off-list": "http://elsewhere:8080/count/a33-hop",
+}
 # Browser B21 (see the doc): the VIE website's stand in, its addresses and their files.
 B21_HOST = "mon-vie-via.businessfrance.test"
 B21_PAGES = {
@@ -632,6 +646,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return None
         if url.path == "/udp":
             return self.send(json.dumps(DATAGRAMS))
+        if url.path.startswith("/api/v1/go/"):  # A33: an aggregator's click redirect
+            to = A33_GO.get(url.path[len("/api/v1/go/") :])
+            if to is None:
+                return self.send_error(410)
+            self.send_response(302)
+            self.send_header("Location", to)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer-when-downgrade")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
         if url.path == "/redirect":  # a server side 302 (browser B5's allow list test)
             self.send_response(302)
             self.send_header("Location", query.get("to", ["/"])[0])

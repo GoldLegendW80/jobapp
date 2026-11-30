@@ -128,6 +128,19 @@ def host_of(url: object) -> str:
     return host if host and HOST_LOGGED.fullmatch(host) else "unreadable"
 
 
+def main_navigation(request: Any) -> bool:
+    """The request navigates a tab's main frame. A new tab's first request (a link's
+    `target=_blank`, a `window.open`, with noopener or not) comes before its frame exists and
+    Playwright raises on `request.frame`: it is a tab's main frame all the same (A33)."""
+    if not request.is_navigation_request():
+        return False
+    try:
+        frame = request.frame
+    except Exception:
+        return True
+    return frame.parent_frame is None
+
+
 ROUTE_LOGGED = 40  # a discovery's refused requests logged per lease, at most
 
 
@@ -608,10 +621,16 @@ class Tab:
 
     async def _guard(self, route: Any, request: Any) -> None:
         # A navigation of a tab's main frame to a host outside the list (a link, a redirect, a
-        # window.open) never leaves: it is aborted here, and settle() reports it.
-        frame = request.frame if request.is_navigation_request() else None
-        if frame is not None and frame.parent_frame is None and not self.allowed(request.url):
-            self.state.blocked.append(request.url[:200])
+        # window.open) never leaves: it is aborted here, and settle() reports it. This handler
+        # never raises: Playwright keeps a handler's error and throws it at its next call,
+        # whichever tool makes it (A33), and the request would never go on.
+        try:
+            url = str(request.url)
+            off = main_navigation(request) and not self.allowed(url)
+        except Exception:  # unread: refused
+            url, off = "unreadable", True
+        if off:
+            self.state.blocked.append(url[:200])
             await route.abort("blockedbyclient")
             return
         await route.fallback()
@@ -624,10 +643,7 @@ class Tab:
         # hop has left by then (declared: a redirect is seen after it is sent); not while the
         # person holds the input (Tab.held), as the route.
         try:
-            if request.redirected_from is None or not request.is_navigation_request():
-                return
-            frame = request.frame
-            if frame.parent_frame is not None:
+            if request.redirected_from is None or not main_navigation(request):
                 return
             if self.allowed(request.url) and not (
                 self.state.discovery and line.signs_out(request.url) and not self.held()
@@ -637,6 +653,10 @@ class Tab:
             return
         self.state.blocked.append(request.url[:200])
         self.state.stopped_kind = "redirect"
+        try:
+            frame = request.frame
+        except Exception:  # a new tab's first chain: settle() closes the tab off the list
+            return
         asyncio.ensure_future(stop_loading(frame))  # noqa: RUF006  fire and forget, the page owns it
 
     async def guard(self) -> Any:
@@ -939,6 +959,13 @@ async def _run(
 
         if not isinstance(exc, Error):
             raise
+        found = NET_ERROR.search(str(exc))
+        log.warning(
+            "lease %s: browser_navigate failed: %s net=%s",
+            tab.lease_tag,
+            type(exc).__name__,
+            found.group(0) if found else "-",
+        )
         return failure("navigation_failed", "The page did not let this navigation finish.")
 
 
@@ -1028,9 +1055,10 @@ async def navigate(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     result = await pages.navigate(page, args["url"], before_input=before_input)
     if result.get("ok"):
         await tab.pacer.read()
-    elif tab.discovery:
-        # Why a page of a search did not load: the failure, Chromium's net error if it named
-        # one, and the target's host; never its path or query (a person's profile names them).
+    elif tab.discovery or tab.agent:
+        # Why a page of a search or of the apply agent did not load: the failure, Chromium's net
+        # error if it named one, and the target's host; never its path or query (a person's
+        # profile names them).
         found = NET_ERROR.search(str(result.get("detail") or ""))
         log.warning(
             "lease %s: browser_navigate failed: %s net=%s host=%s",
