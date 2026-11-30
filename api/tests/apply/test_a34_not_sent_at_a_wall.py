@@ -94,12 +94,14 @@ def no_ask(*, sent: str = "no") -> Any:
     """A traced step act with nothing filled and no ask after it, then failed with `sent`."""
 
     async def go(session: applier.ApplySession, message: str) -> applier.Ran:
-        await session.navigate(json.loads(message)["posting"]["url"])
+        go.briefs.append(json.loads(message))  # type: ignore[attr-defined]
+        await session.navigate(go.briefs[-1]["posting"]["url"])  # type: ignore[attr-defined]
         await session.interact("browser_click", {"ref": "e6"})
         await session.snapshot()
         session.finish("failed", REPORT, "", sent=sent)
         return applier.Ran(5, 1)
 
+    go.briefs = []  # type: ignore[attr-defined]
     return go
 
 
@@ -150,6 +152,12 @@ def test_the_production_run_ends_failed_with_its_report(
     assert report.value["summary"] == REPORT
     assert site.gate_clicks == []
     assert site.submissions == []
+    # The person's Apply after it is a new application, whose run reads no earlier send.
+    again = ticked(db, person_a)
+    assert again != app_id
+    script = no_ask()
+    go_apply(svc(factory, Wall(), script), again)
+    assert "earlier_send" not in script.briefs[0]
 
 
 @pytest.mark.parametrize("back", [True, False])
