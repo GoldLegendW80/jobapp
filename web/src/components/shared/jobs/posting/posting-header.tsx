@@ -11,10 +11,11 @@ import { PayText } from "../badges";
 import { CriteriaBadge } from "../criteria-badge";
 import { LivenessBadge } from "../liveness-badge";
 import { EditDetailsButton } from "../job-editor/edit-details-button";
+import { PostingChoices } from "./posting-choices";
 
 /**
- * The top of a posting: its title, then the company, the place and the pay on one line, and Chat
- * and Edit details. On its page the title is the page's h1 under the breadcrumb; in the Jobs list's
+ * The top of a posting: its title, then the company, the place and the pay on one line, and Like,
+ * Pass, Chat and Edit details. On its page the title is the page's h1 under the breadcrumb; in the Jobs list's
  * pane, under the Jobs page's h1, it is an h2 and the pane's `actions` come first.
  */
 export function PostingHeader({
@@ -37,6 +38,7 @@ export function PostingHeader({
   const buttons = (
     <>
       {actions}
+      <PostingChoices job={job} />
       <JobChat job={job} />
       <EditDetailsButton job={job} save={save} />
     </>

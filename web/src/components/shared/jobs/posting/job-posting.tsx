@@ -1,6 +1,7 @@
 import { SearchX } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
+import { AdvancedSection } from "@/components/blocks/advanced-section";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
 import { PageBody } from "@/components/blocks/page";
@@ -27,12 +28,16 @@ import { StatusAndFit } from "../job-editor/status-and-fit";
 import { ImportedFields } from "./imported-fields";
 import { PostingContent } from "./posting-content";
 import { PostingFacts } from "./posting-facts";
+import { PostingFitSummary } from "./posting-fit-summary";
 import { PostingHeader } from "./posting-header";
 import { PostingHistory } from "./posting-history";
 import { PostingLiveness } from "./posting-liveness";
 import { PostingMatch } from "./posting-match";
 import { PostingNotices } from "./posting-notices";
 import { ListedNotice } from "./listed-notice";
+
+/** What few people open: the posting's history and what an import brought, folded away. */
+const RARE = "History and imported fields";
 
 /** The rhythm of Page between the header and the body, for the pane that has no Page. */
 const RHYTHM = "flex flex-col gap-6 sm:gap-8";
@@ -77,9 +82,12 @@ export function JobPosting({
 }
 
 /**
- * The posting in the main column: its text, competencies and gaps, the offer from the interview
- * on, then the person's notes, its files and its history. The side rail holds what the person acts with: the application first,
- * the documents, the status and fit, the assessment, then the dates and sources.
+ * In the order of weight: what the posting is (the header, with Like and Pass), why it fits or
+ * not (its notices, then the fit, the blend, career and culture), the application and its
+ * documents (the rail, first on a phone after those), then its text, the career and culture
+ * reading, the offer from the interview on, the person's notes and files; its history and imported
+ * fields are folded away. The rail goes on with the status and fit, the interview, the
+ * assessments, the dates and sources, and whether it is still open.
  */
 function JobDetailView({
   job,
@@ -108,15 +116,16 @@ function JobDetailView({
       />
       <PostingNotices notices={job.notices} />
       <ListedNotice job={job} />
+      <PostingFitSummary job={job} />
       <PageBody
         lead={<ApplySection job={job} />}
         aside={
           <>
             <FollowUpLine jobId={job.id} />
             <PostingDocumentsSection job={job} />
-            <AssessSection job={job} />
-            <InterviewPrepSection job={job} />
             <StatusAndFit job={job} save={save} />
+            <InterviewPrepSection job={job} />
+            <AssessSection job={job} />
             <JobAssessment job={job} />
             <PostingFacts job={job} link={link} />
             <PostingLiveness job={job} />
@@ -129,8 +138,10 @@ function JobDetailView({
         <OfferNotesSection job={job} />
         <NotesEditor key={job.id} job={job} save={save} />
         <FilesSection jobId={job.id} files={job.files} />
-        <PostingHistory job={job} />
-        {legacy.length > 0 ? <ImportedFields fields={legacy} /> : null}
+        <AdvancedSection title={RARE}>
+          <PostingHistory job={job} />
+          {legacy.length > 0 ? <ImportedFields fields={legacy} /> : null}
+        </AdvancedSection>
       </PageBody>
     </article>
   );
