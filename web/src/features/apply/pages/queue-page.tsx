@@ -1,8 +1,9 @@
-import { Inbox } from "lucide-react";
+import { Inbox, Settings2 } from "lucide-react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
+import { KeyFigure } from "@/components/blocks/key-figure";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { Page, PageBody } from "@/components/blocks/page";
@@ -14,6 +15,8 @@ import { useTitle } from "@/hooks/use-title";
 import { ApplicationBrowsers } from "../components/application-browsers";
 import { ApproveAll } from "../components/approve-all";
 import { CancelAll } from "../components/cancel-all";
+import { EndedApplications } from "../components/ended-applications";
+import { GroupTitle } from "../components/group-title";
 import { serverOffset } from "../helpers/full-auto-state";
 import { FullAutoSummary } from "../components/full-auto-summary";
 import { FollowUps } from "../components/follow-ups";
@@ -21,7 +24,9 @@ import type { QueueItem } from "../api/queue-api";
 import { useQueue } from "../api/use-queue";
 import { QueueCard } from "../components/queue-card";
 import { isWaiting } from "../helpers/queue-state";
+import { endedOf } from "../helpers/queue-groups";
 import { useApplySettings } from "../api/use-apply-settings";
+import { useRecentApplications } from "../api/use-recent-applications";
 
 /** The api answers at most this many items. */
 const QUEUE_MAX = 200;
@@ -38,11 +43,11 @@ export const FULL_AUTO_INTRO =
 
 /**
  * /applications, Applications (SPEC-apply.md, "Frontend"): the person's applications (of a Like
- * or of an Apply click), those waiting for the person first, then those under way, each group a
- * section of item cards across the page's width, the live view of each one the assistant works on
- * in the person's browser above those under way. The page reads the queue again by itself while
- * something is under way, and keeps the app shell's count in step. With Full auto, its day so far
- * comes first.
+ * or of an Apply click), in three groups with their counts first as key figures: Waiting for you,
+ * each card's sentence of what happened and its one action; Under way, with the live view of each
+ * one the assistant works on in the person's browser and each one's place in line; then, after
+ * Full auto's day and the follow ups, Ended. The page reads the queue again by itself while
+ * something is under way, and keeps the app shell's count in step.
  */
 export function QueuePage() {
   useTitle("Applications");
@@ -55,6 +60,8 @@ export function QueuePage() {
   const items = query.data?.items ?? [];
   const waiting = items.filter(isWaiting);
   const underWay = items.filter((item) => !isWaiting(item));
+  const recent = useRecentApplications();
+  const ended = query.data && recent.data ? endedOf(recent.data, items) : null;
   // A card that left the queue by a click hands the focus to the page's title.
   const leave = useCallback(() => {
     title.current?.focus();
@@ -78,9 +85,23 @@ export function QueuePage() {
             {fullAuto ? ` ${FULL_AUTO_INTRO}` : null}
           </span>
         }
+        actions={
+          <Button asChild variant="outline">
+            <Link to="/settings/applications">
+              <Settings2 aria-hidden="true" />
+              Application settings
+            </Link>
+          </Button>
+        }
       />
       <PageBody>
-        <FullAutoSummary on={fullAuto} />
+        {query.data ? (
+          <QueueFigures
+            waiting={waiting.length}
+            underWay={underWay.length}
+            ended={ended?.length ?? null}
+          />
+        ) : null}
         {query.isPending ? (
           <LoadingCard>Loading your queue</LoadingCard>
         ) : query.isError && query.data === undefined ? (
@@ -106,7 +127,13 @@ export function QueuePage() {
             ) : (
               <>
                 <QueueSection
-                  title={`Waiting for you (${waiting.length})`}
+                  title={
+                    <GroupTitle
+                      label="Waiting for you"
+                      count={waiting.length}
+                    />
+                  }
+                  description="Each one says what happened and what you can do."
                   empty="Nothing waits for you."
                   items={waiting}
                   onLeave={leave}
@@ -116,7 +143,10 @@ export function QueuePage() {
                   <ApproveAll items={waiting} unsaved={unsaved} />
                 </QueueSection>
                 <QueueSection
-                  title={`Under way (${underWay.length})`}
+                  title={
+                    <GroupTitle label="Under way" count={underWay.length} />
+                  }
+                  description="The app works on these by itself. You can cancel one until it is sent."
                   empty="Nothing is under way."
                   items={underWay}
                   onLeave={leave}
@@ -135,7 +165,9 @@ export function QueuePage() {
             )}
           </>
         )}
+        <FullAutoSummary on={fullAuto} />
         <FollowUps />
+        {query.data ? <EndedApplications queued={items} /> : null}
       </PageBody>
     </Page>
   );
@@ -144,6 +176,7 @@ export function QueuePage() {
 /** One group of the queue, its applications as item cards; `children` come before them. */
 function QueueSection({
   title,
+  description,
   empty,
   items,
   onLeave,
@@ -151,7 +184,8 @@ function QueueSection({
   onUnsaved,
   children,
 }: {
-  title: string;
+  title: ReactNode;
+  description: string;
   empty: string;
   items: QueueItem[];
   onLeave: () => void;
@@ -160,7 +194,7 @@ function QueueSection({
   children?: ReactNode;
 }) {
   return (
-    <Section title={title}>
+    <Section title={title} description={description}>
       {children}
       {items.length > 0 ? (
         <ul className="flex flex-col gap-4">
@@ -179,5 +213,33 @@ function QueueSection({
         <p className="text-sm text-muted-foreground">{empty}</p>
       )}
     </Section>
+  );
+}
+
+/** The count of each group at a glance; Ended once the person's applications are read. */
+function QueueFigures({
+  waiting,
+  underWay,
+  ended,
+}: {
+  waiting: number;
+  underWay: number;
+  ended: number | null;
+}) {
+  return (
+    <div className="grid grid-cols-3 gap-2 sm:gap-4 [&_[data-slot=key-figure]]:px-3 sm:[&_[data-slot=key-figure]]:px-[1.125rem]">
+      <KeyFigure label="Waiting for you" value={waiting} />
+      <KeyFigure label="Under way" value={underWay} />
+      <KeyFigure
+        label="Ended"
+        value={
+          ended ?? (
+            <span className="text-base font-normal text-muted-foreground">
+              Not read yet
+            </span>
+          )
+        }
+      />
+    </div>
   );
 }
