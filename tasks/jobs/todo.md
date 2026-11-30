@@ -553,3 +553,17 @@ Owns: `reader._readable` (and through it `_unread`, `_stale`, `bind_postings`, `
 Decided by the build: no migration, the postings already read as a title keep their `read_at` and languages until `service.page_text` (a page read or the pasted text) resets the reading and the attempts; `match._ratable` keeps its meaning (it already left them out) and `match.bind` now gets the rule from `_readable` alone.
 
 Acceptance: the issue's items (`test_j44_reader_leaves_listed.py`, the whole `api/tests/jobs`). Measure after the deploy: on the next search, the reader's runs are given no posting whose text is its card's line.
+
+### J46: an Arbeitnow answer escaped once with a real tag is stored without its tags
+
+Found on 2026-11-30 on the postings stored by the manual search of 10:24 (production aaf7eea6, issue [#927](https://github.com/GoldLegendW80/jobapp/issues/927)): their text showed about 30 tags as words ("We do not sponsor visas.</li>"), the opening `<h1>` cut. Cause: J39 decides the double escape on the answer (`escaped_twice`: an escaped tag of the block list and no real tag). An answer that is its HTML escaped once with one real tag anywhere in it (a `<br />`, a link) is not that, so it was converted once the plain way: its escaped tags became words and nothing converted them again. The pass over old postings (`repair`) handles the shape, but it walks once per worker start (`State.done`), so postings stored after the walk were never repaired. Spec: [SPEC-jobs, Text as a reader sees it](../../SPEC-jobs.md#text-as-a-reader-sees-it-jobs-j39-877). Branch `jobs/J46-arbeitnow-tags-as-words`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J46 | #927 | `arbeitnow.text_of` repairs what its own conversion left as the failed shape (`mended`), by the pass's rule (`converted_whole`, shared with `repair`): no word lost, else the text stays as converted | S | none | none | 1 |
+
+Owns: `api/app/jobs/feeds/arbeitnow.py`, `api/tests/jobs/test_j46_arbeitnow_tags.py`, the Arbeitnow line of SPEC-jobs.md.
+
+Decided by the build: the family is "the conversion's result is the failed shape", not the one quoted text, so any way an answer ends with literal block tags is covered; the repair reads what the conversion reads (200,000 characters), not the 50,000 kept; a text the second conversion would change a word of (an escaped `<Word>` in it) stays as converted. The pass is unchanged: it already repairs the stored text of this shape, and a worker restart (a deploy) walks again. The notices of a repaired posting are computed again from its new text by the pass; an Arbeitnow repair also resets the posting's `read_at` and attempts in the same statement (the J44 reset), so the reader reads the clean text again and its stored quotes (`languages`) lose their tags, about one reading of the person's credential per repaired posting (`match` is rated again through its digest); another source's J39 rewrite keeps its reading.
+
+Acceptance: the issue's items (`test_j46_arbeitnow_tags.py`, the whole `api/tests/jobs`). Measure after the deploy: the Arbeitnow postings left with a block tag, counted in the pass's log line.
