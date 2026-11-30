@@ -90,6 +90,8 @@ export function BarChart({
           />
           <ChartTooltip
             cursor={false}
+            // The tooltip rides in the margin above the bars, never over a neighbour.
+            position={{ y: 4 }}
             defaultIndex={highlight}
             content={(props: TooltipContentProps) => (
               <Tip {...props} valueName={valueName} partName={partName} />

@@ -43,13 +43,13 @@ export function DeckControls({
       className="flex items-start justify-center gap-8 sm:gap-10"
     >
       {hasCard ? (
-        <div className="flex flex-col items-center gap-1.5">
+        <div className="flex flex-col items-center gap-1">
           <Button
             id={passId}
             variant="outline"
             className={cn(
               ROUND,
-              "size-[4.5rem] border bg-card text-destructive shadow-sm hover:bg-secondary hover:text-destructive sm:size-20",
+              "size-16 border bg-card text-destructive shadow-sm hover:bg-secondary hover:text-destructive sm:size-20",
             )}
             aria-label={WORDING.pass}
             aria-keyshortcuts="ArrowLeft"
@@ -91,7 +91,7 @@ export function DeckControls({
             id={likeId}
             className={cn(
               ROUND,
-              "size-[4.5rem] bg-brand text-brand-foreground shadow-md shadow-brand/30 hover:bg-brand/90 hover:shadow-lg hover:shadow-brand/40 sm:size-20",
+              "size-16 bg-brand text-brand-foreground shadow-md shadow-brand/30 hover:bg-brand/90 hover:shadow-lg hover:shadow-brand/40 sm:size-20",
             )}
             aria-label={WORDING.like}
             aria-keyshortcuts="ArrowRight"

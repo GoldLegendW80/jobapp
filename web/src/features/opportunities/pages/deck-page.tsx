@@ -244,7 +244,7 @@ export function DeckPage() {
                     onMore={() => {
                       setMoreOpen(true);
                     }}
-                    className="h-[27rem] w-full sm:h-[37rem]"
+                    className="h-[clamp(20rem,calc(100dvh-34rem),27rem)] w-full sm:h-[37rem]"
                   >
                     <DeckScene
                       scene="Reaction"
@@ -296,7 +296,7 @@ export function DeckPage() {
                 </div>
               )}
               {top || last ? (
-                <div className="mt-4 w-full">
+                <div className="mt-2 w-full sm:mt-4">
                   <DeckControls
                     hasCard={Boolean(top)}
                     canUndo={Boolean(last)}
@@ -313,7 +313,7 @@ export function DeckPage() {
                 </div>
               ) : null}
               {top ? (
-                <div className="mt-4 w-full">
+                <div className="mt-2 w-full sm:mt-4">
                   <AfterLike mode={deck.mode} />
                 </div>
               ) : null}

@@ -63,40 +63,47 @@ export function NeedsYouCard({ now }: { now: number }) {
         </p>
       ) : null}
       {waiting.length || failed.length ? (
-        <ul aria-label="What needs you" className="flex flex-col divide-y">
-          {waiting.slice(0, ROWS).map((item) => (
-            <WaitingRow key={item.id} item={item} />
-          ))}
-          {failed.slice(0, ROWS).map((run) => (
-            <Row
-              key={run.id}
-              icon={CircleX}
-              title={`${run.workflow_title} failed`}
-              detail={[
-                run.subject?.words,
-                formatDateTime(run.finished_at ?? run.created_at),
-              ]
-                .filter(Boolean)
-                .join(", ")}
-              pill={<StatusPill tone="danger">Failed</StatusPill>}
-              action={
-                <Button asChild variant="outline" className="h-11">
-                  <Link to={`/activity/runs/${run.id}`}>
-                    See why{" "}
-                    <span className="sr-only">{run.workflow_title} failed</span>
-                  </Link>
-                </Button>
-              }
-            />
-          ))}
-          {failed.length > ROWS ? (
-            <li className="py-3 text-sm">
-              <Link to="/activity" className="underline underline-offset-4">
-                {failed.length - ROWS} more failed runs in Activity
-              </Link>
-            </li>
-          ) : null}
-        </ul>
+        <div className="@container">
+          <ul
+            aria-label="What needs you"
+            className="grid gap-x-10 @4xl:grid-cols-2"
+          >
+            {waiting.slice(0, ROWS).map((item) => (
+              <WaitingRow key={item.id} item={item} />
+            ))}
+            {failed.slice(0, ROWS).map((run) => (
+              <Row
+                key={run.id}
+                icon={CircleX}
+                title={`${run.workflow_title} failed`}
+                detail={[
+                  run.subject?.words,
+                  formatDateTime(run.finished_at ?? run.created_at),
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                pill={<StatusPill tone="danger">Failed</StatusPill>}
+                action={
+                  <Button asChild variant="outline" className="h-11">
+                    <Link to={`/activity/runs/${run.id}`}>
+                      See why{" "}
+                      <span className="sr-only">
+                        {run.workflow_title} failed
+                      </span>
+                    </Link>
+                  </Button>
+                }
+              />
+            ))}
+            {failed.length > ROWS ? (
+              <li className="py-3 text-sm">
+                <Link to="/activity" className="underline underline-offset-4">
+                  {failed.length - ROWS} more failed runs in Activity
+                </Link>
+              </li>
+            ) : null}
+          </ul>
+        </div>
       ) : null}
     </TitledCard>
   );
@@ -138,7 +145,7 @@ function Row({
   action: ReactNode;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b py-3 first:pt-0 last:border-b-0 last:pb-0 @4xl:nth-last-2:border-b-0 @4xl:nth-last-2:pb-0 @4xl:nth-[2]:pt-0">
       {Icon ? (
         <Icon aria-hidden="true" className="size-5 shrink-0 text-destructive" />
       ) : null}

@@ -23,7 +23,7 @@ export function AfterLike({ mode }: { mode: Mode }) {
       aria-labelledby={id}
       data-testid="deck-after-like"
       className={cn(
-        "mx-auto flex w-full max-w-[26rem] items-start gap-3 rounded-xl border px-4 py-3",
+        "mx-auto flex w-full max-w-[26rem] items-start gap-3 rounded-xl border px-4 py-2.5 sm:py-3",
         mode === "full_auto" ? "border-brand bg-brand/15" : "bg-card",
       )}
     >
@@ -33,7 +33,7 @@ export function AfterLike({ mode }: { mode: Mode }) {
       <span
         aria-hidden="true"
         className={cn(
-          "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full",
+          "mt-0.5 hidden size-8 shrink-0 min-[400px]:flex items-center justify-center rounded-full",
           mode === "full_auto"
             ? "bg-brand text-brand-foreground"
             : "bg-secondary text-secondary-foreground",
@@ -43,7 +43,9 @@ export function AfterLike({ mode }: { mode: Mode }) {
       </span>
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-[15px] font-semibold">{MODE_HEADLINES[mode]}</p>
-        <p className="text-sm text-muted-foreground">{MODE_SENTENCES[mode]}</p>
+        <p className="text-[13px] leading-snug text-muted-foreground sm:text-sm">
+          {MODE_SENTENCES[mode]}
+        </p>
         <Link
           to="/settings/applications"
           className="w-fit text-sm font-medium underline underline-offset-4 hover:text-foreground"
