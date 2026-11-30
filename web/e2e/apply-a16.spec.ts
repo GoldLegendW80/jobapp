@@ -313,19 +313,9 @@ test("unknown questions and expired sign-in go to review, company links use thei
   expect(await accepted()).toHaveLength(3);
 });
 
-test("a checkpoint pauses LinkedIn for seven days and moves held work to review", async () => {
-  const heldJob = await posting(4100000109),
-    checkpoint = await posting(4100000110, "checkpoint");
-  expect(
-    (
-      await page.request.post(`/api/postings/${heldJob}/like`, {
-        headers: CSRF,
-      })
-    ).status(),
-  ).toBe(201);
-  await expect
-    .poll(async () => (await latest(heldJob)).state, { timeout: FILL })
-    .toBe("held");
+test("a checkpoint pauses LinkedIn for seven days and the card says the form needs the person", async () => {
+  // The move of held work to review is tested in api/tests/apply/test_a16_linkedin.py::test_checkpoint_commits_seven_day_pause_and_moves_held_to_review.
+  const checkpoint = await posting(4100000110, "checkpoint");
   expect(
     (
       await page.request.post(`/api/postings/${checkpoint}/like`, {
@@ -336,10 +326,6 @@ test("a checkpoint pauses LinkedIn for seven days and moves held work to review"
   await expect
     .poll(async () => (await latest(checkpoint)).needs, { timeout: FILL })
     .toBe("linkedin_paused");
-  expect(await latest(heldJob)).toMatchObject({
-    state: "ready",
-    mode: "review",
-  });
   const read = await page.request.get("/api/browser/linkedin");
   const state = (await read.json()) as {
     allowed: boolean;
@@ -352,19 +338,6 @@ test("a checkpoint pauses LinkedIn for seven days and moves held work to review"
   expect(await accepted()).toHaveLength(3);
   await page.goto("/applications");
   const waiting = page.getByRole("region", { name: /^Waiting for you/ });
-  const returned = waiting.getByRole("article", {
-    name: `${person.posting.title} 4100000109`,
-    exact: true,
-  });
-  await expect(returned).toContainText(
-    "Filled and waiting for your approval. Nothing is sent until you approve.",
-  );
-  await expect(returned).toContainText(
-    "Why it came back: LinkedIn is paused for a week after a security check. Nothing was sent.",
-  );
-  await expect(
-    returned.getByRole("button", { name: "Review the answers", exact: true }),
-  ).toBeVisible();
   const stopped = waiting.getByRole("article", {
     name: `${person.posting.title} 4100000110`,
     exact: true,

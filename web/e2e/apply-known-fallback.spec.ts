@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { waitForPostingDocuments } from "./apply-document-helpers";
+import { giveBackBrowser, takeOwnBrowser } from "./apply-a32-helpers";
 import { atsFormsUrl, stub, type Submission } from "./apply-helpers";
 import {
   CSRF,
@@ -356,6 +357,11 @@ test("a first Full auto Like of the hosted fallback is no rehearsal, and a Cance
       })
     ).status(),
   ).toBe(201);
+  // The fill holds the browser: the person's own session then keeps the submit lease out.
+  await expect
+    .poll(async () => (await latest(page, job.id)).state, { timeout: FILL })
+    .toBe("filling");
+  await takeOwnBrowser(page.request);
   await expect
     .poll(async () => (await latest(page, job.id)).state, { timeout: FILL })
     .toBe("held");
@@ -369,6 +375,10 @@ test("a first Full auto Like of the hosted fallback is no rehearsal, and a Cance
       })
     ).status(),
   ).toBe(200);
+  await giveBackBrowser(page.request);
+  expect(await latest(page, job.id)).toMatchObject({ state: "cancelled" });
+  // One more apply tick (30 s) after the browser is free: still nothing of this job.
+  await page.waitForTimeout(31_000);
   expect(await latest(page, job.id)).toMatchObject({ state: "cancelled" });
   expect(await sent()).toHaveLength(1);
   const settings = (await (

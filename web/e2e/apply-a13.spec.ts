@@ -8,6 +8,7 @@ import {
 
 import { waitForPostingDocuments } from "./apply-document-helpers";
 import { atsFormsUrl, stub } from "./apply-helpers";
+import { giveBackBrowser, takeOwnBrowser } from "./apply-a32-helpers";
 import {
   CSRF,
   addPosting,
@@ -129,6 +130,16 @@ async function like(keys: Key[]) {
   ).toBeVisible();
 }
 
+async function applicationOf(key: Key) {
+  const read = await page.request.get(
+    `/api/applications?posting_id=${postings[key]}&limit=1`,
+  );
+  const { items } = (await read.json()) as {
+    items: Array<{ id: string; state: string; mode: string }>;
+  };
+  return items[0] ?? { id: "", state: "absent", mode: "" };
+}
+
 const accepted = async () =>
   (await stub.submissions()).filter(
     (one) => one.ats === "greenhouse" && one.accepted,
@@ -223,7 +234,11 @@ test("Full auto is turned on in Settings after it says what a Like then does, an
 
 test("the first Like is decided and submitted exactly once, with no rehearsal and no hold", async () => {
   await like(["submitted"]);
-  await expect(cardOf("submitted")).toHaveCount(0, { timeout: FILL_MS });
+  await expect
+    .poll(async () => (await applicationOf("submitted")).state, {
+      timeout: FILL_MS,
+    })
+    .toBe("submitted");
   const sent = await accepted();
   expect(sent.map((one) => [one.job, one.variant])).toEqual([
     [FORMS.submitted.job, "plain"],
@@ -262,6 +277,18 @@ test("a Like cancelled right after its decision, on a phone by keyboard, never r
   await like(["cancelled"]);
   await page.setViewportSize(PHONE);
   const card = cardOf("cancelled");
+  // The fill holds the browser: the person's own session then keeps the submit lease out.
+  await expect
+    .poll(async () => (await applicationOf("cancelled")).state, {
+      timeout: FILL_MS,
+    })
+    .toBe("filling");
+  await takeOwnBrowser(page.request);
+  await expect
+    .poll(async () => (await applicationOf("cancelled")).state, {
+      timeout: FILL_MS,
+    })
+    .toBe("held");
   await expect(card).toContainText(
     "Full auto checks everything once more, then submits it now.",
     { timeout: FILL_MS },
@@ -284,13 +311,16 @@ test("a Like cancelled right after its decision, on a phone by keyboard, never r
     page.getByText("Cancelled. Nothing was sent.").first(),
   ).toBeVisible();
   await expect(card).toHaveCount(0);
-  const read = await page.request.get(
-    `/api/applications?posting_id=${postings.cancelled}&limit=1`,
-  );
-  const { items } = (await read.json()) as {
-    items: Array<{ state: string; mode: string }>;
-  };
-  expect(items[0]).toMatchObject({ state: "cancelled", mode: "full_auto" });
+  await giveBackBrowser(page.request);
+  expect(await applicationOf("cancelled")).toMatchObject({
+    state: "cancelled",
+    mode: "full_auto",
+  });
+  // One more apply tick (30 s) after the browser is free: still nothing of this job.
+  await page.waitForTimeout(31_000);
+  expect(await applicationOf("cancelled")).toMatchObject({
+    state: "cancelled",
+  });
   const sent = await accepted();
   expect(sent.map((one) => one.job)).toEqual([FORMS.submitted.job]);
   expect(sent.filter((one) => one.job === FORMS.cancelled.job)).toEqual([]);
