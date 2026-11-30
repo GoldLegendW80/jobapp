@@ -11,10 +11,12 @@ import html
 import uuid
 
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.jobs import visible_pass
+from app.jobs import reader, visible_pass
 from app.jobs.feeds import arbeitnow, plain_text
+from app.jobs.models import Job
 from app.jobs.visible_text import visible
 from tests.jobs.test_j39_pass import add, person, row_of, walk  # noqa: F401
 
@@ -123,3 +125,43 @@ def test_the_pass_repairs_a_stored_text_of_this_shape_and_leaves_one_it_cannot_m
     assert "<" not in row_of(factory, whole)["posting_text"]
     assert row_of(factory, kept) == before
     assert state.left == {kept: "loses_words"}
+
+
+def unread(factory: sessionmaker[Session]) -> set[uuid.UUID]:
+    with factory() as db:
+        return set(db.scalars(sa.select(Job.id).where(reader._unread())))
+
+
+def quoted(factory: sessionmaker[Session], job_id: uuid.UUID) -> None:
+    """The reader's stored quote of the posting, with the tag the old text held."""
+    languages = {"written_in": "en", "asked": [{"language": "en", "quote": "visas.</li>"}]}
+    with factory() as db, db.begin():
+        db.execute(
+            sa.update(Job).where(Job.id == job_id).values(languages=languages),
+            execution_options={"synchronize_session": False},
+        )
+
+
+def test_an_arbeitnow_repair_gives_a_read_posting_to_the_reader_again(
+    factory: sessionmaker[Session],
+    person: uuid.UUID,  # noqa: F811
+) -> None:
+    repaired = add(factory, person, stored_before(), source="arbeitnow", read_attempts=1)
+    never_read = add(
+        factory, person, stored_before(), source="arbeitnow", read_at=None, read_attempts=0
+    )
+    other = add(factory, person, stored_before(), source="example-board", read_attempts=1)
+    left = add(factory, person, plain_text(lossy_answer()), source="arbeitnow", read_attempts=1)
+    quoted(factory, repaired)
+    assert unread(factory) == {never_read}
+    kept = {job_id: row_of(factory, job_id) for job_id in (other, left)}
+    assert walk(factory) == 2
+    after = row_of(factory, repaired)
+    assert "<" not in after["posting_text"]
+    assert after["read_at"] is None
+    assert after["read_attempts"] == 0
+    assert unread(factory) == {repaired, never_read}
+    assert row_of(factory, never_read)["read_at"] is None
+    assert row_of(factory, never_read)["read_attempts"] == 0
+    for job_id, before in kept.items():
+        assert row_of(factory, job_id) == before
