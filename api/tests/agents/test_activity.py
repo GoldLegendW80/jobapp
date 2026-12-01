@@ -197,7 +197,11 @@ RECORDING = {
     "app/agents/chat.py": {("job_chat", "message")},
     "app/agents/operator.py": {("assess", "with_agent")},
     "app/apply/agent.py": {("application", "apply"), ("application", "like")},
-    "app/apply/applier.py": {("application", "apply")},
+    "app/apply/applier.py": {
+        ("application", "apply"),
+        ("application", "like"),
+        ("application", "like_review"),
+    },
     "app/apply/followup_service.py": {("follow_up", "draft")},
     "app/apply/site_profile.py": {("site_profile", "site")},
     "app/documents/chat.py": {("document_chat", "chat")},

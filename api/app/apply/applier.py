@@ -56,6 +56,13 @@ agent reads the page before its next act, and a confirmation the person reached 
 the agent on a submit element is recorded as sent by the person (SENT_BY_PERSON). An A19
 question left from before (`agent:question:<n>`) still answers and resumes.
 
+A browser lost before any send (A38, issue #965): a run whose lease ended under it, whose
+browserd could not be reached, or whose last page did not load before the agent reported failed,
+goes back to `queued` as an adapter's fill does before the click (`failures.after_failure`: 2
+retries, after 10 and 60 minutes, the same `retry` event), then ends `failed`; only when nothing
+may have been sent (`lost_before_send`: no arm, no traced step act, no confirmation, no send the
+agent said, no take over by the person, no earlier possible send). An armed run stays maybe sent.
+
 Pacing (the owner, 2026-11-05: "you can add a random pacing to feel more like human like between
 3 to 8 seconds."): between two of the agent's acts on the page, a pause drawn in PACE_S each time,
 counted from the end of the previous act (its snapshot returned); reads are not paced.
@@ -634,6 +641,9 @@ class ApplySession:
     use_untold: bool = False  # an ask's begin could not say whether they did (an older browserd)
     must_read: bool = False  # since then, no act before a snapshot
     sent: str = ""  # apply_done's word on a send clicked (SENT_WORDS)
+    # A38: the error of the last act's answer when a page did not load (NAVIGATION_LOST), else
+    # "": a run the agent then reports failed is retried as an adapter's fill is.
+    lost: str = ""
     run_until: float | None = None  # `monotonic` at the run's time limit (WALL_TIME_S)
     # The code the person gave is on the lease until browserd types or drops it: no message
     # reaches the agent meanwhile (`_told`, `_code_used`).
@@ -863,6 +873,8 @@ class ApplySession:
                     self.last_act = self.monotonic()
             self.acts += 1
             await self._code_used(name, result)
+            said = result.get("error")
+            self.lost = str(said) if not result.get("ok") and said in NAVIGATION_LOST else ""
             if not result.get("ok"):
                 message = plain(result.get("message"), 300)
                 return json.dumps({"error": result.get("error"), "message": message}), True
@@ -1208,6 +1220,7 @@ class Brief:
     pdfs: dict[str, bytes] = field(repr=False, default_factory=dict)
     review: bool = False  # A20: Review first's run (the box ticked)
     posting: dict[str, Any] = field(repr=False, default_factory=dict)
+    trigger: str = "apply"  # A38: the application's origin in Activity (`origin`)
 
 
 def runs_agent(db: Session, application: Application) -> bool:
@@ -1260,6 +1273,10 @@ def _last(db: Session, application: Application, kind: str, **data: str) -> int 
 SENT_KINDS = ("agent_submit", STEP_SENT, "gate_submit", SAID_SENT_EVENT)
 # A35: the arm of a run whose lease sent nothing since it (`sent_nothing`): no longer a send.
 SENT_NOTHING_EVENT = "agent_sent_nothing"
+# A38: a run that lost its browser before any send, by its stop code, and the code of
+# `failures.RETRYABLE` its retry counts as; a page that did not load, by the act's answer.
+LOST = {"lease_ended": "ended", "unavailable": "unavailable"}
+NAVIGATION_LOST = frozenset({"navigation_failed", "navigation_timeout"})
 
 
 def _last_sent(db: Session, application: Application, kind: str) -> int | None:
@@ -1398,6 +1415,7 @@ def prepare(
         pdfs,
         review,
         {"title": posting.title, "company": posting.company, "url": application.form_url},
+        origin(db, application),
     )
 
 
@@ -1820,7 +1838,7 @@ def finish(
         run._event(db, application, "needs_person", now, needs=QUESTION)
         return State.needs_person.value
     code = session.stopped or ran.stopped or "agent_failed"
-    if code == "busy" and (queued := _requeue(db, application, now)) is not None:
+    if (queued := _retried(db, application, session, outcome, code, now)) is not None:
         return queued
     run._end(db, application, State.failed, code, now)
     return State.failed.value
@@ -1895,7 +1913,7 @@ def _finish_review(
         run._end(db, application, State.posting_closed, "posting_closed", now)
         return State.posting_closed.value
     code = session.stopped or ran.stopped or "agent_failed"
-    if code == "busy" and (queued := _requeue(db, application, now)) is not None:
+    if (queued := _retried(db, application, session, outcome, code, now)) is not None:
         return queued
     run._end(db, application, State.failed, code, now)
     return State.failed.value
@@ -2060,18 +2078,117 @@ def _taken(db: Session, application: Application) -> bool:
     return other is not None
 
 
-def _requeue(db: Session, application: Application, now: datetime) -> str | None:
-    """`busy` (the person's agents runs are all taken, or the browser): `queued` again after
-    the retry delays' wait, as a fill's retry (A10a); None once they ran out."""
+def _retried(
+    db: Session,
+    application: Application,
+    session: ApplySession,
+    outcome: str | None,
+    code: str,
+    now: datetime,
+) -> str | None:
+    """A `failed` end that is retried as an adapter's fill is (A10a): `busy` (the person's agent
+    runs are all taken, or the browser), and a browser lost before any send (A38,
+    `lost_before_send`). None when it ends `failed`."""
+    if code == "busy":
+        return _requeue(db, application, now)
+    lost = lost_before_send(db, application, session, outcome)
+    if lost is None or not _click_holds(application, now):
+        return None
+    return _requeue(db, application, now, session.stopped or session.lost, lost)
+
+
+def _click_holds(application: Application, now: datetime) -> bool:
+    """A38: One click Apply's click, on which the agent sends by itself, is still valid at the
+    longest retry's time (`direct.CLICK_VALID`, as the gate reads it); a Full auto Like and a
+    Review first item are read again by the gate before any click."""
+    from app.apply import direct, failures
+
+    if application.mode is not Mode.direct:
+        return True
+    latest = now + timedelta(seconds=max(failures.retry_delays(), default=0))
+    return latest < application.created_at + direct.CLICK_VALID
+
+
+def lost_before_send(
+    db: Session, application: Application, session: ApplySession, outcome: str | None
+) -> str | None:
+    """A38: the run lost its browser before anything may have been sent: the code of
+    `failures.RETRYABLE` it is retried under, else None. Lost: the lease ended under the run
+    (`lease_ended`: a crash ends it `browser_crashed`, a stalled CDP connection too, and the
+    api reads `ended`), browserd could not be reached (`unavailable`), or the last act's page did
+    not load (NAVIGATION_LOST) and the agent then reported failed with no send clicked. Before
+    any send: the run never armed (no `agent_submit`, A19), traced no step act (A20; A34's
+    `before_a_wall` never clears one for a retry), read no confirmation, its agent said no
+    send (`sent` empty or no), the person never took the browser (they may have sent it
+    themselves), no question is left, and no earlier run of the application acted on a control
+    that may have sent it (`_sent`: A35's void arm aside). Anything else stays as it ends today."""
+    if session.stopped in LOST:
+        lost = LOST[session.stopped]
+    elif outcome == "failed" and session.sent == "no" and session.lost in NAVIGATION_LOST:
+        lost = session.lost
+    else:
+        return None
+    sent = (
+        session.armed
+        or session.sent_seen
+        or session.step_sent
+        or session.clicked
+        or confirmed(session)
+        or session.sent not in ("", "no")
+        or session.used
+        or session.use_untold
+        or session.question is not None
+    )
+    if sent or application.state is not State.filling:
+        return None
+    if stepped(db, application) or _sent(db, application) is not None:
+        return None
+    return lost
+
+
+def _requeue(
+    db: Session,
+    application: Application,
+    now: datetime,
+    code: str = "busy",
+    failure: str = "unavailable",
+) -> str | None:
+    """`queued` again after the retry delays' wait, as a fill's retry (A10a), with the run's
+    `code` (A38: the run's stop, or the page's error) and the `failure` of `failures.RETRYABLE`
+    it counts as; None once they ran out."""
     from app.apply import failures, run
 
-    to, waited = failures.after_failure(application, "unavailable", now, failures.retry_delays())
+    to, waited = failures.after_failure(application, failure, now, failures.retry_delays())
     if to is State.failed:
         return None
     states.move(application, State.queued, now)
-    application.needs, application.error_code = failures.RETRY, "busy"
-    run._event(db, application, "retry", now, needs=failures.RETRY, code="busy", **waited)
+    application.needs, application.error_code = failures.RETRY, code
+    run._event(db, application, "retry", now, needs=failures.RETRY, code=code, **waited)
     return State.queued.value
+
+
+def origin(db: Session, application: Application) -> str:
+    """A38: how the application began, as an Activity trigger (`workflows.TRIGGERS`): a Like
+    with Full auto on (`like`), a Like in Review first (`like_review`), else the person's click
+    on Apply (`apply`). The Like's event says the mode it was given in; a Full auto item the
+    agent filled stays the Like's after it went to Review first."""
+    from app.apply import confirm
+    from app.apply.models import ApplicationEvent
+
+    liked = db.scalar(
+        sa.select(ApplicationEvent.data["mode_after_like"].astext)
+        .where(
+            ApplicationEvent.application_id == application.id,
+            ApplicationEvent.user_id == application.user_id,
+            ApplicationEvent.kind == "liked",
+        )
+        .limit(1)
+    )
+    if application.mode is Mode.full_auto or liked == Mode.full_auto.value:
+        return "like"
+    if confirm._marked(db, application, confirm.FULL_AUTO_EVENT):
+        return "like"
+    return "like_review" if liked is not None else "apply"
 
 
 def still_runs(db: Session, application_id: uuid.UUID) -> bool:
@@ -2753,7 +2870,12 @@ async def apply(services: Services, application_id: uuid.UUID) -> str:
             alive=alive,
             review=brief.review,
             traced=lambda: db(lambda s: step_sent(s, application_id, fill.clock())),
-            flow=runs.WorkflowRef("application", application_id, "apply"),
+            # A38: the application's origin, spelled out for Activity's check of the triggers.
+            flow=runs.WorkflowRef(
+                "application",
+                application_id,
+                brief.trigger if brief.trigger in ("like", "like_review") else "apply",
+            ),
             waits=Waits(db, application_id, fill.clock),
             wait_s=wait_s,
         )

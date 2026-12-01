@@ -28,6 +28,7 @@ SCAN_MAX = 1000
 LIST_MAX = 100
 NOT_FOUND = "Run not found."
 READER = "posting_reader"
+APPLY_AGENT = "apply_agent"
 # The statuses of a run under way, which the page reads again.
 ACTIVE = ("running", "queued", "waiting")
 # A step that went wrong: it failed, or did its work with a problem (agents A14).
@@ -385,6 +386,7 @@ def _steps(
         for row in group.rows
     ]
     system = [StepOut(**step) for step in found.steps]
+    _agent_ended_it([step for _, step in agents], system)
     timed = agents + [(step.started_at, step) for step in system if step.started_at]
     timed.sort(key=lambda pair: pair[0])
     # The steps to come last, in the order their run will take them.
@@ -392,8 +394,29 @@ def _steps(
     return [step for _, step in timed] + later
 
 
-def _summary(group: _Group, steps: Sequence[StepOut], subject: SubjectOut | None) -> dict[str, Any]:
+def _agent_ended_it(agents: Sequence[StepOut], system: Sequence[StepOut]) -> None:
+    """Apply A38: the apply agent's last run, whose end ended the application `failed`, is not
+    shown Succeeded: its agent run went to its end, yet the application failed (a browser lost
+    under it, a form it could not reach). It is done with a problem, for the application's
+    reason (its step's, read on a run's page only)."""
+    ended = next((step for step in system if step.id.startswith("application:")), None)
+    if ended is None or ended.status != "failure":
+        return
+    last = next((step for step in reversed(agents) if step.agent == APPLY_AGENT), None)
+    if last is not None and last.status == "success":
+        last.status = "partial"
+        last.reason = ended.reason
+
+
+def _summary(
+    group: _Group,
+    steps: Sequence[StepOut],
+    subject: SubjectOut | None,
+    origin: str | None = None,
+) -> dict[str, Any]:
+    """The run's line; an application's trigger is its origin (`Found.trigger`, apply A38)."""
     workflow = workflows.BY_KEY[group.workflow]
+    trigger = workflows.TRIGGERS.get(origin or "", group.trigger)
     started = [step.started_at for step in steps if step.started_at]
     state = _status(steps, group.workflow)
     finished = _finished(steps, state)
@@ -402,9 +425,9 @@ def _summary(group: _Group, steps: Sequence[StepOut], subject: SubjectOut | None
         "workflow": workflow.key,
         "workflow_title": workflow.title,
         "trigger": TriggerOut(
-            kind="recorded" if group.trigger.node else "unknown",
-            words=group.trigger.words,
-            node=group.trigger.node if group.trigger.node in workflow.nodes else None,
+            kind="recorded" if trigger.node else "unknown",
+            words=trigger.words,
+            node=trigger.node if trigger.node in workflow.nodes else None,
         ),
         "subject": subject,
         "status": state,
@@ -444,7 +467,8 @@ class _Read:
 
     def of(self, group: _Group) -> tuple[list[StepOut], dict[str, Any]]:
         found, steps = self._found_steps(group)
-        return steps, _summary(group, steps, _subject(group, found, self.subjects))
+        subject = _subject(group, found, self.subjects)
+        return steps, _summary(group, steps, subject, found.trigger)
 
     def ending(self, group: _Group) -> tuple[str, datetime | None]:
         """The run's status, and when it ended once it has."""
