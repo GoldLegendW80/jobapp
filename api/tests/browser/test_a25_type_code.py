@@ -323,7 +323,7 @@ def test_a_whole_exchange_on_each_shape_answers_the_code_nowhere(
     typed = said(tab, "browser_type_code", seen, **args)
     outcome, closes = OUTCOMES[shape]
     assert typed.get("code", typed.get("error")) == outcome, typed
-    assert set(typed) <= {"ok", "code", "error", "message", "rule", "submit_clicked"}
+    assert set(typed) <= {"ok", "code", "error", "message", "rule", "submit_clicked", "sent"}
     clicked = page.verify is not None and outcome != "code_shown"
     assert typed.get("submit_clicked", False) is clicked
     assert page.code_seen.casefold() == code.casefold() or outcome == "kept"

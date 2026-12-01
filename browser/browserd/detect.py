@@ -567,9 +567,49 @@ STEP_PHRASES = frozenset({
 })  # fmt: skip
 
 
+# A35: the plain name rule of a step's button, the api's too (applier.plain_name: a test of
+# api/tests/apply/test_a35_sent_nothing.py compares the two on every character).
+PLAIN_PUNCTUATION = frozenset(".,'\u2019:;!?()&/+-<>\u2192\u00bb\u203a")
+LATIN_MARKS = range(0x300, 0x363)
+TAGS = range(0xE0000, 0xE0080)
+
+
+def plain_character(char: str) -> bool:
+    """Whitespace, a digit, a step button's punctuation, or a letter whose decomposition, its
+    marks aside, is a Latin letter (accented, or full width); never a letter of another script,
+    a symbol, a private use or unassigned character."""
+    if char.isspace() or char in "0123456789" or char in PLAIN_PUNCTUATION:
+        return True
+    base = "".join(c for c in unicodedata.normalize("NFKD", char) if not unicodedata.combining(c))
+    return unicodedata.category(char).startswith("L") and base.isascii() and base.isalpha()
+
+
+def plain_name(name: str) -> bool:
+    """Every character of the name is plain once its format characters are dropped (a zero
+    width space) and in NFKC; a combining mark only from U+0300 to U+0362 right after a Latin
+    letter or another such mark (an accent). Any other mark (the small letters U+0363 to U+036F
+    and U+1DE4 that may spell a word over a letter, an enclosing mark) and a tag character fail."""
+    kept: list[str] = []
+    latin = False
+    for char in name:
+        kind = unicodedata.category(char)
+        if ord(char) in TAGS:
+            return False
+        if kind == "Cf":
+            continue
+        if kind in ("Mn", "Me"):
+            if not (latin and kind == "Mn" and ord(char) in LATIN_MARKS):
+                return False
+            continue
+        kept.append(char)
+        latin = kind.startswith("L") and plain_character(char)
+    return all(plain_character(c) for c in unicodedata.normalize("NFKC", "".join(kept)))
+
+
 def review_step(facts: Any, *, action: str = "click") -> bool:
     """A wizard's step button on the review lease (A20): True only when the clicked element and
-    the element under the click point are buttons whose names are all step phrases, or a form's
+    the element under the click point are buttons whose names are all plain (`plain_name`: Latin
+    letters, digits, spaces and a step's punctuation) and step phrases, or a form's
     default submit (a `<button>` with no type: an upload picker, "Add another", Yes or No) whose
     names hold no word of a send (REVIEW_SEND). Fail closed: no name, an unreadable fact, a
     selector hit, a wrapper of a submit, a send word, a link: False. A pass may still send the
@@ -589,6 +629,28 @@ def review_step(facts: Any, *, action: str = "click") -> bool:
 REVIEW_SEND = CONFIRM_VERBS + PROFILE_STEMS + ("bestatig",)
 
 
+def submits_a_form(facts: Any, action: str) -> bool:
+    """A35: the act submits a form by itself, whatever request follows (a form whose target is a
+    new tab shows Chromium no form navigation): a submit control of a form, Enter in a form's
+    field, an element holding a submit control, one `_own` marks a submit by its structure (a
+    submit typed custom element, a submit selector's hit or a selector that failed), or facts that
+    cannot be read."""
+    targets = [facts, *([facts["point"]] if isinstance(facts, dict) and "point" in facts else [])]
+    for target in targets:
+        if not isinstance(target, dict) or target.get("holds_submit"):
+            return True
+        if any(target.get(fact) for fact in ("custom_submit", "selector_hit", "selector_error")):
+            return True
+        if not target.get("in_form"):
+            continue
+        tag, kind = target.get("tag"), target.get("type")
+        if tag in ("button", "input") and kind in SUBMIT_TYPES:
+            return True
+        if action == "key" and tag == "input" and not button_like(target):
+            return True
+    return False
+
+
 def _review_target(target: Any) -> bool:
     if not isinstance(target, dict) or not isinstance(target.get("names"), list):
         return False
@@ -598,6 +660,9 @@ def _review_target(target: Any) -> bool:
         return False
     names = [n for n in target["names"] if isinstance(n, str) and n.strip()]
     if not names or len(names) > NAMES_MAX:
+        return False
+    # A35: another script, a symbol or a hidden mark, which the fold drops ("Continue 提交").
+    if not all(plain_name(n[:NAME_MAX]) for n in names):
         return False
     if says_agent_send(names):
         return False

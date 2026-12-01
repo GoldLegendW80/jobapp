@@ -1,0 +1,147 @@
+"""A35: whether the apply agent's lease sent anything since its first act with the capability.
+
+One click Apply's agent arms the send (`applier.arm`) before its first act on an element browserd
+marks as a submit, and a posting's Apply `<button>` is one, though it often only opens the
+employer's page. From that act on, `Watch` reads every request of the lease's context, every tab
+of it (the tab acted on, one it opened, any other), and every navigation Chromium says a form
+asked for: the lease has sent something (`sent`) once a request with another method than GET,
+HEAD or OPTIONS left (a form's POST, a script's POST, PUT, PATCH or DELETE, a beacon, a link's
+ping), a form was submitted whatever its method (CDP `Page.frameRequestedNavigation`, reason
+`formSubmissionGet` or `formSubmissionPost`, `form.submit()` from a script included), or a
+request or a navigation could not be read, or the act itself submitted a form (a form's submit
+control, Enter in a form's field, a submit browserd knows by its structure: `detect.submits_a_form`,
+for a form whose target is a new tab, which Chromium reports as no form navigation), or the act was
+a script run with the capability (`browser_evaluate`: browserd cannot see what a script sends). A
+tab browserd could not watch counts as a send, and
+so does a context that is not the one watched (a Chromium started again). Opening a tab and
+loading pages with GET send nothing. Every answer of the lease from then on says so (`sent`,
+actions.run): never reset, so the api reads at the run's end whatever came after the act.
+
+Declared open points: a WebSocket's or a WebRTC channel's messages are not read; a form
+submitted with GET by a script into a new tab, or inside a cross site frame that was not one when
+the watch began, is not seen (its POST is); a request a page makes after the api's last read of
+the run is not seen.
+"""
+
+import asyncio
+import contextlib
+import logging
+from typing import Any
+
+log = logging.getLogger("browserd")
+
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+FORM_REASONS = frozenset({"formSubmissionGet", "formSubmissionPost"})
+ATTACH_S = 5.0
+
+
+def sends(request: Any) -> bool:
+    """The request may carry something to the site: any method but GET, HEAD or OPTIONS, or one
+    that cannot be read."""
+    try:
+        method = request.method
+    except Exception:
+        return True
+    return not isinstance(method, str) or method.upper() not in SAFE_METHODS
+
+
+def form_asked(params: Any) -> bool:
+    """A navigation Chromium says a form asked for, or one whose reason cannot be read."""
+    reason = params.get("reason") if isinstance(params, dict) else None
+    return not isinstance(reason, str) or reason in FORM_REASONS
+
+
+class Watch:
+    """The sends of one lease's context, from `start` until `close`."""
+
+    def __init__(self, context: Any, lease_tag: str = "") -> None:
+        self.context = context
+        self.lease_tag = lease_tag
+        self.sent = False
+        self.sessions: list[Any] = []
+        self.closed = False
+        # A new tab's attach, held until done: a task with no reference can be collected unrun.
+        self.attaching: set[asyncio.Task[None]] = set()
+
+    def saw(self, what: str) -> None:
+        if not self.sent:
+            log.info("lease %s: the lease sent something: %s", self.lease_tag, what)
+        self.sent = True
+
+    async def start(self) -> None:
+        """Listens to the context's requests and new tabs, then watches each open tab; a step
+        that fails counts as a send."""
+        try:
+            self.context.on("request", self._request)
+            self.context.on("page", self._page)
+            pages = list(self.context.pages)
+        except Exception:
+            self.saw("unwatched")
+            return
+        for page in pages:
+            await self._attach(page)
+
+    def _request(self, request: Any) -> None:
+        if sends(request):
+            self.saw("request")
+
+    def _page(self, page: Any) -> None:
+        task = asyncio.ensure_future(self._attach(page))
+        self.attaching.add(task)
+        task.add_done_callback(self.attaching.discard)
+
+    async def _attach(self, page: Any) -> None:
+        """The form navigations of the tab and of each cross site frame it holds now."""
+        try:
+            session = await asyncio.wait_for(self.context.new_cdp_session(page), ATTACH_S)
+            await self._listen(session)
+        except Exception:
+            if not _closed(page):
+                self.saw("unwatched")
+            return
+        for frame in _frames(page):
+            # A frame of the tab's own process is the tab's session's; Playwright refuses a
+            # session for it, and makes one for a cross site frame only.
+            with contextlib.suppress(Exception):
+                await self._listen(
+                    await asyncio.wait_for(self.context.new_cdp_session(frame), ATTACH_S)
+                )
+
+    async def _listen(self, session: Any) -> None:
+        if self.closed:
+            with contextlib.suppress(Exception):
+                await session.detach()
+            return
+        session.on("Page.frameRequestedNavigation", self._navigation)
+        await asyncio.wait_for(session.send("Page.enable"), ATTACH_S)
+        self.sessions.append(session)
+
+    def _navigation(self, params: Any) -> None:
+        if form_asked(params):
+            self.saw("form")
+
+    def close(self) -> None:
+        """The lease ended: the listeners go, and the sessions are detached in the background."""
+        self.closed = True
+        with contextlib.suppress(Exception):
+            self.context.remove_listener("request", self._request)
+            self.context.remove_listener("page", self._page)
+        sessions, self.sessions = self.sessions, []
+        for session in sessions:
+            with contextlib.suppress(Exception):
+                asyncio.ensure_future(session.detach())  # noqa: RUF006
+
+
+def _closed(page: Any) -> bool:
+    try:
+        return page.is_closed() is True
+    except Exception:
+        return False
+
+
+def _frames(page: Any) -> list[Any]:
+    """The tab's frames but its main frame."""
+    try:
+        return [frame for frame in page.frames if frame is not page.main_frame]
+    except Exception:
+        return []

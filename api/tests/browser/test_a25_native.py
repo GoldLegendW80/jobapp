@@ -90,7 +90,7 @@ def test_the_code_is_typed_sent_and_never_answered_on_real_chromium(
             assert seen("browser_type_code", **args)["error"] == "submit_permit"
         typed = seen("browser_type_code", lease.capability, **args)
         assert typed.get("code", typed.get("error")) == outcome, typed
-        assert set(typed) <= {"ok", "code", "error", "message", "rule", "submit_clicked"}
+        assert set(typed) <= {"ok", "code", "error", "message", "rule", "submit_clicked", "sent"}
         after = seen("browser_snapshot")
         if outcome == "code_shown":
             assert after["error"] == "code_shown"

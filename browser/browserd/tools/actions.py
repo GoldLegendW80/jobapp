@@ -36,7 +36,9 @@ host list; the egress proxy refuses a private one), at most three tabs, every Pl
 command and the file upload of the documents placed on the lease. Its tools may click a submit
 element, press Enter in a form or run a script only when the call carries the lease's
 capability, which the api sends only while the emergency stop is off (`detect.agent_verdict`);
-a result that acted on a submit element says so (`submit_clicked`). They type into any field but
+a result that acted on a submit element says so (`submit_clicked`), and from that first act on
+every answer says whether the lease sent anything since (`sent`, A35, tools/sends.py). They type
+into any field but
 a credential input (hard rule 7: a password or one time code box, a sign in form's box, A29).
 The line of a discovery is not applied to it.
 
@@ -67,6 +69,7 @@ from browserd.tools import (
     pacing,
     policy,
     request_signin,
+    sends,
 )
 
 log = logging.getLogger("browserd")
@@ -298,6 +301,8 @@ class State:
     code_boxes: list[Any] = field(default_factory=list, repr=False)
     shown: codes.Codes = field(default_factory=codes.Codes, repr=False)
     code_closed: bool = False
+    # A35: the sends of the agent's lease since its first act with the capability.
+    watch: sends.Watch | None = None
 
     def drop_code(self) -> None:
         self.code, self.code_host = None, ""
@@ -308,6 +313,9 @@ class State:
         self.drop_code()
         self.code_boxes, self.ask_id, self.ask_code = [], "", False
         self.shown, self.code_closed = codes.Codes(), False
+        if self.watch is not None:
+            self.watch.close()
+            self.watch = None
         self.files.clear()
         self.blocked.clear()
         self.stopped_kind, self.route_logged = "", 0
@@ -338,6 +346,8 @@ class Tab:
     # A20: on the review lease, this call let the agent act on a submit element as a wizard's
     # step (detect.review_step): the act may have sent the form, so the result says so too.
     step_submit: bool = False
+    # A35: that act with the capability submitted a form by itself (detect.submits_a_form).
+    form_sent: bool = False
     # Two browsers at once (2026-11-06): the lease's slot (chromium.Slot), its own contexts and
     # tabs; None with one browser, where the lease's context is the person's own (contexts[0]).
     slot: Any = None
@@ -640,17 +650,20 @@ class Tab:
         # but to a sign out address (line.signs_out): stopped and answered `line`, though the
         # hop has left by then (declared: a redirect is seen after it is sent); not while the
         # person holds the input (Tab.held), as the route.
+        # A request that cannot be judged is a hop off the list (A35, fail closed).
         try:
             if request.redirected_from is None or not main_navigation(request):
                 return
-            if self.allowed(request.url) and not (
-                self.state.discovery and line.signs_out(request.url) and not self.held()
+            url = str(request.url)
+            if self.allowed(url) and not (
+                self.state.discovery and line.signs_out(url) and not self.held()
             ):
                 return
+            kind = "redirect"
         except Exception:
-            return
-        self.state.blocked.append(request.url[:200])
-        self.state.stopped_kind = "redirect"
+            url, kind = "unreadable", "redirect:unreadable"
+        self.state.blocked.append(url[:200])
+        self.state.stopped_kind = kind
         try:
             frame = request.frame
         except Exception:  # a new tab's first chain: settle() closes the tab off the list
@@ -683,6 +696,31 @@ class Tab:
                 context.on("page", lambda tab: tab.on("filechooser", self._chosen))
             self.state.guarded = context
         return context
+
+    async def watch_sends(self) -> None:
+        """A35: from the agent's first act with the capability, every send of the lease's
+        context is noted (tools/sends.py). A context that is not the one watched (a Chromium
+        started again) was not watched meanwhile: a send, fail closed."""
+        context = await self.home()
+        watch = self.state.watch
+        if watch is not None and watch.context is context:
+            return
+        fresh = sends.Watch(context, self.lease_tag)
+        if watch is not None:
+            watch.close()
+            fresh.sent = True
+        self.state.watch = fresh
+        await fresh.start()
+
+    async def has_sent(self) -> bool:
+        watch = self.state.watch
+        if watch is None:
+            return True
+        try:
+            same = watch.context is await self.home()
+        except Exception:
+            same = False
+        return watch.sent or not same
 
     async def agent_page(self, page: Any) -> None:
         """A19: a tab the page opened on the agent's lease stays (a posting's Apply often opens
@@ -803,6 +841,7 @@ class Tab:
             if code != "credential" and self.gate:
                 # The capability: the api read the emergency stop off just before this call.
                 self.submitted = True
+                self.form_sent = self.form_sent or detect.submits_a_form(facts, action)
                 log.info("lease %s: %s on a submit element, permitted", self.lease_tag, tool)
                 return None
             if code == "credential":
@@ -903,6 +942,8 @@ async def run(tab: Tab, name: str, args: dict[str, Any]) -> dict[str, Any]:
     answer = await _run(tab, name, args, marker, scope)
     if tab.state.shown and tab.state.shown.found(answer):
         return close_codes(tab, name)
+    if tab.agent and tab.state.watch is not None:
+        return {**answer, "sent": await tab.has_sent()}
     return answer
 
 
@@ -916,7 +957,13 @@ async def _run(
                     raise UnsupportedDiscovery
                 await tab.begin_discovery(scope, name, args)
                 tab.discovery = True
-            result = await TOOLS[name](tab, args)
+            if tab.agent and tab.gate and name in AGENT_ACTS:
+                await tab.watch_sends()
+            try:
+                result = await TOOLS[name](tab, args)
+            finally:
+                if tab.form_sent and tab.state.watch is not None:
+                    tab.state.watch.saw("form")
         except UnsupportedDiscovery:
             log.warning(
                 "lease %s: %s refused: %s rule=boundary", tab.lease_tag, name, discovery.UNSUPPORTED
@@ -1982,6 +2029,8 @@ async def evaluate(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
         if not tab.gate:
             log.info("lease %s: browser_evaluate refused: submit_permit", tab.lease_tag)  # as judge
             return refused("submit_permit")
+        # A35: browserd cannot see what a script sends, so a script with the capability is one.
+        tab.form_sent = True
         page = await tab.page()
         await tab.pacer.dwell()
         tab.require_input()

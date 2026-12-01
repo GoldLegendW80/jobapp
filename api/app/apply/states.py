@@ -28,6 +28,9 @@ Tightened by apply A6 (issue #296):
   after it is `submit_unknown` (`submit.py`). The one exception is a refusal proven to come
   before the click (`move`'s `click_refused`): back to `ready`, or `blocked` or `posting_closed`
   when the gate's checks again between the arm and the click refuse it as `recheck` would.
+  The other: One click Apply's arm whose lease sent nothing since, by browserd's watch and the
+  agent's own report (A35, `move(..., sent_nothing=True)`, AGENT_SENT_NOTHING), back to
+  `filling`, then the end of a run that never armed.
 - A rehearsal (`dry_run`) never reaches `submitting`: the gate records `rehearsed` from
   `approved` after the refill and the read back, before the click. `ready` has no move to
   `rehearsed`: a rehearsal always passes the gate first.
@@ -108,6 +111,10 @@ SENT_BEFORE_CANCEL = {
     S.submit_unknown: frozenset({S.submitting}),
 }
 
+# A35: One click Apply's arm whose lease sent nothing since (`applier.sent_nothing`, browserd's
+# watch of every request and form): the run ends as one that never armed.
+AGENT_SENT_NOTHING = {S.submitting: frozenset({S.filling})}
+
 # Where a `submitting` with no click goes (`move(..., click_refused=True)`): back to `ready`, or
 # the end `recheck` gives the same refusal before the arm (never apply, a closed posting).
 NO_CLICK_TO = frozenset({S.ready, S.blocked, S.posting_closed})
@@ -137,6 +144,7 @@ def move(
     retried_by_person: bool = False,
     not_sent_by_person: bool = False,
     confirmed_before_cancel: bool = False,
+    sent_nothing: bool = False,
 ) -> None:
     """Move `application` to `to`, or raise TransitionError. The caller holds its row lock and
     commits. `submitted_at` is set when the move records the click, and kept after it. Only the
@@ -163,6 +171,11 @@ def move(
         and to in PERSON_RETRIES.get(current, ())
     )
     said_not_sent = not_sent_by_person and to in PERSON_NOT_SENT.get(current, ())
+    nothing_left = (
+        sent_nothing
+        and application.mode is Mode.direct
+        and to in AGENT_SENT_NOTHING.get(current, ())
+    )
     agent_confirmed = (
         confirmed_before_cancel
         and application.mode in (Mode.direct, Mode.review, Mode.full_auto)
@@ -174,6 +187,7 @@ def move(
         or agent_click
         or person_retry
         or said_not_sent
+        or nothing_left
         or agent_confirmed
         or allowed(current, to)
     ):

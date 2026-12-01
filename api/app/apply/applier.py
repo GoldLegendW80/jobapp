@@ -612,6 +612,10 @@ class ApplySession:
     # cancelled it, read before every tool call.
     alive: Callable[[], Awaitable[bool]] | None = None
     armed: bool = False
+    # A35: browserd's `sent` from the arm's act on: whether the lease may have sent anything
+    # (an answer that does not say counts), and its read at the run's end that it sent nothing.
+    sent_seen: bool = False
+    nothing_sent: bool = False
     stopped: str = ""
     done: tuple[str, str, str] | None = None  # outcome, summary, confirmation address
     question: dict[str, str] | None = None
@@ -848,6 +852,8 @@ class ApplySession:
 
                     result = await agent_act(self.tools, name, args, str(self.capability))
                     self.read_since_submit.clear()
+                    if result.get("sent") is not False:
+                        self.sent_seen = True
                     if self._code_shown(result):
                         return self._ended()
                     if await self._used(result):
@@ -960,6 +966,21 @@ class ApplySession:
         if _gave_code(text):
             self.code_waits = True
         return await self._told(text, error)
+
+    async def read_sends(self) -> None:
+        """A35: at the end of a run that armed the send and whose agent reported that it sent
+        nothing, browserd's `sent` read once more (`browser_tabs` list), covering every act and
+        every request since the arm's act; a read that fails or does not say keeps it a
+        possible send."""
+        reported = self.done is not None and self.done[0] in ("failed", "posting_closed")
+        if not (self.armed and reported and self.sent == "no") or self.sent_seen or self.review:
+            return
+        try:
+            answer = await self.tools.call("browser_tabs", {"action": "list"})
+        except Exception as exc:
+            logger.warning("apply.sends_not_read", extra={"error": type(exc).__name__})
+            return
+        self.nothing_sent = answer.get("sent") is False
 
     def put_in_forms(self) -> int:
         """A30: what this run may have put in a form or sent so far, 0 only when none of these:
@@ -1237,11 +1258,21 @@ def _last(db: Session, application: Application, kind: str, **data: str) -> int 
 # traced on the review lease, the gate's click after the person's Confirm (A20), a send the
 # agent says it clicked through a control browserd did not mark (A25, apply_done's `sent`).
 SENT_KINDS = ("agent_submit", STEP_SENT, "gate_submit", SAID_SENT_EVENT)
+# A35: the arm of a run whose lease sent nothing since it (`sent_nothing`): no longer a send.
+SENT_NOTHING_EVENT = "agent_sent_nothing"
+
+
+def _last_sent(db: Session, application: Application, kind: str) -> int | None:
+    found = _last(db, application, kind)
+    if kind != "agent_submit" or found is None:
+        return found
+    void = _last(db, application, SENT_NOTHING_EVENT)
+    return None if void is not None and void > found else found
 
 
 def _sent(db: Session, application: Application) -> int | None:
     """The id of the last event of an act that may have sent this application."""
-    found = [i for kind in SENT_KINDS if (i := _last(db, application, kind)) is not None]
+    found = [i for kind in SENT_KINDS if (i := _last_sent(db, application, kind)) is not None]
     return max(found) if found else None
 
 
@@ -1262,7 +1293,7 @@ def ran_agent(db: Session, application: Application) -> bool:
     from app.apply import confirm
 
     if application.mode is Mode.direct:
-        said = (_last(db, application, kind) for kind in ("agent_submit", SAID_SENT_EVENT))
+        said = (_last_sent(db, application, kind) for kind in ("agent_submit", SAID_SENT_EVENT))
         return any(found is not None for found in said)
     agent = confirm.review_agent(db, application) or confirm.full_auto_agent(db, application)
     return agent and _sent(db, application) is not None
@@ -1755,6 +1786,9 @@ def finish(
     if session.review:
         return _finish_review(db, application, session, ran, now)
     outcome = session.done[0] if session.done and not session.stopped else None
+    if application.state is State.submitting and sent_nothing(session, outcome):
+        states.move(application, State.filling, now, sent_nothing=True)
+        run._event(db, application, SENT_NOTHING_EVENT, now)
     by_person = outcome == "submitted" and session.used and not session.armed
     run._event(db, application, "agent_done", now, outcome=outcome, code=session.stopped or None,
                sent=session.sent or ("person" if by_person else None))  # fmt: skip
@@ -1790,6 +1824,22 @@ def finish(
         return queued
     run._end(db, application, State.failed, code, now)
     return State.failed.value
+
+
+def sent_nothing(session: ApplySession, outcome: str | None) -> bool:
+    """A35: One click Apply's run armed the send, yet its lease sent nothing since the arm's act
+    (browserd's `sent`, on every act with the capability and on the read at the run's end), and
+    the agent reported failed or a closed posting with no send clicked: the run ends as a run
+    that never armed ends. Any other end after the arm stays a possible send."""
+    return (
+        session.armed
+        and not session.review
+        and session.nothing_sent
+        and not session.sent_seen
+        and outcome in ("failed", "posting_closed")
+        and session.sent == "no"
+        and session.question is None
+    )
 
 
 def _said_sent(db: Session, application: Application, session: ApplySession, now: datetime) -> str:
@@ -1880,30 +1930,53 @@ def spaced(name: str) -> str:
 
 
 STEP_NAMES = STEP_PHRASES | {spaced(name) for name in VIEW_NAMES}
-PLAIN_PUNCTUATION = frozenset(".,'\u2019:;!?()&/-<>\u2192\u00bb\u203a")
+# A35: browserd's plain name rule (detect.py, copied: test_a35_sent_nothing.py compares the two
+# on every character), so a name is plain alike on the review lease and here.
+PLAIN_PUNCTUATION = frozenset(".,'\u2019:;!?()&/+-<>\u2192\u00bb\u203a")
+LATIN_MARKS = range(0x300, 0x363)
+TAGS = range(0xE0000, 0xE0080)
 
 
 def plain_character(char: str) -> bool:
-    """Whitespace, a digit, a step button's punctuation, or a letter the fold reads as a Latin
-    letter (accented or a look alike); never a private use, unassigned or other character."""
+    """Whitespace, a digit, a step button's punctuation, or a letter whose decomposition, its
+    marks aside, is a Latin letter (accented, or full width); never a letter of another script,
+    a symbol, a private use or unassigned character."""
     if char.isspace() or char in "0123456789" or char in PLAIN_PUNCTUATION:
         return True
-    folded = fold_seen(char)
-    return unicodedata.category(char).startswith("L") and folded.isascii() and folded.isalpha()
+    base = "".join(c for c in unicodedata.normalize("NFKD", char) if not unicodedata.combining(c))
+    return unicodedata.category(char).startswith("L") and base.isascii() and base.isalpha()
+
+
+def plain_name(name: str) -> bool:
+    """Every character of the name is plain once its format characters are dropped (a zero
+    width space) and in NFKC; a combining mark only from U+0300 to U+0362 right after a Latin
+    letter or another such mark (an accent). Any other mark (the small letters U+0363 to U+036F
+    and U+1DE4 that may spell a word over a letter, an enclosing mark) and a tag character fail."""
+    kept: list[str] = []
+    latin = False
+    for char in name:
+        kind = unicodedata.category(char)
+        if ord(char) in TAGS:
+            return False
+        if kind == "Cf":
+            continue
+        if kind in ("Mn", "Me"):
+            if not (latin and kind == "Mn" and ord(char) in LATIN_MARKS):
+                return False
+            continue
+        kept.append(char)
+        latin = kind.startswith("L") and plain_character(char)
+    return all(plain_character(c) for c in unicodedata.normalize("NFKC", "".join(kept)))
 
 
 def names_a_step(name: str) -> bool:
-    """A34: the name the snapshot gave a step act's button is a step. The raw name, without its
-    format characters and combining marks and in NFKC, holds only plain characters (Latin
-    letters, digits, space, common punctuation, arrows: any other script, symbol, private use
-    or unassigned character fails), and its fold, spaced, is one of STEP_PHRASES or VIEW_NAMES.
-    An empty name, one the snapshot did not give or a long one is not (fail closed)."""
-    if len(name) > NAME_READ:
-        return False
-    kept = "".join(c for c in name if unicodedata.category(c) not in ("Cf", "Mn", "Me"))
-    return all(plain_character(c) for c in unicodedata.normalize("NFKC", kept)) and (
-        spaced(name) in STEP_NAMES
-    )
+    """A34: the name the snapshot gave a step act's button is a step. The raw name is plain
+    (`plain_name`: its format characters dropped, then its combining marks, only an accent on a
+    Latin letter kept, then each character in NFKC a Latin letter, a digit, a space or a step's
+    punctuation; any other script, symbol, mark, private use or unassigned character fails),
+    and its fold, spaced, is one of STEP_PHRASES or VIEW_NAMES. An empty name, one the snapshot
+    did not give or a long one is not (fail closed)."""
+    return len(name) <= NAME_READ and plain_name(name) and spaced(name) in STEP_NAMES
 
 
 def on_review_lease(db: Session, application: Application) -> bool:
@@ -2688,6 +2761,7 @@ async def apply(services: Services, application_id: uuid.UUID) -> str:
         if services.agent is not None:
             session.run_until = services.monotonic() + WALL_TIME_S
             ran = await services.agent(session, brief.first_message)
+        await session.read_sends()
         with contextlib.suppress(BrowserError):  # a code the person gave ends with the run
             await tools.erase_code()
             session.code_waits = False
