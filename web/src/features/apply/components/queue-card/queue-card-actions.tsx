@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 
+import { LetAssistantApply } from "@/components/shared/apply/let-assistant-apply";
 import { Button } from "@/components/ui/button";
 
 import type { Approval } from "../../api/apply-api";
@@ -21,7 +22,7 @@ import {
 
 /**
  * The buttons at the foot of a queue card, each where the item's state offers it, the primary
- * first: Approve and submit (waiting on unsaved or required answers), the agent's list on the job
+ * first: Let the assistant apply (a form it could not fill at all, A37), Approve and submit (waiting on unsaved or required answers), the agent's list on the job
  * page, Reject, "It was sent", "It was not sent", Try again (`retryKind`), Cancel (at any moment
  * before an end, A24) and Open the posting. When the assistant reported that it sent nothing, or
  * waited before it filled anything (`nothingSent`, A30), "It was not sent, try again" first in
@@ -73,6 +74,9 @@ export function QueueCardActions({
   ) : null;
   return (
     <>
+      {item.assistant_apply === true ? (
+        <LetAssistantApply applicationId={item.id} />
+      ) : null}
       {item.state === "ready" && agentList ? (
         <Button asChild className="w-full sm:w-fit">
           <Link to={`/jobs/${item.posting_id}`}>

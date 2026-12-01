@@ -113,6 +113,8 @@ const detailSchema = applicationSchema.extend({
   // The end of a Full auto hold and the server's time, for the countdown.
   hold_until: z.string().nullable().optional(),
   now: z.string().optional(),
+  // A37: the form could not be filled at all: "Let the assistant apply" is offered.
+  assistant_apply: z.boolean().optional(),
 });
 export type ApplicationDetail = z.infer<typeof detailSchema>;
 
@@ -332,6 +334,12 @@ export const confirmApplication = (applicationId: string, fieldsHash: string) =>
  */
 export const notSentRetryApplication = (applicationId: string, arm: number) =>
   decide(applicationId, "not-sent-retry", { send_case_arm: arm });
+/**
+ * "Let the assistant apply" (A37): an application whose form the assistant could not fill at all
+ * goes to Review first's apply agent; the person still confirms what it filled before it is sent.
+ */
+export const letAssistantApply = (applicationId: string) =>
+  decide(applicationId, "assistant");
 /** "Try again": back to the approval, nothing is sent without a new one. */
 export const retryApplication = (applicationId: string) =>
   decide(applicationId, "retry");

@@ -180,3 +180,24 @@ export const OnAPhone: Story = {
     question: FACT_QUESTION,
   },
 };
+
+/** A37: the assistant's fill found no form it could fill (a site's offer page), and nothing was typed. "Let the assistant apply" hands it to Review first's assistant, which asks for a sign in when needed; you still confirm what it filled. */
+export const LetTheAssistantApply: Story = {
+  name: "A form it could not fill at all: Let the assistant apply",
+  args: { application: needs("submit_not_designated") },
+  beforeEach: () => {
+    server.use(
+      http.get("*/api/applications/:id", () =>
+        HttpResponse.json({
+          ...needs("submit_not_designated"),
+          events: [],
+          assistant_apply: true,
+        }),
+      ),
+      http.post("*/api/applications/:id/assistant", async () => {
+        await delay(500);
+        return HttpResponse.json(applicationIn("queued", { mode: "review" }));
+      }),
+    );
+  },
+};

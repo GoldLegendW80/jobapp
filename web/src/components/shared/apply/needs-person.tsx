@@ -11,6 +11,8 @@ import type {
   ApplicationEvent,
   Question,
 } from "@/features/apply/api/apply-api";
+import { useAssistantOffer } from "@/features/apply/api/use-let-assistant-apply";
+import { LetAssistantApply } from "./let-assistant-apply";
 import { LiveViewSlot } from "./live-view-slot";
 import { useNeedsCount } from "@/features/apply/api/use-queue";
 import { showsAsk } from "@/features/apply/helpers/agent-wait";
@@ -68,6 +70,22 @@ export function NeedsPerson({
       {application.needs === "agent_question" && question ? (
         <AgentQuestion application={application} question={question} />
       ) : null}
+      {application.needs === NO_SUBMIT ? (
+        <AssistantOffer applicationId={application.id} />
+      ) : null}
+    </div>
+  );
+}
+
+/** The fill named no send (api `run._drive_generic`); A37's offer may follow. */
+const NO_SUBMIT = "submit_not_designated";
+
+/** "Let the assistant apply" when the api offers it (the detail's `assistant_apply`, A37). */
+function AssistantOffer({ applicationId }: { applicationId: string }) {
+  if (!useAssistantOffer(applicationId)) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      <LetAssistantApply applicationId={applicationId} />
     </div>
   );
 }

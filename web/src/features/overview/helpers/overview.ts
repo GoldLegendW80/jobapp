@@ -162,6 +162,7 @@ export function stateWords(item: QueueItem): StateWords {
 /** The word of the button that answers an application waiting for the person. */
 export function answerWord(item: QueueItem): string {
   if (asksSignIn(item)) return "Sign in";
+  if (item.assistant_apply === true) return "Let the assistant apply";
   if (item.state === "ready" && item.rehearsal !== true) return "Review";
   if (item.state === "submit_unknown" || item.state === "refused_by_site")
     return "Check";
