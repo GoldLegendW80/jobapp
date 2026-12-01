@@ -64,6 +64,9 @@ export const Scrolls: Story = {
     if (!panel) return;
     panel.scrollTo({ top: panel.scrollHeight });
     await expect(window.scrollY).toBe(0);
+    await expect(document.documentElement.scrollHeight).toBe(
+      window.innerHeight,
+    );
     await expect(panel.scrollTop).toBeGreaterThan(0);
   },
 };

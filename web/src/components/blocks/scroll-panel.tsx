@@ -31,7 +31,8 @@ export function ScrollPanel({
       <div
         ref={setElement}
         data-scroll-panel={scrolls ? "" : undefined}
-        className={cn(className, scrolls && "overflow-y-auto")}
+        // Relative: absolute `sr-only` text deep in a page would otherwise make the window taller.
+        className={cn(className, scrolls && "relative overflow-y-auto")}
         style={style}
       >
         {children}

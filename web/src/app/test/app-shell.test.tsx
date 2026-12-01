@@ -135,7 +135,11 @@ describe("the shell on a wide screen", () => {
     await openJobs();
     const panel = screen.getByRole("main").parentElement!;
     expect(panel).toHaveAttribute("data-scroll-panel");
-    expect(panel).toHaveClass("overflow-y-auto", "rounded-[1.375rem]");
+    expect(panel).toHaveClass(
+      "relative",
+      "overflow-y-auto",
+      "rounded-[1.375rem]",
+    );
     // The frame is the window's height exactly, so the window never scrolls.
     expect(panel.parentElement).toHaveClass("h-dvh", "p-3");
     expect(panel.parentElement).not.toHaveClass("min-h-dvh");

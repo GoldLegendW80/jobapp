@@ -424,3 +424,26 @@ words, 2026-11-30: "oui corrige tout maintenant". Presentation only, except the 
   rows and the Overview's best matches: an application under way, LinkedIn allowed, the text of a
   posting seen only in a list, the apply settings and applications read.
 - A test reads Discover's `GET /api/jobs/{id}` and counts one per card on top.
+
+## UI12: the page scrolls inside the white panel
+
+Issue #960. Depends on: UI9 (#948), UI10 (#952), merged. Branch `ui/UI12-scroll-inside-the-panel`.
+The owner's words, 2026-12-01, on the live app: "on devrait voir la partie blanche de la page avec
+un padding bottom et le fond noir comme au top mais là le scroll est en dehors de cette partie
+blanche. mets le scroll à l'intérieur". Presentation only.
+
+- From `sm` up, the dark frame of the shell, of the wizard (`WizardFrame`) and of the pages before
+  sign in (`PanelFrame`) is the window's height exactly (`h-dvh`): the window never scrolls, the
+  dark frame shows 12 px under the white panel as above it, the panel keeps its four rounded
+  corners, and the sidebar (the wizard's column) stays in place, scrolling on its own when taller.
+- The panel is `ScrollPanel` (components/blocks): it scrolls the page (`relative overflow-y-auto`,
+  so absolute `sr-only` text stays inside it), opens a new path at its top, and on Back returns to
+  where that path was left, as the router's `ScrollRestoration` does for the window; a change of
+  the query keeps the position; the panel and the focus stay across pages. `useScrollPanel`
+  (hooks) gives a page the panel, or `null` on a phone.
+- Jobs: below 1024 px and from `sm`, the list alone follows the panel (`PanelList`); a phone keeps
+  the window's list. Sticky bars (the bulk bar, the save bars, the wizard's bar), the skip link
+  and `scrollIntoView` work inside the panel unchanged.
+- A phone keeps the window's scroll, its sticky header and bottom tab bar, unchanged.
+- Journeys: the full page evidence shots of `makeShots` put the panel back in the flow while they
+  capture, and its sideways check reads the panel too.

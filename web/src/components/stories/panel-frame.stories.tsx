@@ -62,6 +62,9 @@ export const ALongPage: Story = {
           <p key={index} className="max-w-prose text-[15px]">
             Paragraph {index + 1}: the panel scrolls this text inside the dark
             frame, which keeps 12 px around it on every side.
+            <span className="sr-only">
+              Text for a screen reader, laid out absolutely.
+            </span>
           </p>
         ))}
       </div>
@@ -74,6 +77,9 @@ export const ALongPage: Story = {
     if (!panel) return;
     panel.scrollTo({ top: panel.scrollHeight });
     await expect(window.scrollY).toBe(0);
+    await expect(document.documentElement.scrollHeight).toBe(
+      window.innerHeight,
+    );
     await expect(
       window.innerHeight - panel.getBoundingClientRect().bottom,
     ).toBe(12);
