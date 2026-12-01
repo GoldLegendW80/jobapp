@@ -89,6 +89,7 @@ def fixture_apply(url: str) -> str:
 _CHROME = frozenset({"banner", "navigation", "contentinfo"})
 # The site's own search (A37): a `search` landmark, a search box, or an entry whose name asks to
 # search; never a field of the application.
+_FORMLIKE = frozenset({"form", "dialog", "alertdialog"})
 _SEARCH = re.compile(r"(?:search|rechercher|suche|buscar|cerca)\b.*")
 
 
@@ -101,12 +102,16 @@ def _in_chrome(node: base.Node) -> bool:
     return False
 
 
-def _site_own(node: base.Node) -> bool:
-    """A node of the site's own header, menus, footer or search, not of its application."""
-    return (
-        node.role in _CHROME
-        or node.role in ("search", "searchbox")
-        or (node.role in ("textbox", "combobox") and bool(_SEARCH.fullmatch(base.fold(node.name))))
+def _site_own(node: base.Node, in_form: bool) -> bool:
+    """A node of the site's own header, menus, footer or search, not of its application. The
+    search box rules (the role and the name) read only a box outside every form and dialog: a
+    "Search for your school" inside the application is a field of it."""
+    if node.role in _CHROME or node.role == "search":
+        return True
+    if in_form:
+        return False
+    return node.role == "searchbox" or (
+        node.role in ("textbox", "combobox") and bool(_SEARCH.fullmatch(base.fold(node.name)))
     )
 
 
@@ -114,12 +119,15 @@ def content(root: base.Node) -> base.Node:
     """The page without the site's own header, menus, footer and search (A37): what a fill of a
     review only wizard's page may read as fields. A copy; the refs are the page's."""
 
-    def copy(node: base.Node, parent: base.Node | None) -> base.Node:
+    def copy(node: base.Node, parent: base.Node | None, in_form: bool) -> base.Node:
         out = replace(node, children=[], parent=parent, attrs=dict(node.attrs))
-        out.children = [copy(child, out) for child in node.children if not _site_own(child)]
+        inside = in_form or node.role in _FORMLIKE
+        out.children = [
+            copy(child, out, inside) for child in node.children if not _site_own(child, inside)
+        ]
         return out
 
-    return copy(root, root.parent)
+    return copy(root, root.parent, False)
 
 
 class Wizard(generic.Deterministic):

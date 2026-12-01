@@ -71,8 +71,11 @@ describe("the Overview", () => {
     renderApp("/overview");
     const list = await screen.findByRole("list", { name: "What needs you" });
     const buttons = within(list).getAllByRole("button", {
-      name: "Let the assistant apply",
+      name: "Let the assistant apply: VIE software engineer at Business France",
     });
+    expect(
+      within(list).getByRole("link", { name: "VIE software engineer" }),
+    ).toHaveAttribute("href", `/jobs/${stuck.posting_id}`);
     expect(buttons).toHaveLength(1);
     expect(list).toHaveTextContent(/nothing is sent before you do/);
     await userEvent.click(buttons[0]!);

@@ -160,6 +160,9 @@ def test_the_pages_offer_it_and_the_route_takes_it(
         assert [i["offers_assistant"] for i in queue if i["id"] == str(app_id)] == [True]
         taken = api.post(f"/api/applications/{app_id}/assistant", token=token)
         assert (taken.status_code, taken.json()["state"]) == (200, "queued")
+        # The run starts at once, not at the next tick; a second click enqueues nothing more.
+        assert [e[:2] for e in api_app.state.queue.enqueued] == [("apply_fill", (str(app_id),))]
         assert not api.get(f"/api/applications/{app_id}", token=token).json()["offers_assistant"]
         again = api.post(f"/api/applications/{app_id}/assistant", token=token)
         assert (again.status_code, again.json()["code"]) == (409, "not_stuck")
+        assert len(api_app.state.queue.enqueued) == 1

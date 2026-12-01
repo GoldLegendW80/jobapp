@@ -12,7 +12,10 @@ import { useWorkflowRuns } from "@/features/agents/api/use-activity";
 import type { QueueItem } from "@/features/apply/api/queue-api";
 import { useLetAssistant } from "@/features/apply/api/use-let-assistant";
 import { useQueue } from "@/features/apply/api/use-queue";
-import { offersAssistant } from "@/features/apply/helpers/let-assistant";
+import {
+  LET_ASSISTANT_SENTENCE,
+  offersAssistant,
+} from "@/features/apply/helpers/let-assistant";
 import { formatDateTime } from "@/lib/format";
 
 import {
@@ -120,12 +123,16 @@ function WaitingRow({ item }: { item: QueueItem }) {
     <Row
       title={item.title}
       detail={item.company}
+      href={offersAssistant(item) ? `/jobs/${item.posting_id}` : undefined}
+      note={offersAssistant(item) ? LET_ASSISTANT_SENTENCE : undefined}
       pill={<StatusPill tone={state.tone}>{state.label}</StatusPill>}
       action={
         offersAssistant(item) ? (
           <LetAssistantButton
             busy={assistant.isPending}
             className="h-11"
+            full={false}
+            subject={`${item.title} at ${item.company}`}
             onClick={() => {
               assistant.mutate(item);
             }}
@@ -149,12 +156,18 @@ function Row({
   icon: Icon,
   title,
   detail,
+  href,
+  note,
   pill,
   action,
 }: {
   icon?: LucideIcon;
   title: string;
   detail: string;
+  /** The posting, when the action is no link to it. */
+  href?: string;
+  /** A sentence under the detail, wrapped, not cut. */
+  note?: string;
   pill: ReactNode;
   action: ReactNode;
 }) {
@@ -164,10 +177,22 @@ function Row({
         <Icon aria-hidden="true" className="size-5 shrink-0 text-destructive" />
       ) : null}
       <div className="flex min-w-0 flex-1 basis-48 flex-col">
-        <span className="truncate text-[15px] font-semibold">{title}</span>
+        {href ? (
+          <Link
+            to={href}
+            className="truncate text-[15px] font-semibold underline-offset-4 hover:underline"
+          >
+            {title}
+          </Link>
+        ) : (
+          <span className="truncate text-[15px] font-semibold">{title}</span>
+        )}
         <span className="truncate text-[13px] text-muted-foreground">
           {detail}
         </span>
+        {note ? (
+          <span className="mt-1 text-[13px] text-muted-foreground">{note}</span>
+        ) : null}
       </div>
       {pill}
       {action}

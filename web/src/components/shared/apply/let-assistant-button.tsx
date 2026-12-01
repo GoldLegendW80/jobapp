@@ -17,11 +17,14 @@ export function LetAssistantButton({
   onClick,
   className = "w-full @sm:w-fit",
   full = true,
+  subject,
 }: {
   busy: boolean;
   onClick: () => void;
   className?: string;
   full?: boolean;
+  /** Read after the label by a screen reader, when the button sits in a list of postings. */
+  subject?: string;
 }) {
   const sentence = useId();
   return (
@@ -33,6 +36,7 @@ export function LetAssistantButton({
         onClick={onClick}
       >
         {LET_ASSISTANT}
+        {subject ? <span className="sr-only">: {subject}</span> : null}
       </Button>
       {full ? (
         <p

@@ -885,6 +885,8 @@ def let_assistant_apply(
     try:
         application = assistant.let_apply(db, user.id, wanted, deps.clock(request))
         db.commit()
+        if application.state is State.queued:
+            _enqueue_fill(request, wanted)
     except gate.NotFoundError:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NO_APPLICATION) from None

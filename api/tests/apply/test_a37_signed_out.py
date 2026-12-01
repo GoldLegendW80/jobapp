@@ -204,3 +204,49 @@ def test_the_signed_in_offer_fills_its_panel_only():
         assert "Search through site content" not in typed
 
     asyncio.run(go())
+
+
+FORM_FIELDS = [
+    "Search for your school",
+    "Search for a school",
+    "Rechercher votre établissement",
+    "Search",
+    "Search skills",
+    "Cerca la tua città",
+]
+
+
+@pytest.mark.parametrize("container", ['form "My Information"', 'dialog "Add education"'])
+@pytest.mark.parametrize("role", ["combobox", "textbox", "searchbox"])
+@pytest.mark.parametrize("name", FORM_FIELDS)
+def test_a_search_named_field_of_a_form_or_dialog_is_a_field(container, role, name):
+    page = (
+        f'- main:\n  - {container}:\n    - textbox "Full name" [ref=a1]\n'
+        f'    - {role} "{name}" [ref=a2]\n    - button "Next" [ref=a3]\n'
+    )
+    labels = [
+        f.label
+        for f in base.discover_fields(wizard.content(base.parse_snapshot(page)), frozenset()).fields
+    ]
+    assert labels == ["Full name", name]
+
+
+@pytest.mark.parametrize("name", FORM_FIELDS)
+@pytest.mark.parametrize("role", ["combobox", "textbox", "searchbox"])
+def test_a_site_search_box_outside_any_form_is_dropped(role, name):
+    page = f'- main:\n  - {role} "{name}" [ref=s1]\n  - textbox "Motivation" [ref=m1]\n'
+    labels = [
+        f.label
+        for f in base.discover_fields(wizard.content(base.parse_snapshot(page)), frozenset()).fields
+    ]
+    assert labels == ["Motivation"]
+
+
+@pytest.mark.parametrize("name", FORM_FIELDS)
+def test_a_form_page_with_a_header_sign_in_is_not_signed_out(name):
+    page = (
+        HEADER_OUT
+        + '- main:\n  - form "Profile":\n'
+        + f'    - combobox "{name}" [ref=a2]\n    - button "Next" [ref=a3]\n'
+    )
+    assert Vie(BASE).pending_at(base.parse_snapshot(page)) == ""
