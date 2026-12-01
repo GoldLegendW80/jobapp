@@ -102,6 +102,7 @@ Status = Literal["filled", "unverified", "failed", "left"]
 OPTION_WAITS = 6  # snapshots taken while a typeahead's options load, 0.5 s apart
 OPTION_WAIT_S = 0.5
 NAME_MAX = 500  # characters of a label or option kept
+URL_MAX = 4000  # characters of a link's address kept
 TEXT_MAX = 10_000  # characters of a value kept: what the tool layer types at most, read back whole
 VALUE_ROLES = frozenset({"textbox", "searchbox", "spinbutton", "combobox"})  # text cut at TEXT_MAX
 
@@ -139,6 +140,7 @@ class Node:
     children: list["Node"] = field(default_factory=list)
     parent: "Node | None" = field(default=None, repr=False)
     credential: bool | None = None  # browserd's read of a text entry (`parse_shot`); None: unread
+    url: str = ""  # a link's `/url:` property
 
     def walk(self) -> Iterator["Node"]:
         stack = [self]
@@ -183,8 +185,8 @@ def _scalar(raw: str) -> str:
 
 
 def parse_snapshot(text: str) -> Node:
-    """The tree of a `browser_snapshot` text. Lines it does not read (a `/url:` property, the
-    cut marker) are skipped; the parse is one pass over the lines."""
+    """The tree of a `browser_snapshot` text. A `/url:` property is its link's `url`; lines it
+    does not read (the cut marker) are skipped; the parse is one pass over the lines."""
     root = Node("root")
     stack: list[tuple[int, Node]] = [(-1, root)]
     for line in text.splitlines():
@@ -192,6 +194,11 @@ def parse_snapshot(text: str) -> Node:
         if not stripped.startswith("- "):
             continue
         depth = len(line) - len(stripped)
+        if stripped.startswith("- /url:"):
+            while stack[-1][0] >= depth:
+                stack.pop()
+            stack[-1][1].url = _scalar(stripped[len("- /url:") :])[:URL_MAX]
+            continue
         found = _LINE.fullmatch(stripped[2:].rstrip())
         if found is None:
             continue
@@ -566,8 +573,48 @@ def _is_menu(listbox: Node) -> bool:
     )
 
 
-def discover_fields(root: Node, submit_names: frozenset[str]) -> Discovery:
-    """The fields of a parsed snapshot, in page order."""
+# The site's own parts around a form: its header, menus, footer and search (`site_nodes`).
+SITE_PARTS = frozenset({"banner", "navigation", "contentinfo", "search"})
+FORM_PARTS = frozenset({"form", "dialog", "alertdialog"})
+_SITE_SEARCH = re.compile(
+    r"^(?:search|rechercher|recherche|chercher|suche|suchen|buscar|busqueda|cerca|cercare|zoeken"
+    r"|pesquisar|procurar)\b"
+)
+
+
+def _site_search(node: Node) -> bool:
+    """A box of the site's own search: a search box with no label, or a text box whose label
+    starts with a search word."""
+    if node.role not in ("searchbox", "textbox"):
+        return False
+    label = fold(label_of(node.name)[0])
+    return bool(_SITE_SEARCH.match(label)) or (node.role == "searchbox" and not label)
+
+
+def site_nodes(root: Node, submit_names: frozenset[str]) -> set[int]:
+    """The ids of the nodes that are the site's, never the form's: every node of a part of
+    SITE_PARTS that stands in no form or dialog and holds no submit of `submit_names`, and a
+    site search box (`_site_search`) in no form or dialog. A part that holds the submit holds
+    the form itself, and is read as one."""
+    out: set[int] = set()
+    stack: list[tuple[Node, bool, bool]] = [(root, False, False)]
+    while stack:
+        node, in_form, in_site = stack.pop()
+        if not in_form and not in_site and node.role in SITE_PARTS:
+            holds = any(n.role == "button" and fold(n.name) in submit_names for n in node.walk())
+            in_form, in_site = holds, not holds
+        in_form = in_form or node.role in FORM_PARTS
+        if in_site or (not in_form and _site_search(node)):
+            out.add(id(node))
+        stack.extend((child, in_form, in_site) for child in node.children)
+    return out
+
+
+def discover_fields(
+    root: Node, submit_names: frozenset[str], site: set[int] | None = None
+) -> Discovery:
+    """The fields of a parsed snapshot, in page order; the nodes of `site` (`site_nodes`) are
+    no field, no left widget and no submit."""
     fields: list[Field] = []
     skipped: list[Skipped] = []
     submit: list[str] = []
@@ -588,6 +635,8 @@ def discover_fields(root: Node, submit_names: frozenset[str]) -> Discovery:
         fields.append(Field(f"{base}#{seen[base]}", label, kind, required, **rest))
 
     for node in root.walk():
+        if site and id(node) in site:
+            continue
         if node.role == "alert":
             alerts.append(" ".join(node.words()).strip()[:NAME_MAX])
         if (pair := _is_yes_no(node)) is not None:
@@ -849,7 +898,8 @@ class Adapter:
             return None, "unreadable"
         page = parse_shot(shot)
         scope = self.scope(page)
-        found = discover_fields(scope or Node("root"), self.submit_names)
+        within = scope or Node("root")
+        found = discover_fields(within, self.submit_names, site_nodes(within, self.submit_names))
         for index, item in enumerate(found.fields):
             if item.kind == "file" and item.ref in native:
                 names = native[item.ref]

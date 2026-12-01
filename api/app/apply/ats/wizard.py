@@ -27,6 +27,26 @@ SIGNIN = frozenset(
         "connexion",
     }
 )
+# On a signed out offer page (`signed_out`), the site's own ways to sign in, its header's too.
+SIGNED_OUT = SIGNIN | frozenset(
+    {
+        "log in",
+        "login",
+        "sign in to apply",
+        "se connecter pour postuler",
+        "connectez-vous pour postuler",
+        "identifiez-vous",
+        "s'identifier",
+        "je me connecte",
+        "mon compte candidat",
+    }
+)
+APPLY = FINAL | frozenset({"apply", "apply now", "je postule", "candidater", "postuler a l'offre"})
+# The path of a site's login page: a word of it between two marks of the address.
+LOGIN_PATH = re.compile(
+    r"(?:^|[/._-])(?:login|log-in|signin|sign-in|connexion|se-connecter|connect|auth|oauth2?"
+    r"|sso|identification|authentification)(?=$|[/._-])"
+)
 FORMS = frozenset({"application", "job application", "candidature", "apply", "postuler"})
 SUMMARY = frozenset({"application summary", "recapitulatif de candidature"})
 
@@ -86,6 +106,15 @@ def fixture_apply(url: str) -> str:
 _CHROME = frozenset({"banner", "navigation", "contentinfo"})
 
 
+def _to_login(node: base.Node) -> bool:
+    """A link whose address is the path of a login page (`LOGIN_PATH`), on any host."""
+    try:
+        path = urlsplit(node.url).path.lower()
+    except ValueError:
+        return False
+    return bool(LOGIN_PATH.search(path))
+
+
 def _in_chrome(node: base.Node) -> bool:
     parent = node.parent
     while parent is not None:
@@ -143,7 +172,24 @@ class Wizard(generic.Deterministic):
                 and not _in_chrome(n)
                 for n in root.walk()
             )
+            or self.signed_out(root)
             else ""
+        )
+
+    def signed_out(self, root: base.Node) -> bool:
+        """An offer page for a signed out visitor (SPEC-apply, "Accounts and signing in"): no
+        application form (`scope`), no field of the page's own (`base.site_nodes` left out), not
+        a closed posting, and a way to sign in anywhere, the site's header and menus included
+        (`SIGNED_OUT`), or an Apply link to the site's login page (`LOGIN_PATH`)."""
+        if self.scope(root) is not None or base.closed("\n".join(root.words())):
+            return False
+        names = self.submit_names
+        if base.discover_fields(root, names, base.site_nodes(root, names)).fields:
+            return False
+        return any(
+            (n.role in ("heading", "button", "link") and base.fold(n.name) in SIGNED_OUT)
+            or (n.role == "link" and generic.button_name(n.name) in APPLY and _to_login(n))
+            for n in root.walk()
         )
 
     def approved(self, rows: Sequence[generic.Row]) -> None:
