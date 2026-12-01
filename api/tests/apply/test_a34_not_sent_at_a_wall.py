@@ -391,15 +391,15 @@ def test_the_production_case_on_the_same_site_ends_failed(
 
 
 # Row 14's names table: a name the rule clears is a whole step phrase of browserd or a posting's
-# view name, folded (case, accents, hidden characters, look alike and full width letters) and
-# spaced as browserd reads it.
+# view name, folded (case, accents, format characters and full width letters) and spaced as
+# browserd reads it; a look alike letter of another script is not plain (A35).
 NAMES_A_STEP = [
     "Next", "Next step", "Continue", "Save and continue", "Save & continue",
     "Continue to next step", "Go to next step", "Review", "Review application",
     "Review my application", "Suivant", "Étape suivante", "Continuer", "Valider et continuer",
     "Enregistrer et continuer", "Weiter", "Nächster Schritt", "Naechster Schritt",
     "Speichern und weiter", "Siguiente", "Continuar", "Avanti", "Continua", "Volgende", "Verder",
-    "NEXT", "  next  ", "Next →", "Suivant >", "Con\u200btinue", "Ｎｅｘｔ", "C\u043entinue",
+    "NEXT", "  next  ", "Next →", "Suivant >", "Con\u200btinue", "Ｎｅｘｔ", "Ne\u0301xt",
     "View job", "View the job", "See the job", "Show job", "Voir l'offre", "Voir l’offre",
     "Voir l'annonce", "Stelle ansehen", "Ver oferta", "Vedi offerta", "Bekijk vacature",
 ]  # fmt: skip
@@ -419,7 +419,8 @@ NAMES_OTHERWISE = [
     "candidature-simplifiee", "Quick-Apply", "Próximo", "Dalej", "Продолжить", "   ",
     "Continue 提交", "Next 送信", "Suivant 応募する", "Continue (지원하기)", "Continuer إرسال",
     "Siguiente שלח", "Review 申请", "Next ł", "Next ✉", "Continue 📨",
-    "Continue\uf1d8", "Next\ue000", "Next \U00010d50\U00010d51",
+    "Continue\uf1d8", "Next\ue000", "Next \U00010d50\U00010d51", "C\u043entinue",
+    "Next\u1de4\u0364\u1de0\u0369", "Next\u20dd", "Next\U000e0073\U000e0065\U000e006e\U000e0064",
     "Next" + " " * 2000, "Next " * 300,
 ]  # fmt: skip
 
