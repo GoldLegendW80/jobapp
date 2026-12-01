@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { LetAssistantButton } from "@/components/shared/apply/let-assistant-button";
 
 import type { CancelKind } from "@/features/apply/helpers/apply-section-rules";
 import type { Phase } from "@/features/apply/helpers/apply-state";
@@ -15,7 +16,8 @@ import {
  * and "It was not sent, stop here"; else "It was sent", "It was not sent" and Try again (unless
  * a question asked after the send stands in for it). After a refusal, Try again; once the
  * assistant stopped waiting for the person, Try again (`askRetry`, A25); Cancel application at
- * any moment before an end (`cancelKind`, A24).
+ * any moment before an end (`cancelKind`, A24). "Let the assistant apply" comes first when the api
+ * offers it (`offersAssistant`, A37).
  */
 export function DecisionButtons({
   phase,
@@ -24,6 +26,7 @@ export function DecisionButtons({
   retryKind,
   askRetry = null,
   nothingSent = false,
+  offersAssistant = false,
   cancelKind,
   onAsk,
   onDecide,
@@ -34,9 +37,10 @@ export function DecisionButtons({
   retryKind: DecisionKind;
   askRetry?: DecisionKind | null;
   nothingSent?: boolean;
+  offersAssistant?: boolean;
   cancelKind: CancelKind | null;
   onAsk: (kind: DecisionKind) => void;
-  onDecide?: (kind: "notSentRetry") => void;
+  onDecide?: (kind: "notSentRetry" | "assistant") => void;
 }) {
   const first = phase === "unknown" && nothingSent && !questionAfterSend;
   const sent =
@@ -54,6 +58,14 @@ export function DecisionButtons({
     ) : null;
   return (
     <>
+      {offersAssistant ? (
+        <LetAssistantButton
+          busy={busy}
+          onClick={() => {
+            onDecide?.("assistant");
+          }}
+        />
+      ) : null}
       {first ? (
         <Button
           className="w-full @sm:w-fit"

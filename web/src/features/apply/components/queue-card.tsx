@@ -36,6 +36,7 @@ import { FillHandoff } from "@/components/shared/apply/live-view-slot";
 import { AgentWait } from "@/components/shared/apply/agent-wait";
 import { useAgentWait } from "../api/use-agent-wait";
 import { assistantWorks, isAsk, showsAsk } from "../helpers/agent-wait";
+import { offersAssistant } from "../helpers/let-assistant";
 import { nothingSent, sawLine, STILL_ASKS } from "../helpers/send-case";
 import { askRetryOf } from "../helpers/apply-section-rules";
 import { QueueCardActions } from "./queue-card/queue-card-actions";
@@ -252,6 +253,7 @@ export function QueueCard({
             onAsk={act.setAsking}
             retryKind={askRetryOf(item, ask) ?? "retry"}
             nothingSent={first}
+            offersAssistant={offersAssistant(item)}
             onDecide={act.decision.mutate}
           />
         </CardFooter>

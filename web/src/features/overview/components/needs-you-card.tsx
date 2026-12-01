@@ -2,6 +2,7 @@ import { CircleCheck, CircleX, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
+import { LetAssistantButton } from "@/components/shared/apply/let-assistant-button";
 import { LoadError } from "@/components/blocks/load-error";
 import { StatusPill } from "@/components/blocks/status-pill";
 import { TitledCard } from "@/components/blocks/titled-card";
@@ -9,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkflowRuns } from "@/features/agents/api/use-activity";
 import type { QueueItem } from "@/features/apply/api/queue-api";
+import { useLetAssistant } from "@/features/apply/api/use-let-assistant";
 import { useQueue } from "@/features/apply/api/use-queue";
+import { offersAssistant } from "@/features/apply/helpers/let-assistant";
 import { formatDateTime } from "@/lib/format";
 
 import {
@@ -112,20 +115,31 @@ export function NeedsYouCard({ now }: { now: number }) {
 function WaitingRow({ item }: { item: QueueItem }) {
   const state = stateWords(item);
   const word = answerWord(item);
+  const assistant = useLetAssistant();
   return (
     <Row
       title={item.title}
       detail={item.company}
       pill={<StatusPill tone={state.tone}>{state.label}</StatusPill>}
       action={
-        <Button asChild className="h-11">
-          <Link to={`/jobs/${item.posting_id}`}>
-            {word}
-            <span className="sr-only">
-              : {item.title} at {item.company}
-            </span>
-          </Link>
-        </Button>
+        offersAssistant(item) ? (
+          <LetAssistantButton
+            busy={assistant.isPending}
+            className="h-11"
+            onClick={() => {
+              assistant.mutate(item);
+            }}
+          />
+        ) : (
+          <Button asChild className="h-11">
+            <Link to={`/jobs/${item.posting_id}`}>
+              {word}
+              <span className="sr-only">
+                : {item.title} at {item.company}
+              </span>
+            </Link>
+          </Button>
+        )
       }
     />
   );

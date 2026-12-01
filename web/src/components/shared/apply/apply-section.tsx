@@ -20,6 +20,7 @@ import {
 } from "@/features/apply/helpers/apply-section-rules";
 import { hasForm } from "@/features/apply/helpers/apply-state";
 import { DECISIONS } from "@/features/apply/helpers/decisions";
+import { offersAssistant } from "@/features/apply/helpers/let-assistant";
 import {
   nothingSent,
   sawLine,
@@ -223,6 +224,9 @@ export function ApplySection({ job }: { job: JobDetail }) {
                     retryKind={retryKindOf(detail.data)}
                     askRetry={askRetryOf(application, ask)}
                     nothingSent={first}
+                    offersAssistant={offersAssistant(
+                      detail.data?.id === application?.id ? detail.data : null,
+                    )}
                     cancelKind={
                       // A held item's countdown and the assistant's list have their own Cancel.
                       read.holdUntil ||

@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 
+import { LetAssistantButton } from "@/components/shared/apply/let-assistant-button";
 import { Button } from "@/components/ui/button";
 
 import type { Approval } from "../../api/apply-api";
@@ -25,7 +26,8 @@ import {
  * page, Reject, "It was sent", "It was not sent", Try again (`retryKind`), Cancel (at any moment
  * before an end, A24) and Open the posting. When the assistant reported that it sent nothing, or
  * waited before it filled anything (`nothingSent`, A30), "It was not sent, try again" first in
- * one click, "It was sent", then "It was not sent, stop here".
+ * one click, "It was sent", then "It was not sent, stop here". "Let the assistant apply" comes
+ * first when the api offers it (`offersAssistant`, A37).
  */
 export function QueueCardActions({
   item,
@@ -41,6 +43,7 @@ export function QueueCardActions({
   onAsk,
   retryKind = "retry",
   nothingSent = false,
+  offersAssistant = false,
   onDecide,
 }: {
   item: QueueItem;
@@ -56,7 +59,8 @@ export function QueueCardActions({
   onAsk: (kind: AfterClick) => void;
   retryKind?: AfterClick;
   nothingSent?: boolean;
-  onDecide?: (kind: "notSentRetry") => void;
+  offersAssistant?: boolean;
+  onDecide?: (kind: "notSentRetry" | "assistant") => void;
 }) {
   const blocking = approval ? blockingFields(approval.answers) : [];
   const sent = canConfirmSubmitted(item) ? (
@@ -73,6 +77,15 @@ export function QueueCardActions({
   ) : null;
   return (
     <>
+      {offersAssistant ? (
+        <LetAssistantButton
+          busy={busy}
+          className="w-full sm:w-fit"
+          onClick={() => {
+            onDecide?.("assistant");
+          }}
+        />
+      ) : null}
       {item.state === "ready" && agentList ? (
         <Button asChild className="w-full sm:w-fit">
           <Link to={`/jobs/${item.posting_id}`}>

@@ -9,13 +9,21 @@ import uuid
 from datetime import timedelta
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.apply import applier, assistant, confirm, gate, run, service
 from app.apply.models import AnswerSource, ApplicationAnswer, Mode, State
+from app.main import create_app
+from tests.apply.a6_support import FakeQueue
 from tests.apply.conftest import AT, Person
 from tests.apply.test_a5_run import application, located
+from tests.apply.test_a6_gate import _password
+from tests.apply.test_a12_likes import SECRET_KEY
 from tests.apply.test_a32_full_auto_assistant import kinds
+from tests.conftest import make_settings
+from tests.identity.api_helpers import Api
 
 
 def stuck(
@@ -122,3 +130,36 @@ def test_nothing_wakes_it_by_itself(
     assistant.wake(factory, AT + timedelta(days=1))
     found = application(db, app_id)
     assert (found.state, found.needs) == (State.needs_person, "submit_not_designated")
+
+
+@pytest.fixture
+def api_app(migrated_url: str, forms_base_url: str) -> FastAPI:
+    settings = make_settings(
+        migrated_url, secret_key=SECRET_KEY, apply_stub_base_url=forms_base_url
+    )
+    app = create_app(settings, clock=lambda: AT)
+    app.state.queue = FakeQueue()
+    return app
+
+
+def test_the_pages_offer_it_and_the_route_takes_it(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    api_app: FastAPI,
+) -> None:
+    """The detail and the queue say `offers_assistant` for the stuck item with nothing filled;
+    the click answers the application as `queued`, and a second one is 409 `not_stuck`."""
+    app_id = stuck(db, factory, person_a, (LEFT,))
+    _password(factory, person_a)
+    with TestClient(api_app, follow_redirects=False) as client:
+        api = Api(client)
+        token = api.login_token(person_a.email)
+        assert api.get(f"/api/applications/{app_id}", token=token).json()["offers_assistant"]
+        queue = api.get("/api/apply/queue", token=token).json()["items"]
+        assert [i["offers_assistant"] for i in queue if i["id"] == str(app_id)] == [True]
+        taken = api.post(f"/api/applications/{app_id}/assistant", token=token)
+        assert (taken.status_code, taken.json()["state"]) == (200, "queued")
+        assert not api.get(f"/api/applications/{app_id}", token=token).json()["offers_assistant"]
+        again = api.post(f"/api/applications/{app_id}/assistant", token=token)
+        assert (again.status_code, again.json()["code"]) == (409, "not_stuck")

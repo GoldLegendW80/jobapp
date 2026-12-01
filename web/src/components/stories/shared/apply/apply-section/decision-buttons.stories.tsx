@@ -42,6 +42,12 @@ export const NothingSent: Story = {
   args: { nothingSent: true },
 };
 
+/** A37: the site's form could not be filled and nothing is in it: "Let the assistant apply" first, with what it does. */
+export const LetTheAssistantApply: Story = {
+  name: "Let the assistant apply",
+  args: { phase: "idle", offersAssistant: true, cancelKind: "cancel" },
+};
+
 /** The assistant asked a question after a possible send: its answer stands in for Try again. */
 export const QuestionAfterTheSend: Story = {
   name: "A question stands in for Try again",

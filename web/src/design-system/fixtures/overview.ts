@@ -266,8 +266,8 @@ function countOf(params: URLSearchParams): number {
 }
 
 /** Everything the Overview reads, as a person a few weeks into the search sees it. */
-export function fakeOverview(now = Date.now()) {
-  const queue = overviewQueue(now);
+export function fakeOverview(now = Date.now(), extra: QueueItem[] = []) {
+  const queue = [...overviewQueue(now), ...extra];
   server.use(
     http.get("*/api/jobs", ({ request }) => {
       const params = new URL(request.url).searchParams;
@@ -293,7 +293,7 @@ export function fakeOverview(now = Date.now()) {
     http.get("*/api/apply/queue", () =>
       HttpResponse.json({
         items: queue,
-        waiting_on_you: 3,
+        waiting_on_you: 3 + extra.length,
         now: new Date(now).toISOString(),
       }),
     ),

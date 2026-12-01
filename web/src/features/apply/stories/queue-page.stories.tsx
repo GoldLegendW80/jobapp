@@ -404,6 +404,20 @@ export const WhatTheAssistantSaidOfTheSend: Story = {
   },
 };
 
+/** As a job seeker, when the app could not fill an offer's form and nothing is in it, I want "Let the assistant apply", so that the assistant finds the form itself, asks me to sign in and shows me the list to confirm. */
+export const LetTheAssistantApply: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeQueue([
+      application(1, "needs_person", 2, {
+        mode: "review",
+        needs: "submit_not_designated",
+        offers_assistant: true,
+      }),
+    ]);
+  },
+};
+
 /** As a job seeker, I want to say whether an application went through when the app could not tell, so that it is never sent twice. */
 export const ConfirmWhatTheAppCouldNotSee: Story = {
   beforeEach: () => {

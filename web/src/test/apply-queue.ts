@@ -65,7 +65,8 @@ export function fakeQueue(
     /** "It was sent", "It was not sent" and "Try again", in order. */
     decisions: [] as {
       id: string;
-      action: "submitted" | "not-sent" | "retry" | "not-sent-retry";
+      action:
+        "submitted" | "not-sent" | "retry" | "not-sent-retry" | "assistant";
       /** The run the one click named (A30). */
       arm?: unknown;
     }[],
@@ -431,6 +432,21 @@ export function fakeQueue(
         );
       },
     ),
+    // A37: "Let the assistant apply", the item queued for the apply agent of Review first.
+    http.post("*/api/applications/:id/assistant", ({ params }) => {
+      const id = String(params.id);
+      state.decisions.push({ id, action: "assistant" });
+      const refusal = refused();
+      if (refusal) return refusal;
+      state.items = state.items.map((item) =>
+        item.id === id
+          ? { ...item, state: "queued", needs: null, offers_assistant: false }
+          : item,
+      );
+      return HttpResponse.json(
+        fakeApplication("queued", { id, mode: "review" }),
+      );
+    }),
     http.post("*/api/applications/:id/retry", ({ params }) => {
       const id = String(params.id);
       state.decisions.push({ id, action: "retry" });
