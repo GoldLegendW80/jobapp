@@ -115,6 +115,7 @@ const FAILURES: Record<string, string> = {
   lease_ended: "the browser stopped working during it",
   unavailable: "the browser could not be reached",
   navigation_failed: "a page of the site did not load",
+  navigation_timeout: "a page of the site took too long to load",
 };
 
 const BLOCKED_BY_RULE =

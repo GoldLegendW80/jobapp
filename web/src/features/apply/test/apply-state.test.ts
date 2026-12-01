@@ -283,6 +283,11 @@ describe("the person's Cancel at any moment (A24)", () => {
       "The last attempt failed: a page of the site did not load. Nothing was sent.",
     ],
     [
+      "failed",
+      "navigation_timeout",
+      "The last attempt failed: a page of the site took too long to load. Nothing was sent.",
+    ],
+    [
       "submit_unknown",
       "code_shown",
       "The code you gave showed again, so the assistant stopped, and the site may already have the application. Look for a confirmation mail or on the site.",

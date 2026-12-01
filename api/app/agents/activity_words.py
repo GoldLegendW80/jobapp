@@ -125,6 +125,7 @@ _FAILURES = {
     "lease_ended": "the browser stopped working during it",
     "unavailable": "the browser could not be reached",
     "navigation_failed": "a page of the site did not load",
+    "navigation_timeout": "a page of the site took too long to load",
 }
 _BLOCKED = {
     "documents_not_written": "Your CV or letter could not be written, so nothing was sent. The "
