@@ -101,6 +101,8 @@ from app.apply.models import ENDED, AnswerSource, Application, ApplicationAnswer
 from app.browser import screenshot, tool_sessions
 from app.browser.client import BrowserError
 from app.browser.leases import StoreUnavailableError
+from app.jobs.never_apply import fold as fold_seen
+from app.mail import domains
 from app.profile import service as profile_service
 
 if TYPE_CHECKING:
@@ -186,6 +188,7 @@ POSTING_TEXT_MAX = 50_000
 STOP_CODES = frozenset({"submit_disabled", "paused"})
 # A25: what the agent may ask the person for; the wait's `needs`, its rows and its ends.
 ASK_KINDS = ("signin", "account", "code", "captcha", "confirmation_link", "other")
+WALLS = frozenset({"signin", "account"})  # the asks of a site that does not know the person
 WAITS = "agent_waits"  # the run waits for the person now
 ASKED = "agent_asked"  # nobody came in time: the run ended, Try again runs the agent once more
 ASK_KEY = "agent:ask:"
@@ -298,6 +301,20 @@ REVIEW_EVALUATE = (
     "a script could fill a field, leave it and say so in apply_ready's chosen."
 )
 STEP_SENT = "agent_step_submit"  # the event of a step act browserd traced (A20, ids only)
+# A34: the only names of a traced step act's button the wall rule clears, folded and spaced:
+# browserd's STEP_PHRASES (detect.py, copied: the test compares) and a posting's view buttons.
+STEP_PHRASES = frozenset({
+    "next", "next step", "continue", "save and continue", "save continue", "continue to next step",
+    "go to next step", "review", "review application", "review my application",
+    "suivant", "etape suivante", "continuer", "valider et continuer", "enregistrer et continuer",
+    "weiter", "nachster schritt", "naechster schritt", "speichern und weiter",
+    "siguiente", "continuar", "avanti", "continua", "volgende", "verder",
+})  # fmt: skip
+VIEW_NAMES = (
+    "View job", "View the job", "See the job", "Show job", "Voir l'offre", "Voir l'annonce",
+    "Stelle ansehen", "Ver oferta", "Vedi offerta", "Bekijk vacature",
+)  # fmt: skip
+NAME_READ = 1000
 ASK_SENTENCE = "The assistant applying for you needs you on this page."
 PROMPT = """You apply to one job posting for a person, the way the person would, in their own
 browser, with the Playwright tools. Your first message holds the posting, the person's profile
@@ -465,9 +482,10 @@ _LINE = re.compile(r'^(?P<indent>\s*)- (?P<role>[a-z]+)(?: "(?P<name>(?:[^"\\]|\
 GROUPS = frozenset({"radiogroup", "group", "listbox", "combobox", "list"})
 
 
-def control(page: str, ref: object) -> tuple[str, str, str]:
+def control(page: str, ref: object, raw: bool = False) -> tuple[str, str, str]:
     """(role, name, the name of the group it sits in) of the snapshot's element `ref`; empty
-    strings when the snapshot does not show it."""
+    strings when the snapshot does not show it. `raw`: the name as the snapshot gave it, its
+    control and unassigned characters kept (the step check reads them)."""
     if not isinstance(ref, str) or not re.fullmatch(r"e[0-9]{1,6}", ref):
         return "", "", ""
     lines = page.splitlines()
@@ -484,7 +502,7 @@ def control(page: str, ref: object) -> tuple[str, str, str]:
                 if parent["role"] in GROUPS and parent["name"]:
                     group = _unquote(parent["name"])
                     break
-        return found["role"], _unquote(found["name"] or ""), group
+        return found["role"], _unquote(found["name"] or "", raw), group
     return "", "", ""
 
 
@@ -533,8 +551,9 @@ def _line_of(page: str, ref: str) -> str:
     return next((line for line in page.splitlines() if mark in line), "")
 
 
-def _unquote(text: str) -> str:
-    return plain(text.replace('\\"', '"').replace("\\\\", "\\"), FIELD_MAX)
+def _unquote(text: str, raw: bool = False) -> str:
+    text = text.replace('\\"', '"').replace("\\\\", "\\")
+    return text[: NAME_READ + 1] if raw else plain(text, FIELD_MAX)
 
 
 def step_of(page: str, title: str) -> str:
@@ -578,9 +597,14 @@ class ApplySession:
     title: str = ""
     clicked: bool = False  # the gate's click on the person's Confirm went through (A20)
     # A20: a step act browserd traced (`step_submit`) may have sent the form: every end of the
-    # run but `ready` is then `submit_unknown` (`sent_before_confirm`). `traced` writes its
-    # event once.
+    # run but `ready` is then `submit_unknown` (`sent_before_confirm`), A34's `before_a_wall`
+    # aside. `traced` writes its event once.
     step_sent: bool = False
+    # A34: since the last traced step act, the run asked for a sign in or an account with
+    # nothing put in any form, on the site of every traced step act (`before_a_wall`).
+    walled: bool = False
+    step_hosts: set[str] = field(default_factory=set)  # the page's host of each traced step act
+    step_named: bool = False  # a traced step act's button named no step nor view, or no name read
     traced: Callable[[], Awaitable[None]] | None = None
     chosen_extra: list[dict[str, str]] = field(default_factory=list, repr=False)
     opened: tuple[str, str, str] | None = None  # (step, ref, label) of the list last opened
@@ -786,7 +810,7 @@ class ApplySession:
             return REVIEW_EVALUATE, True
         if self.must_read:
             return "Refused: " + USED, True
-        page, step = self.page, step_of(self.page, self.title)
+        page, step, url = self.page, step_of(self.page, self.title), self.url
 
         async def work() -> tuple[str, bool]:
             paced = name in PACED and (
@@ -807,7 +831,8 @@ class ApplySession:
                 if await self._used(result):
                     return "The act was not done. " + USED, True
                 if self.review and result.get("step_submit"):
-                    await self._step_sent()
+                    pressed = args.get("submit" if name == "browser_type_code" else "ref")
+                    await self._step_sent(url, control(page, pressed, raw=True)[1])
                 if result.get("error") == "submit_permit" and self.review:
                     # A20: no capability in this mode: the gate clicks it on the person's Confirm.
                     said = REVIEW_CODE_SUBMIT if name == "browser_type_code" else REVIEW_SUBMIT
@@ -854,8 +879,13 @@ class ApplySession:
 
         return await self._guarded(work, told=name != "browser_type_code")
 
-    async def _step_sent(self) -> None:
-        """browserd let a step act on a submit element through (review lease): recorded once."""
+    async def _step_sent(self, url: str, name: str) -> None:
+        """browserd let a step act on a submit element through (review lease): recorded once.
+        A34 keeps the host of the page it was made on (`url`, the host only) and whether the
+        name the snapshot gave its button is other than a step's own or a posting's view."""
+        self.walled = False
+        self.step_hosts.add(host_of(url))
+        self.step_named = self.step_named or not names_a_step(name)
         if self.step_sent:
             return
         self.step_sent = True
@@ -919,10 +949,13 @@ class ApplySession:
             self.used = self.must_read = True
         await self._code_gone("next_ask")  # browserd dropped it at the begin
         lease = str(getattr(self.tools, "lease_id", "") or "")
-        key = await self.waits.asked(str(kind), text, host, left, lease, ask, self.put_in_forms())
+        filled = self.put_in_forms()
+        key = await self.waits.asked(str(kind), text, host, left, lease, ask, filled)
         if key is None:
             self.stopped = "superseded"
             return self._ended()
+        if kind in WALLS and filled == 0 and on_step_sites(self.step_hosts, host):
+            self.walled = True
         text, error = await self._wait(key, left)
         if _gave_code(text):
             self.code_waits = True
@@ -1781,7 +1814,8 @@ def _finish_review(
     the gate, a confirmation the agent reports (a step control sent it), or any other end after
     a step act browserd traced (the agent failed, no agent, a lost lease), is `submit_unknown`
     with `sent_before_confirm`: maybe sent, so the app never sends it again by itself (A19's
-    rule after an act on a submit element); `failed` otherwise."""
+    rule after an act on a submit element), unless those step acts came before a sign in wall
+    (`before_a_wall`, A34); `failed` otherwise."""
     from app.apply import confirm, run, submit
 
     outcome = session.done[0] if session.done and not session.stopped else None
@@ -1796,7 +1830,10 @@ def _finish_review(
         confirm.write_ready(db, application, session, now)
         return State.ready.value
     said = outcome in ("failed", "posting_closed") and session.sent in SAID_SENT
-    if outcome == "submitted" or session.step_sent or stepped(db, application) or said:
+    traced = session.step_sent or stepped(db, application)
+    if traced and before_a_wall(session, outcome):
+        traced = False
+    if outcome == "submitted" or traced or said:
         if outcome == "submitted" or said:
             # The agent's own word (a confirmation, a send it clicked): Try again runs it again.
             run._event(db, application, SAID_SENT_EVENT, now, sent=session.sent or "yes")
@@ -1812,6 +1849,61 @@ def _finish_review(
         return queued
     run._end(db, application, State.failed, code, now)
     return State.failed.value
+
+
+def before_a_wall(session: ApplySession, outcome: str | None) -> bool:
+    """A34: the run's traced step acts could not have sent the form. Each came before an ask
+    for a sign in or an account at which the run had put nothing in any form, on the site of
+    every step act's page (`walled`), every step act's button named a step or a posting's view
+    (`step_named` False), and the agent reported failed or closed with no send clicked. A site
+    that sends on a step with nothing typed holds the person's profile, so it does not ask who
+    they are after it. Any other end after a traced step act stays maybe sent
+    (tasks/apply/todo.md, A34's table). A step act known from the events only is never cleared
+    here: `prepare` refuses that run (`already_run`, `_clicked_before`)."""
+    return (
+        session.step_sent
+        and session.walled
+        and not session.step_named
+        and outcome in ("failed", "posting_closed")
+        and session.sent == "no"
+    )
+
+
+def on_step_sites(hosts: set[str], host: str) -> bool:
+    """A34: the wall's host has the registrable domain of every traced step act's page; never
+    for a host without one, nor before any step act."""
+    return bool(hosts) and all(domains.same_organisation(one, host) for one in hosts)
+
+
+def spaced(name: str) -> str:
+    return " ".join(word for word in re.split(r"[^0-9a-z]+", fold_seen(name)) if word)
+
+
+STEP_NAMES = STEP_PHRASES | {spaced(name) for name in VIEW_NAMES}
+PLAIN_PUNCTUATION = frozenset(".,'\u2019:;!?()&/-<>\u2192\u00bb\u203a")
+
+
+def plain_character(char: str) -> bool:
+    """Whitespace, a digit, a step button's punctuation, or a letter the fold reads as a Latin
+    letter (accented or a look alike); never a private use, unassigned or other character."""
+    if char.isspace() or char in "0123456789" or char in PLAIN_PUNCTUATION:
+        return True
+    folded = fold_seen(char)
+    return unicodedata.category(char).startswith("L") and folded.isascii() and folded.isalpha()
+
+
+def names_a_step(name: str) -> bool:
+    """A34: the name the snapshot gave a step act's button is a step. The raw name, without its
+    format characters and combining marks and in NFKC, holds only plain characters (Latin
+    letters, digits, space, common punctuation, arrows: any other script, symbol, private use
+    or unassigned character fails), and its fold, spaced, is one of STEP_PHRASES or VIEW_NAMES.
+    An empty name, one the snapshot did not give or a long one is not (fail closed)."""
+    if len(name) > NAME_READ:
+        return False
+    kept = "".join(c for c in name if unicodedata.category(c) not in ("Cf", "Mn", "Me"))
+    return all(plain_character(c) for c in unicodedata.normalize("NFKC", kept)) and (
+        spaced(name) in STEP_NAMES
+    )
 
 
 def on_review_lease(db: Session, application: Application) -> bool:
