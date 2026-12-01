@@ -482,9 +482,10 @@ _LINE = re.compile(r'^(?P<indent>\s*)- (?P<role>[a-z]+)(?: "(?P<name>(?:[^"\\]|\
 GROUPS = frozenset({"radiogroup", "group", "listbox", "combobox", "list"})
 
 
-def control(page: str, ref: object) -> tuple[str, str, str]:
+def control(page: str, ref: object, raw: bool = False) -> tuple[str, str, str]:
     """(role, name, the name of the group it sits in) of the snapshot's element `ref`; empty
-    strings when the snapshot does not show it."""
+    strings when the snapshot does not show it. `raw`: the name as the snapshot gave it, its
+    control and unassigned characters kept (the step check reads them)."""
     if not isinstance(ref, str) or not re.fullmatch(r"e[0-9]{1,6}", ref):
         return "", "", ""
     lines = page.splitlines()
@@ -501,7 +502,7 @@ def control(page: str, ref: object) -> tuple[str, str, str]:
                 if parent["role"] in GROUPS and parent["name"]:
                     group = _unquote(parent["name"])
                     break
-        return found["role"], _unquote(found["name"] or ""), group
+        return found["role"], _unquote(found["name"] or "", raw), group
     return "", "", ""
 
 
@@ -550,8 +551,9 @@ def _line_of(page: str, ref: str) -> str:
     return next((line for line in page.splitlines() if mark in line), "")
 
 
-def _unquote(text: str) -> str:
-    return plain(text.replace('\\"', '"').replace("\\\\", "\\"), FIELD_MAX)
+def _unquote(text: str, raw: bool = False) -> str:
+    text = text.replace('\\"', '"').replace("\\\\", "\\")
+    return text[: NAME_READ + 1] if raw else plain(text, FIELD_MAX)
 
 
 def step_of(page: str, title: str) -> str:
@@ -830,7 +832,7 @@ class ApplySession:
                     return "The act was not done. " + USED, True
                 if self.review and result.get("step_submit"):
                     pressed = args.get("submit" if name == "browser_type_code" else "ref")
-                    await self._step_sent(url, control(page, pressed)[1])
+                    await self._step_sent(url, control(page, pressed, raw=True)[1])
                 if result.get("error") == "submit_permit" and self.review:
                     # A20: no capability in this mode: the gate clicks it on the person's Confirm.
                     said = REVIEW_CODE_SUBMIT if name == "browser_type_code" else REVIEW_SUBMIT
@@ -1878,19 +1880,29 @@ def spaced(name: str) -> str:
 
 
 STEP_NAMES = STEP_PHRASES | {spaced(name) for name in VIEW_NAMES}
-PLAIN_NAME = re.compile(r"[a-z0-9\s.,'\u2019:;!?()&/<>\u2192\u00bb\u203a\-]*")
+PLAIN_PUNCTUATION = frozenset(".,'\u2019:;!?()&/-<>\u2192\u00bb\u203a")
+
+
+def plain_character(char: str) -> bool:
+    """Whitespace, a digit, a step button's punctuation, or a letter the fold reads as a Latin
+    letter (accented or a look alike); never a private use, unassigned or other character."""
+    if char.isspace() or char in "0123456789" or char in PLAIN_PUNCTUATION:
+        return True
+    folded = fold_seen(char)
+    return unicodedata.category(char).startswith("L") and folded.isascii() and folded.isalpha()
 
 
 def names_a_step(name: str) -> bool:
-    """A34: the name the snapshot gave a step act's button is, folded (case, accents, hidden
-    characters, look alike letters) and spaced, one of STEP_PHRASES or VIEW_NAMES. Any other
-    name, an empty one or one the snapshot did not give is not (fail closed); nor is a name
-    with a character the fold leaves outside plain Latin letters, digits and common punctuation
-    (a word in another script, a symbol, an emoji); the arrows of a next button are plain."""
-    return (
-        len(name) <= NAME_READ
-        and PLAIN_NAME.fullmatch(fold_seen(name)) is not None
-        and spaced(name) in STEP_NAMES
+    """A34: the name the snapshot gave a step act's button is a step. The raw name, without its
+    format characters and combining marks and in NFKC, holds only plain characters (Latin
+    letters, digits, space, common punctuation, arrows: any other script, symbol, private use
+    or unassigned character fails), and its fold, spaced, is one of STEP_PHRASES or VIEW_NAMES.
+    An empty name, one the snapshot did not give or a long one is not (fail closed)."""
+    if len(name) > NAME_READ:
+        return False
+    kept = "".join(c for c in name if unicodedata.category(c) not in ("Cf", "Mn", "Me"))
+    return all(plain_character(c) for c in unicodedata.normalize("NFKC", kept)) and (
+        spaced(name) in STEP_NAMES
     )
 
 
