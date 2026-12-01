@@ -346,6 +346,8 @@ class Tab:
     # A20: on the review lease, this call let the agent act on a submit element as a wizard's
     # step (detect.review_step): the act may have sent the form, so the result says so too.
     step_submit: bool = False
+    # A35: that act with the capability submitted a form by itself (detect.submits_a_form).
+    form_sent: bool = False
     # Two browsers at once (2026-11-06): the lease's slot (chromium.Slot), its own contexts and
     # tabs; None with one browser, where the lease's context is the person's own (contexts[0]).
     slot: Any = None
@@ -839,6 +841,7 @@ class Tab:
             if code != "credential" and self.gate:
                 # The capability: the api read the emergency stop off just before this call.
                 self.submitted = True
+                self.form_sent = self.form_sent or detect.submits_a_form(facts, action)
                 log.info("lease %s: %s on a submit element, permitted", self.lease_tag, tool)
                 return None
             if code == "credential":
@@ -956,7 +959,11 @@ async def _run(
                 tab.discovery = True
             if tab.agent and tab.gate and name in AGENT_ACTS:
                 await tab.watch_sends()
-            result = await TOOLS[name](tab, args)
+            try:
+                result = await TOOLS[name](tab, args)
+            finally:
+                if tab.form_sent and tab.state.watch is not None:
+                    tab.state.watch.saw("form")
         except UnsupportedDiscovery:
             log.warning(
                 "lease %s: %s refused: %s rule=boundary", tab.lease_tag, name, discovery.UNSUPPORTED

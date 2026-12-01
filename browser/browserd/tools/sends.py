@@ -8,14 +8,17 @@ asked for: the lease has sent something (`sent`) once a request with another met
 HEAD or OPTIONS left (a form's POST, a script's POST, PUT, PATCH or DELETE, a beacon, a link's
 ping), a form was submitted whatever its method (CDP `Page.frameRequestedNavigation`, reason
 `formSubmissionGet` or `formSubmissionPost`, `form.submit()` from a script included), or a
-request or a navigation could not be read. A tab browserd could not watch counts as a send, and
+request or a navigation could not be read, or the act itself submitted a form (a form's submit
+control, Enter in a form's field: `detect.submits_a_form`, for a form whose target is a new tab,
+which Chromium reports as no form navigation). A tab browserd could not watch counts as a send, and
 so does a context that is not the one watched (a Chromium started again). Opening a tab and
 loading pages with GET send nothing. Every answer of the lease from then on says so (`sent`,
 actions.run): never reset, so the api reads at the run's end whatever came after the act.
 
 Declared open points: a WebSocket's or a WebRTC channel's messages are not read; a form
-submitted with GET inside a cross site frame that was not one when the watch began is not seen
-(its POST is); a request a page makes after the api's last read of the run is not seen.
+submitted with GET by a script into a new tab, or inside a cross site frame that was not one when
+the watch began, is not seen (its POST is); a request a page makes after the api's last read of
+the run is not seen.
 """
 
 import asyncio
@@ -56,7 +59,7 @@ class Watch:
         self.sessions: list[Any] = []
         self.closed = False
 
-    def _saw(self, what: str) -> None:
+    def saw(self, what: str) -> None:
         if not self.sent:
             log.info("lease %s: the lease sent something: %s", self.lease_tag, what)
         self.sent = True
@@ -69,14 +72,14 @@ class Watch:
             self.context.on("page", self._page)
             pages = list(self.context.pages)
         except Exception:
-            self._saw("unwatched")
+            self.saw("unwatched")
             return
         for page in pages:
             await self._attach(page)
 
     def _request(self, request: Any) -> None:
         if sends(request):
-            self._saw("request")
+            self.saw("request")
 
     def _page(self, page: Any) -> None:
         asyncio.ensure_future(self._attach(page))  # noqa: RUF006  the watch keeps its sessions
@@ -88,7 +91,7 @@ class Watch:
             await self._listen(session)
         except Exception:
             if not _closed(page):
-                self._saw("unwatched")
+                self.saw("unwatched")
             return
         for frame in _frames(page):
             # A frame of the tab's own process is the tab's session's; Playwright refuses a
@@ -109,7 +112,7 @@ class Watch:
 
     def _navigation(self, params: Any) -> None:
         if form_asked(params):
-            self._saw("form")
+            self.saw("form")
 
     def close(self) -> None:
         """The lease ended: the listeners go, and the sessions are detached in the background."""

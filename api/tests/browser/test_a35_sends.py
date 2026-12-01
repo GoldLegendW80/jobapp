@@ -320,3 +320,51 @@ def test_a_step_phrase_with_another_character_is_not(name: str) -> None:
 def test_a_default_button_named_in_another_script_is_not_a_step(name: str) -> None:
     assert not detect.review_step(facts(name, typed=False))
     assert detect.review_step(facts("Upload", typed=False))
+
+
+def control(tag: str, kind: str, in_form: bool, **more: Any) -> dict[str, Any]:
+    return {"tag": tag, "type": kind, "in_form": in_form, "role": "", "names": ["Apply"], **more}
+
+
+@pytest.mark.parametrize(
+    ("facts", "action", "form"),
+    [
+        (control("button", "submit", True), "click", True),
+        (control("input", "submit", True), "click", True),
+        (control("input", "image", True), "click", True),
+        (control("input", "text", True), "key", True),
+        (control("div", "", False, holds_submit=True), "click", True),
+        ({**control("div", "", False), "point": control("button", "submit", True)}, "click", True),
+        ({**control("div", "", False), "point": None}, "click", True),
+        (None, "click", True),
+        (control("button", "submit", False), "click", False),
+        (control("button", "button", True), "click", False),
+        (control("input", "text", True), "click", False),
+        (control("input", "button", True), "key", False),
+        (control("a", "", True), "click", False),
+        (control("input", "text", False), "key", False),
+    ],
+)  # fmt: skip
+def test_an_act_that_submits_a_form_by_itself(facts: Any, action: str, form: bool) -> None:
+    assert detect.submits_a_form(facts, action) is form
+
+
+def test_a_form_submitted_with_the_capability_is_a_send_whatever_followed() -> None:
+    lease = Lease()
+    found = actions.Tab(
+        request=lease.found.request, state=lease.found.state, browser=None,
+        pacer=SimpleNamespace(), gate=True, lease_tag="e2e-a35",
+    )  # fmt: skip
+    found.home = lease.home  # type: ignore[method-assign]
+    found.settle = lease.settle  # type: ignore[method-assign]
+
+    async def act(tab: actions.Tab, args: dict[str, Any]) -> dict[str, Any]:
+        assert tab.judge(control("button", "submit", True), "click", "browser_click") is None
+        return {"ok": True, "url": "https://jobs.example.org/apply"}
+
+    original, actions.TOOLS = actions.TOOLS, {**actions.TOOLS, "browser_click": act}
+    try:
+        clicked = asyncio.run(actions.run(found, "browser_click", {}))
+    finally:
+        actions.TOOLS = original
+    assert (clicked["submit_clicked"], clicked["sent"]) == (True, True)

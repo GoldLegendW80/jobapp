@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Robot arm engineer at Example Turbines: Example Jobboard</title></head>
+<body>
+<!-- A35: an aggregator's posting, invented, whose buttons named Apply are submits to the apply
+agent's rule (api/tests/browser/test_a35_native.py clicks each with the capability). The first
+two only open the employer's page (a new tab, or this tab, with GET); every other one sends
+something: a form submitted with GET by its button, by a script's form.submit() or into a new
+tab, a script's POST, and a beacon a moment after the click. Each request lands on the pages
+server's counter (/count/<key>), never on a real site. -->
+<h1>Robot arm engineer</h1>
+<p>Example Turbines, Lyon. Build the arms of our test bench.</p>
+<button type="button" id="tab">Apply on the employer's site</button>
+<button type="button" id="here">Apply here</button>
+<form method="get" action="/count/a35-get"><input type="hidden" name="job" value="42"><button>Apply with a form</button></form>
+<form method="get" action="/count/a35-script" id="hidden"><input type="hidden" name="job" value="42"></form>
+<button type="button" id="script">Apply by script</button>
+<form method="get" action="/count/a35-blank" target="_blank"><input type="hidden" name="job" value="42"><button>Apply in a new tab</button></form>
+<button type="button" id="post">Apply by post</button>
+<button type="button" id="later">Apply in a moment</button>
+<script>
+  const employer = "/api/v1/go/a33-robot-arm-engineer?src=web";
+  const on = (id, act) => document.getElementById(id).addEventListener("click", act);
+  on("tab", () => window.open(employer, "_blank", "noopener,noreferrer"));
+  on("here", () => { location.href = employer; });
+  on("script", () => document.getElementById("hidden").submit());
+  on("post", () => fetch("/count/a35-post", {method: "POST", body: "job=42"}));
+  on("later", () => setTimeout(() => navigator.sendBeacon("/count/a35-beacon", "job=42"), 1500));
+</script>
+</body>
+</html>
