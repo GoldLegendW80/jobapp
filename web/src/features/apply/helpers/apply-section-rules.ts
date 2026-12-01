@@ -4,7 +4,6 @@ import type {
   Question,
 } from "../api/apply-api";
 import { agentAsked, agentWaits } from "./agent-wait";
-import type { DecisionKind } from "./decisions";
 
 /** Where the person settles what the documents of an application wait for. */
 const DOCUMENTS_WAIT_LINKS = new Map([
@@ -74,7 +73,7 @@ export function submitLeaseOf(
 /** Try again after a click the app could not confirm: the run that tries again is the first one's. */
 export function retryKindOf(
   detail: ApplicationDetail | undefined,
-): DecisionKind {
+): "retry" | "retryAgent" | "retryReview" {
   if (detail?.review_agent) return "retryReview";
   return detail?.agent ? "retryAgent" : "retry";
 }
@@ -90,3 +89,7 @@ export function askRetryOf(
   if (!agentAsked(application)) return null;
   return question?.after_send ? "retryAskedAfterSend" : "retryAsked";
 }
+
+/** A36: the dialog words of the retry that Resume carries after the assistant stopped waiting. */
+export const resumeKindOf = (kind: "retryAsked" | "retryAskedAfterSend") =>
+  kind === "retryAsked" ? "resumeAsked" : "resumeAskedAfterSend";

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkflowRuns } from "@/features/agents/api/use-activity";
 import type { QueueItem } from "@/features/apply/api/queue-api";
+import { useWallStop } from "@/features/apply/api/use-wall-stop";
 import { useQueue } from "@/features/apply/api/use-queue";
 import { formatDateTime } from "@/lib/format";
 
@@ -111,7 +112,7 @@ export function NeedsYouCard({ now }: { now: number }) {
 
 function WaitingRow({ item }: { item: QueueItem }) {
   const state = stateWords(item);
-  const word = answerWord(item);
+  const word = answerWord(item, useWallStop(item) !== null);
   return (
     <Row
       title={item.title}

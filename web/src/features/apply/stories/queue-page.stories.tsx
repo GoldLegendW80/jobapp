@@ -372,6 +372,25 @@ export const TheAssistantStoppedWaiting: Story = {
   },
 };
 
+/** As a job seeker who did not come to a sign in after a send button, I want Resume first and It was sent beside it, so that I go on without sending twice. */
+export const NobodyCameToASignInAfterASendButton: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const item = application(5, "submit_unknown", 2, {
+      mode: "direct",
+      error_code: "person_late",
+      send_case: "may_have_sent",
+      send_case_arm: 27,
+    });
+    const queue = fakeQueue([item]);
+    queue.details[item.id] = {
+      agent: true,
+      question: { ...SIGNIN_ASK, live: false, after_send: true },
+      chat: chatWith(SIGNIN_ASK, "person_late"),
+    };
+  },
+};
+
 /** As a job seeker, I want each send the app could not confirm to say what the assistant saw, with one click to try again when it says nothing was sent, so that I answer what really happened without a needless step. */
 export const WhatTheAssistantSaidOfTheSend: Story = {
   beforeEach: () => {

@@ -35,9 +35,24 @@ import { HeldCountdown } from "@/components/shared/apply/held-countdown";
 import { FillHandoff } from "@/components/shared/apply/live-view-slot";
 import { AgentWait } from "@/components/shared/apply/agent-wait";
 import { useAgentWait } from "../api/use-agent-wait";
-import { assistantWorks, isAsk, showsAsk } from "../helpers/agent-wait";
-import { nothingSent, sawLine, STILL_ASKS } from "../helpers/send-case";
-import { askRetryOf } from "../helpers/apply-section-rules";
+import {
+  assistantWorks,
+  isAsk,
+  resumeLine,
+  showsAsk,
+  wallStopOf,
+} from "../helpers/agent-wait";
+import {
+  nothingSent,
+  sawLine,
+  STILL_ASKS,
+  waitedAtWall,
+} from "../helpers/send-case";
+import {
+  askRetryOf,
+  resumeKindOf,
+  retryKindOf,
+} from "../helpers/apply-section-rules";
 import { QueueCardActions } from "./queue-card/queue-card-actions";
 import { QueueCardAnswers } from "./queue-card/queue-card-answers";
 import { QueueCardDocuments } from "./queue-card/queue-card-documents";
@@ -90,6 +105,11 @@ export function QueueCard({
   // A30: the case is the item's; the assistant's own words, the detail's.
   const first = nothingSent(item);
   const summary = detail?.id === item.id ? detail.summary : null;
+  // A36: nobody came to a sign in or an account page: the sentence naming the site, and Resume.
+  const stop =
+    detail?.id === item.id ? wallStopOf(item, ask, detail.chat) : null;
+  const asked = askRetryOf(item, ask);
+  const retryKind = asked ?? (stop ? retryKindOf(detail) : "retry");
 
   const answers = useQueueCardAnswers(item, withAnswers, onUnsavedChange);
   const { approval, approvalQuery } = answers;
@@ -133,7 +153,8 @@ export function QueueCard({
 
         <CardContent className="@container flex flex-col gap-4">
           <p className="text-[15px] font-medium">
-            {sawLine(item, summary) ?? statusLine(item, agentList)}
+            {sawLine(item, summary) ??
+              (stop ? resumeLine(stop) : statusLine(item, agentList))}
           </p>
           {asking || works ? (
             <AgentWait application={item} works={works} />
@@ -250,8 +271,10 @@ export function QueueCard({
               act.setCancelling(true);
             }}
             onAsk={act.setAsking}
-            retryKind={askRetryOf(item, ask) ?? "retry"}
+            retryKind={asked && stop ? resumeKindOf(asked) : retryKind}
             nothingSent={first}
+            resume={stop !== null}
+            atWall={waitedAtWall(item)}
             onDecide={act.decision.mutate}
           />
         </CardFooter>

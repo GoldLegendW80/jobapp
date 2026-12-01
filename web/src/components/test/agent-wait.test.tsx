@@ -78,6 +78,7 @@ const DECIDE = [
   "It was not sent",
   "It was not sent, stop here",
   "Try again",
+  "Resume",
   "Cancel application",
 ];
 
@@ -276,7 +277,7 @@ describe("the apply agent waits for the person (A25)", () => {
       "The app was interrupted while the assistant waited for you.",
     ],
   ])(
-    "once the wait ended (%s), keeps the sentence and says why, with Try again and Cancel",
+    "once the wait ended (%s), keeps the sentence and says why, with Try again and Cancel, Resume when nobody came to a sign in",
     async (end, why) => {
       const fake = waiting(
         { ...SIGNIN_ASK, live: false },
@@ -292,15 +293,23 @@ describe("the apply agent waits for the person (A25)", () => {
       expect(
         wait.queryByRole("button", { name: "Watch the browser" }),
       ).toBeNull();
-      expect(buttons(section)).toEqual(["Try again", "Cancel application"]);
-      await user.click(
-        within(section).getByRole("button", { name: "Try again" }),
-      );
+      // A36: only the stop of nobody coming to a sign in reads Resume, with the site named.
+      const label = end === "person_late" ? "Resume" : "Try again";
+      expect(buttons(section)).toEqual([label, "Cancel application"]);
+      if (end === "person_late") {
+        expect(
+          within(section).getByText(
+            "The site careers.example.org asked you to sign in and nobody was there in time. Resume opens the site again and waits for you.",
+          ),
+        ).toBeInTheDocument();
+      }
+      await user.click(within(section).getByRole("button", { name: label }));
       const dialog = await screen.findByRole("alertdialog");
-      expect(dialog).toHaveTextContent(DECISIONS.retryAsked.sentence);
-      await user.click(
-        within(dialog).getByRole("button", { name: "Try again" }),
+      expect(dialog).toHaveTextContent(
+        (end === "person_late" ? DECISIONS.resumeAsked : DECISIONS.retryAsked)
+          .sentence,
       );
+      await user.click(within(dialog).getByRole("button", { name: label }));
       await waitFor(() => {
         expect(fake.decisions).toEqual(["retry"]);
       });
@@ -326,12 +335,27 @@ describe("the apply agent waits for the person (A25)", () => {
     );
     fake.detail = { ...fake.detail, agent: true };
     const { section, wait } = await openSection();
+    expect(wait.getByText(AFTER_SEND_WAIT)).toBeInTheDocument();
+    // A36: nobody came to a sign in: Resume first, the site named, the form may have gone.
     expect(
       within(section).getByText(
-        "Nobody answered the assistant in time, after a send button had been clicked. Look for a confirmation mail or on the site.",
+        "The site careers.example.org asked you to sign in and nobody was there in time. A send button was clicked before, so the form may already have gone. Resume opens the site again and waits for you.",
       ),
     ).toBeInTheDocument();
-    expect(wait.getByText(AFTER_SEND_WAIT)).toBeInTheDocument();
+    expect(buttons(section)).toEqual([
+      "Resume",
+      "It was sent",
+      "It was not sent",
+    ]);
+  });
+
+  it("nobody came to a code ask after a send button: no Resume, the actions of today (A36)", async () => {
+    const fake = waiting(
+      { ...CODE_ASK, live: false, after_send: true },
+      { state: "submit_unknown", error_code: "person_late" },
+    );
+    fake.detail = { ...fake.detail, agent: true };
+    const { section } = await openSection();
     expect(buttons(section)).toEqual([
       "It was sent",
       "It was not sent",
@@ -393,6 +417,34 @@ describe("the apply agent waits for the person (A25)", () => {
       expect(fake.decisions).toEqual(["not-sent-retry"]);
     });
     // It names the run the page showed.
+    expect(fake.decisionBodies).toEqual([{ send_case_arm: 41 }]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("makes the one click of the wait at an account page read Resume (A36)", async () => {
+    const fake = fakeApply({
+      application: fakeApplication("submit_unknown", {
+        mode: "direct",
+        error_code: "person_late",
+      }),
+    });
+    fake.detail = { send_case: "waited_at_wall", send_case_arm: 41 };
+    renderApp(`/jobs/${JOB_ID}`);
+    const said = await screen.findByText(
+      "The assistant stopped at the site's sign in or account page to wait for you, and nobody came in time.",
+    );
+    const section = said.closest("section") as HTMLElement;
+    expect(buttons(section)).toEqual([
+      "Resume",
+      "It was sent",
+      "It was not sent, stop here",
+    ]);
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Resume" }),
+    );
+    await waitFor(() => {
+      expect(fake.decisions).toEqual(["not-sent-retry"]);
+    });
     expect(fake.decisionBodies).toEqual([{ send_case_arm: 41 }]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
