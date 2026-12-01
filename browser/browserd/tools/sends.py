@@ -9,8 +9,10 @@ HEAD or OPTIONS left (a form's POST, a script's POST, PUT, PATCH or DELETE, a be
 ping), a form was submitted whatever its method (CDP `Page.frameRequestedNavigation`, reason
 `formSubmissionGet` or `formSubmissionPost`, `form.submit()` from a script included), or a
 request or a navigation could not be read, or the act itself submitted a form (a form's submit
-control, Enter in a form's field: `detect.submits_a_form`, for a form whose target is a new tab,
-which Chromium reports as no form navigation). A tab browserd could not watch counts as a send, and
+control, Enter in a form's field, a submit browserd knows by its structure: `detect.submits_a_form`,
+for a form whose target is a new tab, which Chromium reports as no form navigation), or the act was
+a script run with the capability (`browser_evaluate`: browserd cannot see what a script sends). A
+tab browserd could not watch counts as a send, and
 so does a context that is not the one watched (a Chromium started again). Opening a tab and
 loading pages with GET send nothing. Every answer of the lease from then on says so (`sent`,
 actions.run): never reset, so the api reads at the run's end whatever came after the act.
@@ -58,6 +60,8 @@ class Watch:
         self.sent = False
         self.sessions: list[Any] = []
         self.closed = False
+        # A new tab's attach, held until done: a task with no reference can be collected unrun.
+        self.attaching: set[asyncio.Task[None]] = set()
 
     def saw(self, what: str) -> None:
         if not self.sent:
@@ -82,7 +86,9 @@ class Watch:
             self.saw("request")
 
     def _page(self, page: Any) -> None:
-        asyncio.ensure_future(self._attach(page))  # noqa: RUF006  the watch keeps its sessions
+        task = asyncio.ensure_future(self._attach(page))
+        self.attaching.add(task)
+        task.add_done_callback(self.attaching.discard)
 
     async def _attach(self, page: Any) -> None:
         """The form navigations of the tab and of each cross site frame it holds now."""

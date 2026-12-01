@@ -2029,6 +2029,8 @@ async def evaluate(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
         if not tab.gate:
             log.info("lease %s: browser_evaluate refused: submit_permit", tab.lease_tag)  # as judge
             return refused("submit_permit")
+        # A35: browserd cannot see what a script sends, so a script with the capability is one.
+        tab.form_sent = True
         page = await tab.page()
         await tab.pacer.dwell()
         tab.require_input()

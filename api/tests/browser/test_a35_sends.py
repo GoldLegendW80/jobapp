@@ -195,6 +195,7 @@ def test_a_new_tab_is_watched_and_one_that_cannot_be_is_a_send() -> None:
         watch = sends.Watch(context, "e2e-a35")
         await watch.start()
         context.listeners["page"](page)
+        assert len(watch.attaching) == 1
         await asyncio.sleep(0)
         await asyncio.sleep(0)
         return watch
@@ -203,6 +204,7 @@ def test_a_new_tab_is_watched_and_one_that_cannot_be_is_a_send() -> None:
     watch = asyncio.run(opened(page))
     assert id(page) in context.sessions
     assert not watch.sent
+    assert watch.attaching == set()
     refused = Page()
     context.refuses = frozenset({id(refused)})
     assert asyncio.run(opened(refused)).sent
@@ -239,6 +241,15 @@ class Lease:
     async def settle(self, result: dict[str, Any]) -> dict[str, Any]:
         return result
 
+    def tab(self, gate: bool) -> actions.Tab:
+        found = actions.Tab(
+            request=self.found.request, state=self.found.state, browser=None,
+            pacer=SimpleNamespace(), gate=gate, lease_tag="e2e-a35",
+        )  # fmt: skip
+        found.home = self.home  # type: ignore[method-assign]
+        found.settle = self.settle  # type: ignore[method-assign]
+        return found
+
     def call(self, name: str, gate: bool, posts: bool = False) -> dict[str, Any]:
         async def act(found: actions.Tab, args: dict[str, Any]) -> dict[str, Any]:
             if gate:
@@ -247,12 +258,7 @@ class Lease:
                 self.context.listeners["request"](Method("POST"))
             return {"ok": True, "url": "https://jobs.example.org/apply"}
 
-        found = actions.Tab(
-            request=self.found.request, state=self.found.state, browser=None,
-            pacer=SimpleNamespace(), gate=gate, lease_tag="e2e-a35",
-        )  # fmt: skip
-        found.home = self.home  # type: ignore[method-assign]
-        found.settle = self.settle  # type: ignore[method-assign]
+        found = self.tab(gate)
         tools = {**actions.TOOLS, name: act}
         original, actions.TOOLS = actions.TOOLS, tools
         try:
@@ -334,6 +340,9 @@ def control(tag: str, kind: str, in_form: bool, **more: Any) -> dict[str, Any]:
         (control("input", "image", True), "click", True),
         (control("input", "text", True), "key", True),
         (control("div", "", False, holds_submit=True), "click", True),
+        (control("div", "", False, custom_submit=True), "click", True),
+        (control("div", "", False, selector_hit=True), "click", True),
+        (control("div", "", False, selector_error=True), "click", True),
         ({**control("div", "", False), "point": control("button", "submit", True)}, "click", True),
         ({**control("div", "", False), "point": None}, "click", True),
         (None, "click", True),
@@ -351,12 +360,7 @@ def test_an_act_that_submits_a_form_by_itself(facts: Any, action: str, form: boo
 
 def test_a_form_submitted_with_the_capability_is_a_send_whatever_followed() -> None:
     lease = Lease()
-    found = actions.Tab(
-        request=lease.found.request, state=lease.found.state, browser=None,
-        pacer=SimpleNamespace(), gate=True, lease_tag="e2e-a35",
-    )  # fmt: skip
-    found.home = lease.home  # type: ignore[method-assign]
-    found.settle = lease.settle  # type: ignore[method-assign]
+    found = lease.tab(gate=True)
 
     async def act(tab: actions.Tab, args: dict[str, Any]) -> dict[str, Any]:
         assert tab.judge(control("button", "submit", True), "click", "browser_click") is None
@@ -368,3 +372,38 @@ def test_a_form_submitted_with_the_capability_is_a_send_whatever_followed() -> N
     finally:
         actions.TOOLS = original
     assert (clicked["submit_clicked"], clicked["sent"]) == (True, True)
+
+
+class Scripted:
+    """A tab whose script runs and sends nothing the watch can see."""
+
+    url = "https://jobs.example.org/apply"
+
+    async def evaluate(self, script: str, source: str) -> str:
+        return "null"
+
+    async def title(self) -> str:
+        return "Apply"
+
+
+def test_a_script_run_with_the_capability_is_a_send_whatever_followed() -> None:
+    lease = Lease()
+    assert lease.call("browser_click", gate=True)["sent"] is False
+
+    def evaluated(gate: bool) -> dict[str, Any]:
+        found = lease.tab(gate)
+
+        async def page(*args: Any, **kwargs: Any) -> Scripted:
+            return Scripted()
+
+        async def dwell() -> None:
+            return None
+
+        found.page = page  # type: ignore[method-assign]
+        found.pacer = SimpleNamespace(dwell=dwell)
+        return asyncio.run(actions.run(found, "browser_evaluate", {"function": "() => 1"}))
+
+    refused = evaluated(gate=False)
+    assert (refused["ok"], refused["sent"]) == (False, False)
+    ran = evaluated(gate=True)
+    assert (ran["ok"], ran["result"], ran["sent"]) == (True, "null", True)

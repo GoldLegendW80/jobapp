@@ -28,6 +28,9 @@ Tightened by apply A6 (issue #296):
   after it is `submit_unknown` (`submit.py`). The one exception is a refusal proven to come
   before the click (`move`'s `click_refused`): back to `ready`, or `blocked` or `posting_closed`
   when the gate's checks again between the arm and the click refuse it as `recheck` would.
+  The other: One click Apply's arm whose lease sent nothing since, by browserd's watch and the
+  agent's own report (A35, `move(..., sent_nothing=True)`, AGENT_SENT_NOTHING), back to
+  `filling`, then the end of a run that never armed.
 - A rehearsal (`dry_run`) never reaches `submitting`: the gate records `rehearsed` from
   `approved` after the refill and the read back, before the click. `ready` has no move to
   `rehearsed`: a rehearsal always passes the gate first.

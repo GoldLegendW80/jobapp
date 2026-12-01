@@ -632,10 +632,14 @@ REVIEW_SEND = CONFIRM_VERBS + PROFILE_STEMS + ("bestatig",)
 def submits_a_form(facts: Any, action: str) -> bool:
     """A35: the act submits a form by itself, whatever request follows (a form whose target is a
     new tab shows Chromium no form navigation): a submit control of a form, Enter in a form's
-    field, an element holding a submit control, or facts that cannot be read."""
+    field, an element holding a submit control, one `_own` marks a submit by its structure (a
+    submit typed custom element, a submit selector's hit or a selector that failed), or facts that
+    cannot be read."""
     targets = [facts, *([facts["point"]] if isinstance(facts, dict) and "point" in facts else [])]
     for target in targets:
         if not isinstance(target, dict) or target.get("holds_submit"):
+            return True
+        if any(target.get(fact) for fact in ("custom_submit", "selector_hit", "selector_error")):
             return True
         if not target.get("in_form"):
             continue
