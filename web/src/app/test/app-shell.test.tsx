@@ -129,6 +129,29 @@ describe("the shell on a wide screen", () => {
     expect(activity).toHaveTextContent(/^Activity$/);
   });
 
+  it("fills the window with the frame, whose panel scrolls the page, and keeps the panel and the focus across pages", async () => {
+    fakeSession(member);
+    const user = userEvent.setup();
+    await openJobs();
+    const panel = screen.getByRole("main").parentElement!;
+    expect(panel).toHaveAttribute("data-scroll-panel");
+    expect(panel).toHaveClass(
+      "relative",
+      "overflow-y-auto",
+      "rounded-[1.375rem]",
+    );
+    // The frame is the window's height exactly, so the window never scrolls.
+    expect(panel.parentElement).toHaveClass("h-dvh", "p-3");
+    expect(panel.parentElement).not.toHaveClass("min-h-dvh");
+    panel.scrollTop = 1200;
+    const activity = within(mainNav()).getByRole("link", { name: /^Activity/ });
+    await user.click(activity);
+    await screen.findByRole("heading", { level: 1, name: "Activity" });
+    expect(screen.getByRole("main").parentElement).toBe(panel);
+    expect(panel.scrollTop).toBe(0);
+    expect(activity).toHaveFocus();
+  });
+
   it("keeps Admin current on every admin page, not only the one it opens", async () => {
     fakeSession(admin);
     server.use(
@@ -279,6 +302,16 @@ describe("the shell on a phone", () => {
     expect(
       screen.getByRole("link", { name: "Skip to content" }),
     ).toHaveAttribute("href", "#main");
+  });
+
+  it("leaves the window to scroll the page, as before the frame", async () => {
+    phoneScreen();
+    fakeSession(member);
+    await openJobs();
+    const panel = screen.getByRole("main").parentElement!;
+    expect(panel).not.toHaveAttribute("data-scroll-panel");
+    expect(panel).not.toHaveClass("overflow-y-auto");
+    expect(panel.parentElement).toHaveClass("min-h-dvh");
   });
 
   it("keeps the page clear of the bar, safe area included", async () => {

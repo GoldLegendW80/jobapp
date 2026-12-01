@@ -5,6 +5,8 @@ import {
 } from "@tanstack/react-virtual";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { useScrollPanel } from "@/hooks/use-scroll-panel";
+
 import type { JobListItem } from "../../api/jobs-api";
 import {
   ITEM_ESTIMATE,
@@ -20,16 +22,18 @@ import { ListCard } from "./list-card";
  * The postings as compact cards in one white card, virtualised (only the items near the view are
  * in the DOM) and loading the next page as the view nears the end. With `current` the list sits
  * beside the detail pane (from 1024px): it scrolls in its own box, the current posting is marked,
- * and a click on an item or an arrow key changes it; without, the window scrolls the list and a
- * click opens the posting. Arrow keys, Home, End, Page Up and Page Down move between items; Enter
+ * and a click on an item or an arrow key changes it; without, the page scrolls the list (the
+ * frame's panel on a wide screen, the window on a phone) and a click opens the posting. Arrow keys, Home, End, Page Up and Page Down move between items; Enter
  * or a click on the title opens the posting's page; Space or X ticks the item.
  */
 export function JobsList({
   current,
   ...props
 }: ListProps & { current?: ListCurrent }) {
-  return current ? (
-    <PaneList {...props} current={current} />
+  const panel = useScrollPanel();
+  if (current) return <PaneList {...props} current={current} />;
+  return panel ? (
+    <PanelList {...props} panel={panel} />
   ) : (
     <WindowList {...props} />
   );
@@ -60,6 +64,49 @@ function PaneList(props: ListProps & { current: ListCurrent }) {
           viewHeight={() => scrollRef.current?.clientHeight ?? 0}
         />
       </div>
+    </ListCard>
+  );
+}
+
+/** The list in the page, scrolled by the frame's panel. */
+function PanelList({ panel, ...props }: ListProps & { panel: HTMLElement }) {
+  const listRef = useRef<HTMLUListElement>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  // Where the list starts in the panel's content: it moves when what is above it changes.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const measure = () => {
+      setScrollMargin(
+        list.getBoundingClientRect().top -
+          panel.getBoundingClientRect().top +
+          panel.scrollTop,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const part of panel.children) observer.observe(part);
+    return () => {
+      observer.disconnect();
+    };
+  }, [panel]);
+  // eslint-disable-next-line react-hooks/incompatible-library -- the app has no React Compiler.
+  const virtualizer = useVirtualizer({
+    count: props.items.length,
+    getScrollElement: () => panel,
+    observeElementRect: observePaneRect,
+    scrollMargin,
+    ...virtualOptions(props.items),
+  });
+  return (
+    <ListCard selection={props.selection}>
+      <ListBody
+        {...props}
+        listRef={listRef}
+        virtualizer={virtualizer}
+        scrollMargin={scrollMargin}
+        viewHeight={() => panel.clientHeight}
+      />
     </ListCard>
   );
 }

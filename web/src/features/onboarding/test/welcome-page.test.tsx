@@ -1340,6 +1340,22 @@ describe("the wizard", () => {
       screen.getByRole("button", { name: "Sign out" }),
     );
     expect(screen.queryAllByRole("link")).toEqual([]);
+    // The window scrolls the step, as before the frame.
+    expect(screen.getByRole("main").parentElement).not.toHaveAttribute(
+      "data-scroll-panel",
+    );
+  });
+
+  it("scrolls the step inside the frame's white panel on a wide screen, the frame the window's height", async () => {
+    fakeSession(member);
+    fakeProfile(null);
+    fakeOnboarding({ ...withRoles, passed: ["profile", "looking"] });
+    renderApp("/welcome?step=where");
+    await screen.findByText(/Step 5 of 10/);
+    const panel = screen.getByRole("main").parentElement!;
+    expect(panel).toHaveAttribute("data-scroll-panel");
+    expect(panel).toHaveClass("overflow-y-auto", "rounded-[1.375rem]");
+    expect(panel.parentElement).toHaveClass("h-dvh", "p-3");
   });
 
   it("uses no dash as a separator, and links to no page of the app, on any step", async () => {
