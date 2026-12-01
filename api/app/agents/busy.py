@@ -236,6 +236,29 @@ def refused_untouched(db: Session, run_id: uuid.UUID, busy_error: str) -> bool:
     return not acted
 
 
+def provider_at(db: Session, run_id: uuid.UUID) -> datetime | None:
+    """When Anthropic said the run's credential may try again (`resets_at` of the run's last
+    rejected `rate_limit` step), for a caller that waits outside the run (apply); None when it
+    said nothing."""
+    data = db.scalar(
+        sa.select(AgentEvent.data)
+        .where(
+            AgentEvent.run_id == run_id,
+            AgentEvent.kind == "rate_limit",
+            AgentEvent.data["resets_at"].astext.is_not(None),
+        )
+        .order_by(AgentEvent.seq.desc())
+        .limit(1)
+    )
+    if data is None:
+        return None
+    try:
+        at = datetime.fromisoformat(str(data.get("resets_at")))
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo is not None else None
+
+
 def overdue(db: Session, before: datetime) -> list[tuple[uuid.UUID, int]]:
     """Queued runs whose last step is a wait that ended before `before`, with that step's seq:
     whoever was to start them again may be gone (the worker's reaper asks the queue)."""

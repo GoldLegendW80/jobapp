@@ -111,6 +111,8 @@ const FAILURES: Record<string, string> = {
   internal_error: "something went wrong on our side",
   form_changed: "the form changed while it was being filled",
   code_shown: "the code you gave showed again, so the assistant stopped",
+  anthropic_busy:
+    "Anthropic was busy or rate limiting your credential each time the assistant tried, so try again in a few minutes",
 };
 
 const BLOCKED_BY_RULE =
@@ -148,6 +150,7 @@ function waitingLine(
   needs: string | null,
   mode?: string,
   place?: number | null,
+  code?: string | null,
 ): string {
   if (needs === "browser_line") return lineSentence(place);
   if (needs === "browser_yours") {
@@ -160,6 +163,9 @@ function waitingLine(
     return mode === "direct"
       ? "Writing your CV and letter, then sending. The form is filled and sent once they are ready."
       : "Waiting for your CV and letter to be written. The form is filled once they are ready.";
+  }
+  if (needs === "retry" && code === "anthropic_busy") {
+    return "Anthropic is busy or rate limiting your credential, so the assistant tries again by itself in a few minutes. Nothing was sent.";
   }
   if (needs === "retry") {
     return "The last attempt did not finish, so the assistant tries again later by itself. Nothing was sent.";
@@ -229,6 +235,7 @@ export function statusLine(
         application.needs,
         application.mode,
         application.place,
+        application.error_code,
       );
     case "filling":
       return "Filling the form. You can leave this page: the fill goes on, and you will find the result here.";

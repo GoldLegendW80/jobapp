@@ -111,6 +111,16 @@ SENT_BEFORE_CANCEL = {
     S.submit_unknown: frozenset({S.submitting}),
 }
 
+# Issue #871: a run after the person's Try again on `submit_unknown` (`submitted_at` kept) that
+# ends `failed` before any send of its own ends `submit_unknown` again (`run._end`), never
+# `failed`: the earlier click may have sent it.
+STILL_UNKNOWN = {
+    S.queued: frozenset({S.submit_unknown}),
+    S.filling: frozenset({S.submit_unknown}),
+    S.needs_person: frozenset({S.submit_unknown}),
+    S.ready: frozenset({S.submit_unknown}),
+}
+
 # A35: One click Apply's arm whose lease sent nothing since (`applier.sent_nothing`, browserd's
 # watch of every request and form): the run ends as one that never armed.
 AGENT_SENT_NOTHING = {S.submitting: frozenset({S.filling})}
@@ -145,6 +155,7 @@ def move(
     not_sent_by_person: bool = False,
     confirmed_before_cancel: bool = False,
     sent_nothing: bool = False,
+    still_unknown: bool = False,
 ) -> None:
     """Move `application` to `to`, or raise TransitionError. The caller holds its row lock and
     commits. `submitted_at` is set when the move records the click, and kept after it. Only the
@@ -181,8 +192,16 @@ def move(
         and application.mode in (Mode.direct, Mode.review, Mode.full_auto)
         and to in SENT_BEFORE_CANCEL.get(current, ())
     )
+    # Issue #871: the person's Try again after a possible send whose run then failed before any
+    # send of its own: the earlier click may still have sent it, so it stays maybe sent.
+    kept_unknown = (
+        still_unknown
+        and application.submitted_at is not None
+        and to in STILL_UNKNOWN.get(current, ())
+    )
     if not (
         sent_by_person
+        or kept_unknown
         or no_click
         or agent_click
         or person_retry

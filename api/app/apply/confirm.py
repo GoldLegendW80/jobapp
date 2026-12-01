@@ -218,8 +218,7 @@ def lost(db: Session, application: Application, now: datetime) -> str:
         return application.state.value
     if applier.stepped(db, application):
         return applier.sent_before_confirm(db, application, now)
-    run._end(db, application, State.failed, "session_lost", now)
-    return State.failed.value
+    return run._end(db, application, State.failed, "session_lost", now).value
 
 
 def live(db: Session, application: Application, now: datetime) -> bool:
