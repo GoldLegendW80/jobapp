@@ -234,6 +234,22 @@ async function screenshotReady(page: Page): Promise<void> {
 }
 
 /**
+ * A wide screen scrolls the page inside the frame's panel, which a full page capture cannot see:
+ * while `on`, the frame grows with the page and the window scrolls it, as on a phone.
+ */
+async function panelInFlow(page: Page, on: boolean): Promise<void> {
+  await page.evaluate((on) => {
+    document.getElementById("e2e-panel-in-flow")?.remove();
+    if (!on) return;
+    const style = document.createElement("style");
+    style.id = "e2e-panel-in-flow";
+    style.textContent =
+      ":has(> [data-scroll-panel]) { height: auto !important; min-height: 100dvh; } [data-scroll-panel] { overflow: visible !important; }";
+    document.head.append(style);
+  }, on);
+}
+
+/**
  * One screenshot per viewport and colour scheme into tasks/evidence/<E2E_EVIDENCE or the
  * default>, each checked for horizontal overflow, then back to desktop light. Files are named
  * <E2E_SHOT_PREFIX><name>-<viewport>-<scheme>.png, with {spec} in the prefix replaced by `spec`,
@@ -256,21 +272,29 @@ export function makeShots(defaultEvidence: string, spec = ""): Shots {
       for (const scheme of SCHEMES) {
         await page.emulateMedia({ colorScheme: scheme });
         await screenshotReady(page);
-        const overflow = await page.evaluate(
-          () =>
+        const overflow = await page.evaluate(() => {
+          const panel = document.querySelector("[data-scroll-panel]");
+          return Math.max(
             document.documentElement.scrollWidth -
-            document.documentElement.clientWidth,
-        );
+              document.documentElement.clientWidth,
+            panel ? panel.scrollWidth - panel.clientWidth : 0,
+          );
+        });
         expect(overflow, `${name} ${viewport.name} ${scheme}`).toBe(0);
         await prepare?.();
-        await page.screenshot({
-          path: path.join(
-            evidence,
-            `${prefix}${name}-${viewport.name}-${scheme}.png`,
-          ),
-          fullPage,
-          animations: "disabled",
-        });
+        if (fullPage) await panelInFlow(page, true);
+        try {
+          await page.screenshot({
+            path: path.join(
+              evidence,
+              `${prefix}${name}-${viewport.name}-${scheme}.png`,
+            ),
+            fullPage,
+            animations: "disabled",
+          });
+        } finally {
+          if (fullPage) await panelInFlow(page, false);
+        }
       }
     }
     await page.setViewportSize({ width: 1280, height: 800 });

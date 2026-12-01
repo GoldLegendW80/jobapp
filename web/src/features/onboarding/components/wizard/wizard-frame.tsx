@@ -1,6 +1,7 @@
 import { BriefcaseBusiness, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { ScrollPanel } from "@/components/blocks/scroll-panel";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/features/auth/api/use-me";
 import { useAuth } from "@/features/auth/helpers/auth-context";
@@ -11,9 +12,10 @@ import { cn } from "@/lib/utils";
 /**
  * The wizard's own frame, in the shell's look (#931) without its navigation: no page of the app
  * is reached from it but through Sign out (owner, 2026-11-30); a help link to another site, such as
- * the Anthropic Console, opens in a new tab. A wide screen: the dark frame fills the whole window and holds a dark column (the
+ * the Anthropic Console, opens in a new tab. A wide screen: the dark frame fills the window exactly and holds a dark column (the
  * app's mark, `rail`: the steps, and who is signed in with Sign out at its foot) and the white
- * panel. A phone: a header with the mark and Sign out above the page.
+ * panel, which scrolls the step inside the frame. A phone: the window scrolls the page, under a
+ * header with the mark and Sign out.
  */
 export function WizardFrame({
   rail,
@@ -30,11 +32,11 @@ export function WizardFrame({
           "flex",
           phone
             ? "min-h-dvh flex-col bg-background"
-            : "min-h-dvh gap-3 bg-frame p-3",
+            : "h-dvh gap-3 bg-frame p-3",
         )}
       >
         {phone ? null : (
-          <div className="sticky top-3 h-[calc(100dvh-1.5rem)] w-56 shrink-0 overflow-y-auto [scrollbar-width:none] lg:w-60">
+          <div className="w-56 shrink-0 overflow-y-auto [scrollbar-width:none] lg:w-60">
             <div className="flex h-full flex-col gap-6 px-3 py-4 text-sidebar-foreground">
               <Mark className="px-1.5 text-lg" />
               {rail}
@@ -42,7 +44,8 @@ export function WizardFrame({
             </div>
           </div>
         )}
-        <div
+        <ScrollPanel
+          scrolls={!phone}
           className={cn(
             "flex min-w-0 flex-1 flex-col bg-background",
             !phone && "rounded-[1.375rem]",
@@ -61,7 +64,7 @@ export function WizardFrame({
           >
             {children}
           </main>
-        </div>
+        </ScrollPanel>
       </div>
     </div>
   );
