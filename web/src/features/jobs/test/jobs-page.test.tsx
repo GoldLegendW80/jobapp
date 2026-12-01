@@ -20,7 +20,7 @@ import {
   makeDetail,
   makeJob,
 } from "@/test/jobs";
-import { phoneScreen } from "@/test/media";
+import { phoneScreen, screenMatching } from "@/test/media";
 import { renderApp } from "@/test/render";
 import { server } from "@/test/server";
 import { crumb } from "@/test/breadcrumb";
@@ -57,6 +57,13 @@ function scrollListTo(y: number) {
   const box = list().parentElement!;
   Object.defineProperty(box, "scrollTop", { value: y, configurable: true });
   fireEvent.scroll(box);
+}
+
+/** Scroll the frame's panel, which scrolls the page on a wide screen, as jsdom does not. */
+function scrollPanelTo(y: number) {
+  const panel = document.querySelector<HTMLElement>("[data-scroll-panel]")!;
+  panel.scrollTop = y;
+  fireEvent.scroll(panel);
 }
 
 /** GET /api/jobs/{id} for any posting makeJob made: the detail pane shows one from 1024px. */
@@ -858,6 +865,37 @@ describe("list", () => {
       "data-tone",
       "none",
     );
+  });
+});
+
+describe("the list alone", () => {
+  it("below 1024px but wider than a phone, follows the frame's panel, which scrolls the page", async () => {
+    screenMatching(["(max-width: 1023px)"]);
+    const api = fakeJobsApi(csvJobs());
+    await openJobs();
+    expect(
+      screen.queryByRole("region", { name: "Selected posting" }),
+    ).toBeNull();
+    scrollWindowTo(PAGE_SIZE * ITEM_ESTIMATE);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(api.requests).toHaveLength(1);
+    scrollPanelTo(PAGE_SIZE * ITEM_ESTIMATE);
+    await waitFor(() => {
+      expect(api.requests).toHaveLength(2);
+    });
+    await screen.findByText(`Engineer ${PAGE_SIZE + 1}`);
+  });
+
+  it("on a phone, follows the window, which scrolls the page", async () => {
+    phoneScreen();
+    const api = fakeJobsApi(csvJobs());
+    await openJobs();
+    expect(document.querySelector("[data-scroll-panel]")).toBeNull();
+    scrollWindowTo(PAGE_SIZE * ITEM_ESTIMATE);
+    await waitFor(() => {
+      expect(api.requests).toHaveLength(2);
+    });
+    await screen.findByText(`Engineer ${PAGE_SIZE + 1}`);
   });
 });
 
