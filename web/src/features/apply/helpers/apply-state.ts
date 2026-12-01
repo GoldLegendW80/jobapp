@@ -111,6 +111,10 @@ const FAILURES: Record<string, string> = {
   internal_error: "something went wrong on our side",
   form_changed: "the form changed while it was being filled",
   code_shown: "the code you gave showed again, so the assistant stopped",
+  // A38: a browser lost under the assistant, after the retries when nothing was sent.
+  lease_ended: "the browser stopped working during it",
+  unavailable: "the browser could not be reached",
+  navigation_failed: "a page of the site did not load",
 };
 
 const BLOCKED_BY_RULE =

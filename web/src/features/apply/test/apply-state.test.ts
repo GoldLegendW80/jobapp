@@ -271,6 +271,17 @@ describe("the person's Cancel at any moment (A24)", () => {
       "code_shown",
       "The last attempt failed: the code you gave showed again, so the assistant stopped. Nothing was sent.",
     ],
+    // A38: the browser lost under the assistant, after the retries.
+    [
+      "failed",
+      "lease_ended",
+      "The last attempt failed: the browser stopped working during it. Nothing was sent.",
+    ],
+    [
+      "failed",
+      "navigation_failed",
+      "The last attempt failed: a page of the site did not load. Nothing was sent.",
+    ],
     [
       "submit_unknown",
       "code_shown",
