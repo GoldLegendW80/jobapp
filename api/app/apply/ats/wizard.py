@@ -9,6 +9,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from app.apply import answers, failures
@@ -27,6 +28,8 @@ SIGNIN = frozenset(
         "connexion",
     }
 )
+# Anywhere on a page that shows no application (A37), the site's header and footer included.
+SIGNED_OUT = SIGNIN | {"log in", "login", "s'identifier", "identifiez-vous"}
 FORMS = frozenset({"application", "job application", "candidature", "apply", "postuler"})
 SUMMARY = frozenset({"application summary", "recapitulatif de candidature"})
 
@@ -84,6 +87,9 @@ def fixture_apply(url: str) -> str:
 # The site's own header, menu and footer: a "Sign in" there is offered to every visitor and is
 # no wall in front of the form (a credential box anywhere still is, `base.Adapter.pending_of`).
 _CHROME = frozenset({"banner", "navigation", "contentinfo"})
+# The site's own search (A37): a `search` landmark, a search box, or an entry whose name asks to
+# search; never a field of the application.
+_SEARCH = re.compile(r"(?:search|rechercher|suche|buscar|cerca)\b.*")
 
 
 def _in_chrome(node: base.Node) -> bool:
@@ -93,6 +99,27 @@ def _in_chrome(node: base.Node) -> bool:
             return True
         parent = parent.parent
     return False
+
+
+def _site_own(node: base.Node) -> bool:
+    """A node of the site's own header, menus, footer or search, not of its application."""
+    return (
+        node.role in _CHROME
+        or node.role in ("search", "searchbox")
+        or (node.role in ("textbox", "combobox") and bool(_SEARCH.fullmatch(base.fold(node.name))))
+    )
+
+
+def content(root: base.Node) -> base.Node:
+    """The page without the site's own header, menus, footer and search (A37): what a fill of a
+    review only wizard's page may read as fields. A copy; the refs are the page's."""
+
+    def copy(node: base.Node, parent: base.Node | None) -> base.Node:
+        out = replace(node, children=[], parent=parent, attrs=dict(node.attrs))
+        out.children = [copy(child, out) for child in node.children if not _site_own(child)]
+        return out
+
+    return copy(root, root.parent)
 
 
 class Wizard(generic.Deterministic):
@@ -143,7 +170,23 @@ class Wizard(generic.Deterministic):
                 and not _in_chrome(n)
                 for n in root.walk()
             )
+            or self.signed_out(root)
             else ""
+        )
+
+    def signed_out(self, root: base.Node) -> bool:
+        """A signed out page of the site (A37, issue #963): no application panel, no field of a
+        form outside the site's own header, menus, footer and search, and a sign in offered
+        anywhere, the header included. A signed out VIE offer shows the offer and the header's
+        "Se connecter" where the signed in one shows its panel; a Google Careers or Workday
+        posting signed out the same. The hand off asks the person to sign in in the live view."""
+        if self.scope(root) is not None:
+            return False
+        if base.discover_fields(content(root), self.submit_names).fields:
+            return False
+        return any(
+            n.role in ("button", "link", "heading") and base.fold(n.name) in SIGNED_OUT
+            for n in root.walk()
         )
 
     def approved(self, rows: Sequence[generic.Row]) -> None:
