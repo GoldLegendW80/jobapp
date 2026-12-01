@@ -108,7 +108,7 @@ SENT_BEFORE_CANCEL = {
     S.submit_unknown: frozenset({S.submitting}),
 }
 
-# A35: One Click Apply's arm whose lease sent nothing since (`applier.sent_nothing`, browserd's
+# A35: One click Apply's arm whose lease sent nothing since (`applier.sent_nothing`, browserd's
 # watch of every request and form): the run ends as one that never armed.
 AGENT_SENT_NOTHING = {S.submitting: frozenset({S.filling})}
 

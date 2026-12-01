@@ -1,6 +1,6 @@
 """A35: whether the apply agent's lease sent anything since its first act with the capability.
 
-One Click Apply's agent arms the send (`applier.arm`) before its first act on an element browserd
+One click Apply's agent arms the send (`applier.arm`) before its first act on an element browserd
 marks as a submit, and a posting's Apply `<button>` is one, though it often only opens the
 employer's page. From that act on, `Watch` reads every request of the lease's context, every tab
 of it (the tab acted on, one it opened, any other), and every navigation Chromium says a form

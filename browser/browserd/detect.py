@@ -569,7 +569,7 @@ STEP_PHRASES = frozenset({
 
 # A35: the plain name rule of a step's button, the api's too (applier.plain_name: a test of
 # api/tests/apply/test_a35_sent_nothing.py compares the two on every character).
-PLAIN_PUNCTUATION = frozenset(".,'\u2019:;!?()&/-<>\u2192\u00bb\u203a")
+PLAIN_PUNCTUATION = frozenset(".,'\u2019:;!?()&/+-<>\u2192\u00bb\u203a")
 LATIN_MARKS = range(0x300, 0x363)
 TAGS = range(0xE0000, 0xE0080)
 

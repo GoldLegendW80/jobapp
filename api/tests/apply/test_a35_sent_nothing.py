@@ -1,4 +1,4 @@
-"""One Click Apply's arm that sent nothing is not a possible send (A35, issue #958), on a real
+"""One click Apply's arm that sent nothing is not a possible send (A35, issue #958), on a real
 Postgres. The arm (`applier.arm`) stays where it is: `submitting` and `agent_submit` are committed
 before browserd lets the first act on an element it marks as a submit through with the
 capability, so a crash or a stop under the run ends maybe sent as before. What changes is the end
@@ -84,7 +84,7 @@ def kinds(db: Session, app_id: uuid.UUID) -> list[str]:
     return [e.kind for e in events(db, app_id)]
 
 
-# A34's table, the rows of A35 (tasks/apply/todo.md): One Click Apply's arm.
+# A34's table, the rows of A35 (tasks/apply/todo.md): One click Apply's arm.
 def test_the_apply_that_only_opens_the_employers_page_ends_failed(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:

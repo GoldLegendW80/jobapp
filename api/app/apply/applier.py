@@ -1827,7 +1827,7 @@ def finish(
 
 
 def sent_nothing(session: ApplySession, outcome: str | None) -> bool:
-    """A35: One Click Apply's run armed the send, yet its lease sent nothing since the arm's act
+    """A35: One click Apply's run armed the send, yet its lease sent nothing since the arm's act
     (browserd's `sent`, on every act with the capability and on the read at the run's end), and
     the agent reported failed or a closed posting with no send clicked: the run ends as a run
     that never armed ends. Any other end after the arm stays a possible send."""
@@ -1932,7 +1932,7 @@ def spaced(name: str) -> str:
 STEP_NAMES = STEP_PHRASES | {spaced(name) for name in VIEW_NAMES}
 # A35: browserd's plain name rule (detect.py, copied: test_a35_sent_nothing.py compares the two
 # on every character), so a name is plain alike on the review lease and here.
-PLAIN_PUNCTUATION = frozenset(".,'\u2019:;!?()&/-<>\u2192\u00bb\u203a")
+PLAIN_PUNCTUATION = frozenset(".,'\u2019:;!?()&/+-<>\u2192\u00bb\u203a")
 LATIN_MARKS = range(0x300, 0x363)
 TAGS = range(0xE0000, 0xE0080)
 
