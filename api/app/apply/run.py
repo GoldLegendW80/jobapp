@@ -566,6 +566,8 @@ def _end(db: Session, application: Application, to: State, code: str, now: datet
     if to is State.failed and application.submitted_at is not None:
         states.move(application, State.submit_unknown, now, still_unknown=True)
         application.error_code = code
+        # A queued Try again's `needs` (retry) read as a wait on a state that ends the run.
+        application.needs = None
         _event(db, application, State.submit_unknown.value, now, code=code, still_unknown=True)
         return State.submit_unknown
     states.move(application, to, now)
@@ -669,8 +671,7 @@ def documents_of(
     decided). Shared with One click Apply's agent (A19, applier.py)."""
     step = documents_step(db, application, now, manual=manual)
     if isinstance(step, DocumentsEnd):
-        _end(db, application, step.state, step.code, now)
-        return step.state.value
+        return _end(db, application, step.state, step.code, now).value
     if isinstance(step, DocumentsWait):
         # Only the fill clears what it recorded: the tick's `refresh` also writes this wait.
         application.document_versions = {}

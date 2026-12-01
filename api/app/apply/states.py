@@ -119,6 +119,10 @@ STILL_UNKNOWN = {
     S.filling: frozenset({S.submit_unknown}),
     S.needs_person: frozenset({S.submit_unknown}),
     S.ready: frozenset({S.submit_unknown}),
+    # The gate's decision on a Try again that kept `submitted_at`: a lost session or a changed
+    # form ends it from `approved` or `held` too (`confirm.lost`, `confirm._changed`).
+    S.approved: frozenset({S.submit_unknown}),
+    S.held: frozenset({S.submit_unknown}),
 }
 
 # A35: One click Apply's arm whose lease sent nothing since (`applier.sent_nothing`, browserd's

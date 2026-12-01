@@ -129,3 +129,55 @@ def test_a_failed_try_again_after_a_possible_send_stays_maybe_sent(
         code,
         True,
     )
+
+
+def test_the_busy_wait_of_review_first_s_agent_is_the_same_plan(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    from tests.apply.test_a20_review_first import ReviewSite, ticked
+    from tests.apply.test_a20_review_first import run as run_review
+
+    app_id = ticked(db, person_a)
+    assert run_review(svc(factory, ReviewSite(), refused()), app_id) == "queued"
+    found = application(db, app_id)
+    assert (found.state, found.needs, found.error_code) == (State.queued, "retry", BUSY)
+    assert retries(db, app_id)[-1]["delay_s"] == 30
+
+
+@pytest.mark.parametrize("state", [State.approved, State.held])
+@pytest.mark.parametrize("how", ["lost", "changed"])
+def test_a_gate_end_after_a_kept_possible_send_stays_maybe_sent(
+    db: Session, person_a: Person, state: State, how: str
+) -> None:
+    """The person's Try again kept `submitted_at`, the gate approved (`approved`, or `held` in
+    Full auto): a lost session or a changed form ends `submit_unknown`, never a refused move."""
+    from app.apply import confirm
+
+    app_id = started(db, person_a, Mode.review)
+    db.execute(
+        sa.update(Application)
+        .where(Application.id == app_id)
+        .values(state=state, submitted_at=AT, needs="retry")
+    )
+    db.commit()
+    if how == "lost":
+        assert confirm.lost(db, application(db, app_id), AT) == "submit_unknown"
+        code = "session_lost"
+    else:
+        assert confirm._changed(db, app_id, AT) == "form_changed"
+        code = "form_changed"
+    db.commit()
+    found = application(db, app_id)
+    assert (found.state, found.error_code, found.needs) == (State.submit_unknown, code, None)
+    assert found.submitted_at == AT
+
+
+def test_documents_of_reports_the_state_it_ended(
+    db: Session, person_a: Person, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_id = started(db, person_a, Mode.direct)
+    db.execute(sa.update(Application).where(Application.id == app_id).values(submitted_at=AT))
+    db.commit()
+    end = run.DocumentsEnd(State.failed, "no_documents")
+    monkeypatch.setattr(run, "documents_step", lambda *a, **k: end)
+    assert run.documents_of(db, application(db, app_id), AT) == "submit_unknown"
