@@ -28,6 +28,14 @@ Full auto's rehearsals and its hold ("Browser and apply").
   nor a rehearsal still waiting for its answer (`rehearsed`):
   it keeps its Yes and No (the orchestrator, round 2 of the review of #930).
 
+- `let_apply` (A37, issue #963), the person's "Let the assistant apply": an application of Review
+  first that the adapters' fill left `needs_person` with `submit_not_designated` and nothing
+  typed on the site (`offered`: a site's offer page that held no form of its own, such as a
+  signed out VIE offer before A37) goes back to `queued` marked as Review first's agent's
+  (`confirm.EVENT`, A20): the apply agent finds the form from the posting, asks the person when
+  a sign in is needed (A25), names the send, and the person's Confirm sends it, as for any
+  Review first item of the agent. Never by itself: the person chooses when to be there.
+
 Nothing of a value goes into a log or an event: ids and codes.
 """
 
@@ -39,7 +47,14 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from app.apply import states
-from app.apply.models import Application, ApplicationEvent, Mode, State
+from app.apply.models import (
+    AnswerSource,
+    Application,
+    ApplicationAnswer,
+    ApplicationEvent,
+    Mode,
+    State,
+)
 from app.jobs import service as jobs_service
 from app.jobs.models import Job
 
@@ -59,6 +74,66 @@ TRANSIENT = frozenset(
     }
 )
 PARKED = "no_adapter"
+NO_SUBMIT = "submit_not_designated"  # the adapters' fill named no send (`run._drive_generic`)
+NOT_OFFERED = "not_for_assistant"  # gate.SENTENCES
+
+
+def offered(db: Session, application: Application) -> bool:
+    """The person may hand this application to Review first's apply agent (`let_apply`): Review
+    first, `needs_person` with NO_SUBMIT, not the agent's already, never a rehearsal nor an
+    e-mail application, and the last fill typed nothing on the site (its `filled` event)."""
+    from app.apply import confirm
+
+    if (
+        application.state is not State.needs_person
+        or application.needs != NO_SUBMIT
+        or application.mode is not Mode.review
+        or application.dry_run
+        or application.ats == "email"
+    ):
+        return False
+    counts = db.scalar(
+        sa.select(ApplicationEvent.data)
+        .where(
+            ApplicationEvent.application_id == application.id,
+            ApplicationEvent.user_id == application.user_id,
+            ApplicationEvent.kind == "filled",
+        )
+        .order_by(ApplicationEvent.id.desc())
+        .limit(1)
+    )
+    typed = (
+        not isinstance(counts, dict)
+        or counts.get("filled", 1) != 0
+        or counts.get("unverified", 1) != 0
+    )
+    return not typed and not confirm.review_agent(db, application)
+
+
+def let_apply(
+    db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datetime
+) -> Application:
+    """The person's "Let the assistant apply": under the gate's locks, an `offered` application
+    goes back to `queued` for the apply agent's run on Review first's lease, marked with
+    `confirm.EVENT`; the questions the fill left on a page with no form are dropped (the agent
+    writes its own list). Raises the gate's RefusedError NOT_OFFERED otherwise. The caller
+    commits."""
+    from app.apply import confirm, gate, run
+
+    application, _ = gate.lock(db, user_id, application_id)
+    if not offered(db, application):
+        raise gate.RefusedError(NOT_OFFERED)
+    states.move(application, State.queued, now)
+    application.needs = application.error_code = None
+    db.execute(
+        sa.delete(ApplicationAnswer).where(
+            ApplicationAnswer.application_id == application.id,
+            ApplicationAnswer.user_id == application.user_id,
+            ApplicationAnswer.source == AnswerSource.left,
+        )
+    )
+    run._event(db, application, confirm.EVENT, now, by="person", previous=NO_SUBMIT)
+    return application
 
 
 def take_over(db: Session, application: Application, now: datetime) -> str:

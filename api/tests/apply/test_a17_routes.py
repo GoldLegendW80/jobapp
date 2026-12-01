@@ -52,6 +52,7 @@ CASES = (
     Case("POST", "/api/applications/{application_id}/not-sent"),
     Case("POST", "/api/applications/{application_id}/not-sent-retry", {"send_case_arm": 1}),
     Case("POST", "/api/applications/{application_id}/retry"),
+    Case("POST", "/api/applications/{application_id}/assistant"),
     Case("POST", "/api/applications/{application_id}/question", {"answer": "Example"}),
     Case("POST", "/api/applications/{application_id}/messages", {"text": "Example"}),
     Case("POST", "/api/applications/{application_id}/confirm", {"fields_hash": "0" * 64}),

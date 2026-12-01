@@ -867,6 +867,21 @@ def retry(
 
 
 @router.post(
+    "/api/applications/{application_id}/assistant",
+    response_model=ApplicationOut,
+    responses={**_404, **_409},
+)
+def let_assistant_apply(
+    application_id: str, request: Request, user: CurrentUser, db: Db
+) -> ApplicationOut | JSONResponse:
+    """Let the assistant apply (A37): a Review first application whose form the fill could not
+    fill at all goes to Review first's apply agent; the person still confirms what it filled."""
+    from app.apply import assistant
+
+    return _person(request, user, db, application_id, assistant.let_apply)
+
+
+@router.post(
     "/api/applications/{application_id}/not-sent-retry",
     response_model=ApplicationOut,
     responses={**_404, **_409},

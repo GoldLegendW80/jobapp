@@ -126,6 +126,8 @@ class QueueItem(ApplicationOut):
     # A32: the agent's run traced a step act (a wizard's Next may have sent the form): a Reject or
     # a Cancel says the site may have it.
     stepped: bool = False
+    # A37: "Let the assistant apply" is offered (`assistant.offered`).
+    assistant_apply: bool = False
     place: int | None = None
     send_case: str | None = None  # A30: a `submit_unknown`'s case (send_doubt)
     send_case_arm: int | None = None  # the run it reads, which the one click sends back
@@ -372,7 +374,7 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
     refused = _refused_decisions(db, user.id, ids)
     places = _places(db, user.id)
     doubts = send_doubt.doubts(db, (application for application, _, _ in rows))
-    from app.apply import applier, confirm, run
+    from app.apply import applier, assistant, confirm, run
     from app.apply.models import ApplicationEvent
 
     agents = set(
@@ -413,6 +415,8 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
                 place=places.get(application.id) if application.needs in run.LINE_NEEDS else None,
                 send_case=doubts[application.id].case,
                 send_case_arm=doubts[application.id].arm,
+                assistant_apply=application.needs == assistant.NO_SUBMIT
+                and assistant.offered(db, application),
             )
         )
     return QueueOut(

@@ -127,6 +127,9 @@ SENTENCES = {
     "not_cancellable": "This application can no longer be stopped or rejected.",
     "not_unknown": "This application is not waiting for you to confirm it.",
     "not_retryable": "Only an unconfirmed or refused application can be tried again.",
+    "not_for_assistant": (
+        "Only an application whose form the assistant could not fill at all can be handed to it."
+    ),
     "busy": "This posting is busy with another change. Try again in a moment.",
     "not_editable": "The answers of this application can no longer be changed.",
     "signin_first": (
