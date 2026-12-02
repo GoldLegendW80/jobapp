@@ -112,6 +112,10 @@ export function useApplication(job: JobDetail) {
   const onPage =
     application?.state === "needs_person" &&
     ON_PAGE.has(application.needs ?? "");
+  // A37: the detail says whether "Let the assistant apply" is offered (`offers_assistant`).
+  const stuck =
+    application?.state === "needs_person" &&
+    application.needs === "submit_not_designated";
   const retrying =
     application?.state === "queued" && application.needs === "retry";
   // One click Apply's question (A19): the detail holds its sentence (A25's ask: AgentWait).
@@ -129,6 +133,7 @@ export function useApplication(job: JobDetail) {
         agentEnded ||
         application?.state === "held" ||
         onPage ||
+        stuck ||
         retrying ||
         asked ||
         showsAsk(application)),

@@ -23,6 +23,59 @@ export const agentAsked = (run: Run | null | undefined) =>
 export const lateAfterSend = (run: Run | null | undefined) =>
   run?.state === "submit_unknown" && run.error_code === "person_late";
 
+/** The kinds of ask that wait for the person at the site's door: a sign in, or an account to create. */
+const WALLS: ReadonlySet<string> = new Set(["signin", "account"]);
+
+export type WallStop = {
+  kind: "signin" | "account";
+  host: string;
+  afterSend: boolean;
+};
+
+/**
+ * A36: the application stopped because nobody came to a sign in or an account page in time
+ * (`agent_asked` with that kind, then `person_late`, whether it ended `needs_person` or
+ * `submit_unknown`): the kind and host of the ask kept, and whether a send button was clicked
+ * before. Null for any other stop (the run ended, the app was interrupted), and until the ask and
+ * the chat are read.
+ */
+export function wallStopOf(
+  run: Run | null | undefined,
+  question:
+    | Pick<Question, "kind" | "host" | "said_by" | "after_send">
+    | null
+    | undefined,
+  chat: readonly ChatLine[] | undefined,
+): WallStop | null {
+  if (!agentAsked(run) && !lateAfterSend(run)) return null;
+  const last = (chat ?? []).filter((line) => line.who === "assistant").at(-1);
+  if (agentAsked(run) && last?.end !== "person_late") return null;
+  if (question?.said_by !== "assistant" || !WALLS.has(question.kind))
+    return null;
+  return {
+    kind: question.kind === "account" ? "account" : "signin",
+    host: question.host,
+    afterSend: lateAfterSend(run) || question.after_send === true,
+  };
+}
+
+/** The primary button of a stop at a sign in or an account page: the retry of its state. */
+export const RESUME = "Resume";
+
+/** The sentence of a stop at a sign in or an account page, naming the site's host. */
+export function resumeLine(stop: WallStop): string {
+  const host = shownText(stop.host, 80);
+  const site = host ? `The site ${host}` : "The site";
+  const asked =
+    stop.kind === "account"
+      ? "asked you to create an account"
+      : "asked you to sign in";
+  const sent = stop.afterSend
+    ? " A send button was clicked before, so the form may already have gone."
+    : "";
+  return `${site} ${asked} and nobody was there in time.${sent} ${RESUME} opens the site again and waits for you.`;
+}
+
 /** The application shows the assistant's ask and the chat. */
 export const showsAsk = (run: Run | null | undefined) =>
   agentWaits(run) || agentAsked(run) || lateAfterSend(run);

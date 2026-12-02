@@ -28,6 +28,14 @@ Full auto's rehearsals and its hold ("Browser and apply").
   nor a rehearsal still waiting for its answer (`rehearsed`):
   it keeps its Yes and No (the orchestrator, round 2 of the review of #930).
 
+- `let_apply` (A37, issue #963): "Let the assistant apply" on a Review first application the
+  adapters' fill left `needs_person` with `submit_not_designated` and nothing filled (a review
+  only site's page the fill could not read as a form, such as a signed out VIE offer before A37):
+  the person's click marks it Review first's agent item (`confirm.EVENT`, A20) and puts it back
+  to `queued`, so the next fill job runs the apply agent, which reaches the form from the posting
+  and asks the person when a sign in is needed (A25). It ends on the person's Confirm as every
+  Review first item of the agent: no new confirmation step, and no automatic wake.
+
 Nothing of a value goes into a log or an event: ids and codes.
 """
 
@@ -59,6 +67,14 @@ TRANSIENT = frozenset(
     }
 )
 PARKED = "no_adapter"
+STUCK = "submit_not_designated"  # A37: the fill read no form's send, `let_apply` offers the agent
+LET_APPLY = "let_apply"  # the data of its event: who made it the agent's item
+SENTENCES = {
+    "not_stuck": "This application does not wait for the assistant now.",
+    "filled_already": "The form was partly filled, so it waits for you to check it.",
+}
+# The rows of a fill that put nothing in the form: what it left, and the person's own answers.
+_NOT_FILLED = ("left", "person")
 
 
 def take_over(db: Session, application: Application, now: datetime) -> str:
@@ -69,6 +85,61 @@ def take_over(db: Session, application: Application, now: datetime) -> str:
     application.needs = application.error_code = None
     run._event(db, application, TAKEN, now)
     return State.queued.value
+
+
+def offers_agent(db: Session, application: Application) -> bool:
+    """Whether "Let the assistant apply" is offered (A37): a Review first application, never a
+    rehearsal nor an e-mail application (hard rule 3), that waits with `submit_not_designated`
+    and whose fill put nothing in the form (no answer row from the fill but those it left)."""
+    from app.apply.models import ApplicationAnswer
+
+    if (
+        application.state is not State.needs_person
+        or application.needs != STUCK
+        or application.mode is not Mode.review
+        or application.dry_run
+        or application.ats == "email"
+    ):
+        return False
+    filled = db.scalar(
+        sa.select(sa.func.count())
+        .select_from(ApplicationAnswer)
+        .where(
+            ApplicationAnswer.application_id == application.id,
+            ApplicationAnswer.user_id == application.user_id,
+            ApplicationAnswer.value.is_not(None),
+            ApplicationAnswer.source.not_in(_NOT_FILLED),
+            ~ApplicationAnswer.field_key.startswith("designated:"),
+            ~ApplicationAnswer.field_key.startswith("skipped:"),
+        )
+    )
+    return not filled
+
+
+def let_apply(
+    db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datetime
+) -> Application:
+    """The person's "Let the assistant apply" (A37), under the gate's locks: the item becomes
+    Review first's agent item and `queued`. Raises `gate.RefusedError` `not_stuck` when it no
+    longer waits that way, `filled_already` when its fill put something in the form."""
+    from app.apply import confirm, gate
+
+    application, _ = gate.lock(db, user_id, application_id)
+    if (
+        application.state is not State.needs_person
+        or application.needs != STUCK
+        or application.mode is not Mode.review
+        or application.dry_run
+        or application.ats == "email"
+    ):
+        raise gate.RefusedError("not_stuck")
+    if not offers_agent(db, application):
+        raise gate.RefusedError("filled_already")
+    states.move(application, State.queued, now)
+    application.needs = application.error_code = None
+    application.updated_at = now
+    gate._event(db, application, confirm.EVENT, now, by=LET_APPLY)
+    return application
 
 
 def _created(db: Session, application: Application) -> dict[str, object]:

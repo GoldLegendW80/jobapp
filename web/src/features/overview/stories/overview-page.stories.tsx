@@ -8,6 +8,7 @@ import {
   fakeSlowOverview,
 } from "@/design-system/fixtures/overview";
 import { phoneScreen } from "@/design-system/fixtures/phone-screen";
+import { queueItem } from "@/test/apply-queue";
 import { fakeSession, member } from "@/test/auth";
 
 const meta = {
@@ -33,6 +34,30 @@ export const SeeWhatNeedsYou: Story = {
   beforeEach: () => {
     fakeSession(member);
     fakeOverview();
+  },
+};
+
+/** As a job seeker, I want an offer the app could not fill to carry "Let the assistant apply" in What needs you, so that I start it from the home page. */
+export const LetTheAssistantApply: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeOverview(Date.now(), false, [
+      queueItem(9, "needs_person", {
+        title: "VIE software engineer",
+        company: "Business France",
+        mode: "review",
+        needs: "submit_not_designated",
+        offers_assistant: true,
+      }),
+    ]);
+  },
+};
+
+/** As a job seeker whose application stopped because nobody came to a sign in, I want a Resume on its row, so that I know I can go on. */
+export const ResumeAStoppedApplication: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeOverview(Date.now(), true);
   },
 };
 

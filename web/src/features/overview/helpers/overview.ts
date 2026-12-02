@@ -5,6 +5,7 @@
 import type { WorkflowRun } from "@/features/agents/api/activity-api";
 import type { Application } from "@/features/apply/api/apply-api";
 import type { QueueItem } from "@/features/apply/api/queue-api";
+import { RESUME } from "@/features/apply/helpers/agent-wait";
 import { stageOf, type Tone } from "@/features/apply/helpers/queue-groups";
 import { isWaiting } from "@/features/apply/helpers/queue-state";
 import type { JobListItem } from "@/features/jobs/api/jobs-api";
@@ -159,8 +160,12 @@ export function stateWords(item: QueueItem): StateWords {
   return { label: stage.text, tone: stage.tone };
 }
 
-/** The word of the button that answers an application waiting for the person. */
-export function answerWord(item: QueueItem): string {
+/**
+ * The word of the button that answers an application waiting for the person; `resume` (A36): it
+ * stopped because nobody came to a sign in or an account page, and the posting has its Resume.
+ */
+export function answerWord(item: QueueItem, resume = false): string {
+  if (resume) return RESUME;
   if (asksSignIn(item)) return "Sign in";
   if (item.state === "ready" && item.rehearsal !== true) return "Review";
   if (item.state === "submit_unknown" || item.state === "refused_by_site")

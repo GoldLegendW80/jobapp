@@ -6,6 +6,7 @@
 import {
   cancelApplication,
   confirmSubmitted,
+  letAssistantApply,
   notSentApplication,
   notSentRetryApplication,
   rejectApplication,
@@ -95,6 +96,21 @@ export const DECISIONS = {
     confirm: "Try again",
     call: retryApplication,
   },
+  // A36: the same two retries behind the Resume of a stop at a sign in or an account page.
+  resumeAsked: {
+    title: "Resume?",
+    sentence:
+      "The assistant opens the site again and waits for you to sign in or create the account, with what it asked you and your answers so far. You can watch it in the browser.",
+    confirm: "Resume",
+    call: retryApplication,
+  },
+  resumeAskedAfterSend: {
+    title: "Resume?",
+    sentence:
+      "The assistant opens the site again and waits for you to sign in or create the account, with what it asked you and your answers so far. A send button had been clicked before, so if that went through, the company may receive two applications.",
+    confirm: "Resume",
+    call: retryApplication,
+  },
 } satisfies Record<
   string,
   Confirmation & { call: (applicationId: string) => Promise<Application> }
@@ -106,13 +122,18 @@ export type DecisionKind = keyof typeof DECISIONS;
  * does ("It was not sent, try again", once the assistant reported that it sent nothing, or
  * waited at a sign in or account page before it filled anything).
  */
-export const ONE_CLICK = { notSentRetry: notSentRetryApplication } as const;
+export const ONE_CLICK = {
+  notSentRetry: notSentRetryApplication,
+  // A37: "Let the assistant apply", one click: the sentence beside the button says what follows.
+  assistant: letAssistantApply,
+} as const;
 export type Decided = DecisionKind | keyof typeof ONE_CLICK;
 
 /** The call of a decision; the one click names the run the page showed (`arm`), never none. */
 export const callOf =
   (kind: Decided, arm?: number | null) =>
   (applicationId: string): Promise<Application> => {
+    if (kind === "assistant") return ONE_CLICK.assistant(applicationId);
     if (kind !== "notSentRetry") return DECISIONS[kind].call(applicationId);
     return typeof arm === "number"
       ? ONE_CLICK[kind](applicationId, arm)
