@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.agents import activity_words
 from app.agents.catalog import NAMES
 from app.agents.models import RunStatus
-from app.apply.models import Application, ApplicationAnswer, State
+from app.apply.models import Application, ApplicationAnswer, ApplicationEvent, Mode, State
 from app.documents.models import (
     Document,
     DocumentGeneration,
@@ -104,6 +104,9 @@ class Found:
     job_id: uuid.UUID | None = None
     # A sweep's count of the postings it added.
     added: int | None = None
+    # An application's origin, a key of `workflows.TRIGGERS` (apply A38, `applier.origin`):
+    # it says the run's trigger whatever its agent runs recorded.
+    trigger: str | None = None
 
 
 def _step(
@@ -406,6 +409,7 @@ def _applications(
         sa.select(
             Application.id,
             Application.state,
+            Application.mode,
             Application.error_code,
             Application.created_at,
             Application.updated_at,
@@ -417,6 +421,7 @@ def _applications(
         .where(Application.id.in_(keys), Application.user_id == user_id)
     ).all()
     ended = [row.id for row in rows if row.state in _REPORTED]
+    origins = _origins(db, user_id, rows) if rows else {}
     reports = _reports(db, user_id, ended) if reasons and ended else {}
     found: dict[uuid.UUID, Found] = {}
     for row in rows:
@@ -438,7 +443,36 @@ def _applications(
             why,
         )
         subject = f"{row.title} at {row.company}" if row.job_id else None
-        found[row.id] = Found([step], subject, row.job_id)
+        found[row.id] = Found([step], subject, row.job_id, trigger=origins.get(row.id))
+    return found
+
+
+def _origins(db: Session, user_id: uuid.UUID, rows: Sequence[Any]) -> dict[uuid.UUID, str]:
+    """Each application's origin (apply A38, `applier.origin`, read for many at once): a Like
+    with Full auto on, or a Full auto item the agent filled (`agent_full_auto`), is `like`;
+    another Like `like_review`; else the click on Apply."""
+    from app.apply.confirm import FULL_AUTO_EVENT
+
+    keys = [row.id for row in rows]
+    events = db.execute(
+        sa.select(
+            ApplicationEvent.application_id,
+            ApplicationEvent.kind,
+            ApplicationEvent.data["mode_after_like"].astext,
+        ).where(
+            ApplicationEvent.application_id.in_(keys),
+            ApplicationEvent.user_id == user_id,
+            ApplicationEvent.kind.in_(("liked", FULL_AUTO_EVENT)),
+        )
+    ).all()
+    liked = {key: mode for key, kind, mode in events if kind == "liked"}
+    taken = {key for key, kind, _ in events if kind == FULL_AUTO_EVENT}
+    found: dict[uuid.UUID, str] = {}
+    for row in rows:
+        if row.mode is Mode.full_auto or row.id in taken or liked.get(row.id) == "full_auto":
+            found[row.id] = "like"
+        else:
+            found[row.id] = "like_review" if row.id in liked else "apply"
     return found
 
 
