@@ -96,7 +96,7 @@ from sqlalchemy.orm import Session
 from app.agents import busy, credentials, definitions, runs
 from app.agents.failures import BUSY
 from app.agents.models import CredentialKind, RunStatus
-from app.apply import bank, states
+from app.apply import bank, failures, states
 from app.apply.models import ENDED, AnswerSource, Application, ApplicationAnswer, Mode, State
 from app.browser import screenshot, tool_sessions
 from app.browser.client import BrowserError
@@ -410,7 +410,9 @@ class ApplierInput(BaseModel):
 class Ran:
     input_tokens: int = 0
     output_tokens: int = 0
-    stopped: str = ""  # "", no_credential, busy, cancelled, error, turn_limit
+    stopped: str = ""  # "", no_credential, busy, anthropic_busy, cancelled, error, turn_limit
+    # anthropic_busy: when Anthropic said the credential may try again, when it said so.
+    retry_at: datetime | None = None
 
 
 class Agent(Protocol):
@@ -1820,10 +1822,12 @@ def finish(
         run._event(db, application, "needs_person", now, needs=QUESTION)
         return State.needs_person.value
     code = session.stopped or ran.stopped or "agent_failed"
+    if code == failures.ANTHROPIC_BUSY and (queued := _wait_anthropic(db, application, session,
+                                                                      ran, now)):  # fmt: skip
+        return queued
     if code == "busy" and (queued := _requeue(db, application, now)) is not None:
         return queued
-    run._end(db, application, State.failed, code, now)
-    return State.failed.value
+    return run._end(db, application, State.failed, code, now).value
 
 
 def sent_nothing(session: ApplySession, outcome: str | None) -> bool:
@@ -1895,10 +1899,12 @@ def _finish_review(
         run._end(db, application, State.posting_closed, "posting_closed", now)
         return State.posting_closed.value
     code = session.stopped or ran.stopped or "agent_failed"
+    if code == failures.ANTHROPIC_BUSY and (queued := _wait_anthropic(db, application, session,
+                                                                      ran, now)):  # fmt: skip
+        return queued
     if code == "busy" and (queued := _requeue(db, application, now)) is not None:
         return queued
-    run._end(db, application, State.failed, code, now)
-    return State.failed.value
+    return run._end(db, application, State.failed, code, now).value
 
 
 def before_a_wall(session: ApplySession, outcome: str | None) -> bool:
@@ -2060,6 +2066,29 @@ def _taken(db: Session, application: Application) -> bool:
     return other is not None
 
 
+def _wait_anthropic(
+    db: Session, application: Application, session: ApplySession, ran: Ran, now: datetime
+) -> str | None:
+    """Issue #871: the apply agent's run Anthropic refused as busy before any act (`ran_of`):
+    `queued` again until the time of the agents' plan (`failures.anthropic_busy_at`), its lease
+    let go; None when its tries or its time are used up, or when an act was made or a send may
+    have happened before (`submitted_at`, the person's Try again after a possible send): then it
+    ends as before, with its own code, never `error`."""
+    from app.apply import run
+
+    if session.acts or application.submitted_at is not None:
+        return None
+    due = failures.anthropic_busy_at(db, application, now, ran.retry_at)
+    if due is None:
+        return None
+    states.move(application, State.queued, now)
+    application.needs, application.error_code = failures.RETRY, failures.ANTHROPIC_BUSY
+    run._event(db, application, "retry", now, needs=failures.RETRY, code=failures.ANTHROPIC_BUSY,
+               attempt=application.attempt, delay_s=round((due - now).total_seconds()),
+               due=due.isoformat())  # fmt: skip
+    return State.queued.value
+
+
 def _requeue(db: Session, application: Application, now: datetime) -> str | None:
     """`busy` (the person's agents runs are all taken, or the browser): `queued` again after
     the retry delays' wait, as a fill's retry (A10a); None once they ran out."""
@@ -2105,8 +2134,7 @@ def interrupted(db: Session, application_id: uuid.UUID, now: datetime) -> str:
     if application.state is State.filling:
         if on_review_lease(db, application) and stepped(db, application):
             return sent_before_confirm(db, application, now)  # A20, A32: after a traced step act
-        run._end(db, application, State.failed, run.INTERRUPTED, now)
-        return State.failed.value
+        return run._end(db, application, State.failed, run.INTERRUPTED, now).value
     from app.apply import confirm
 
     if application.state in (State.ready, State.approved, State.held) and on_review_lease(
@@ -2975,8 +3003,9 @@ class RuntimeApplier:
 
 def ran_of(db: Session, run_id: uuid.UUID) -> Ran:
     """How the `apply_agent` run ended, for `finish`. Refused by Anthropic as busy before any
-    act, it is `busy`: the application's own retry, its lease let go (agents A13: a run that
-    waits never holds a browser lease); refused after one, an error as before."""
+    act, it is `anthropic_busy` (issue #871): the application waits the agents' plan, its lease
+    let go (agents A13: a run that waits never holds a browser lease); refused after one, an
+    error as before."""
     from app.apply.agents import _ended
 
     ended = _ended(db, run_id)
@@ -2985,7 +3014,13 @@ def ran_of(db: Session, run_id: uuid.UUID) -> Ran:
         "cancelled" if status is RunStatus.cancelled else "error"
     )  # fmt: skip
     if stopped == "error" and busy.refused_untouched(db, run_id, BUSY):
-        stopped = "busy"
+        # Issue #871: its own code, with Anthropic's delay when it gave one.
+        return Ran(
+            ended.input_tokens,
+            ended.output_tokens,
+            failures.ANTHROPIC_BUSY,
+            busy.provider_at(db, run_id),
+        )
     return Ran(ended.input_tokens, ended.output_tokens, stopped)
 
 

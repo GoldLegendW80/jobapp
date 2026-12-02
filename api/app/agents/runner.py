@@ -1061,6 +1061,22 @@ async def _handle(message: Any, state: _State, recorder: Recorder) -> None:
     elif isinstance(message, AssistantMessage):
         # (A run with a token budget has counted this message already, when it came off the
         # stream: `_drive`. Nothing is counted here, behind the event writes.)
+        if message.error:
+            # Claude Code's own message for an API error (model `<synthetic>`): its text is the
+            # CLI's words for the error, never the model's, so it is no text of the run (a run
+            # refused as busy with it did nothing, agents A13) and goes in the error's step.
+            words = " ".join(b.text for b in message.content if isinstance(b, TextBlock))
+            if message.error == "billing_error":
+                state.no_credit = True
+            data = {"error": str(message.error)}
+            if words:
+                data["text"] = shorten(words, TEXT_MAX, recorder.secret)
+            await recorder.emit("api_error", data)
+            for block in message.content:
+                if isinstance(block, ToolUseBlock):  # never seen: counted, as any call
+                    state.tool_calls += 1
+                    await recorder.emit("tool_call", recorder.tool_call(block))
+            return
         state.model = message.model or state.model
         for block in message.content:
             if isinstance(block, TextBlock):
@@ -1078,10 +1094,6 @@ async def _handle(message: Any, state: _State, recorder: Recorder) -> None:
             elif isinstance(block, ToolUseBlock):
                 state.tool_calls += 1
                 await recorder.emit("tool_call", recorder.tool_call(block))
-        if message.error:
-            if message.error == "billing_error":
-                state.no_credit = True
-            await recorder.emit("api_error", {"error": str(message.error)})
     elif isinstance(message, UserMessage):
         if isinstance(message.content, list):
             for block in message.content:
@@ -1129,7 +1141,11 @@ async def _handle(message: Any, state: _State, recorder: Recorder) -> None:
         if info.status == "rejected" and isinstance(info.resets_at, int | float):
             with contextlib.suppress(OverflowError, OSError, ValueError):
                 state.resets_at = datetime.fromtimestamp(info.resets_at, UTC)
-        await recorder.emit("rate_limit", {"status": info.status})
+        limit: dict[str, Any] = {"status": info.status}
+        if info.status == "rejected" and state.resets_at is not None:
+            # Anthropic's own delay, for a caller that waits outside the run (busy.provider_at).
+            limit["resets_at"] = state.resets_at.isoformat()
+        await recorder.emit("rate_limit", limit)
 
 
 def _int(value: Any) -> int:
