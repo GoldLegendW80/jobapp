@@ -91,35 +91,56 @@ describe("the apply agent's wait on the Applications page (A25)", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers Try again and Cancel once the wait ended, Try again with its own words", async () => {
-    const user = userEvent.setup();
-    const asked = queueItem(1, "needs_person", {
-      title: "Robot Arm Engineer",
-      mode: "direct",
-      needs: "agent_asked",
-    });
-    const fake = fakeQueue([asked]);
-    fake.details[asked.id] = {
-      question: { ...SIGNIN_ASK, live: false },
-      chat: chatWith(SIGNIN_ASK, "person_late"),
-    };
-    renderApp("/applications");
-    const one = await card(/Robot Arm Engineer/);
-    expect(
-      await one.findByText(
-        "Nobody answered the assistant in time, so it stopped and gave the browser back.",
-      ),
-    ).toBeInTheDocument();
-    expect(one.queryByLabelText("Your answer to the assistant")).toBeNull();
-    expect(one.queryByRole("button", { name: "Reject" })).toBeNull();
-    await user.click(one.getByRole("button", { name: "Try again" }));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent(DECISIONS.retryAsked.sentence);
-    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
-    await waitFor(() => {
-      expect(fake.decisions).toEqual([{ id: asked.id, action: "retry" }]);
-    });
-  });
+  it.each([
+    ["person_late", false, "Resume", DECISIONS.resumeAsked],
+    ["person_late", true, "Resume", DECISIONS.resumeAskedAfterSend],
+    ["run_ended", false, "Try again", DECISIONS.retryAsked],
+  ])(
+    "offers a retry and Cancel once the wait ended (%s, after a send %s), Resume only when nobody came to a sign in",
+    async (end, afterSend, label, dialogWords) => {
+      const user = userEvent.setup();
+      const asked = queueItem(1, "needs_person", {
+        title: "Robot Arm Engineer",
+        mode: "direct",
+        needs: "agent_asked",
+      });
+      const fake = fakeQueue([asked]);
+      fake.details[asked.id] = {
+        question: { ...SIGNIN_ASK, live: false, after_send: afterSend },
+        chat: chatWith(SIGNIN_ASK, end),
+      };
+      renderApp("/applications");
+      const one = await card(/Robot Arm Engineer/);
+      await one.findByText(SIGNIN_ASK.sentence);
+      expect(one.queryByLabelText("Your answer to the assistant")).toBeNull();
+      expect(one.queryByRole("button", { name: "Reject" })).toBeNull();
+      const names = one
+        .getAllByRole("button")
+        .map((button) => button.textContent);
+      expect(names).toContain(label);
+      expect(names.includes("Resume")).toBe(label === "Resume");
+      if (label === "Resume") {
+        const line = one.getByText(/asked you to sign in/);
+        expect(line).toHaveTextContent(
+          /^The site careers\.example\.org asked you to sign in and nobody was there in time\./,
+        );
+        expect(line.textContent.includes("may already have gone")).toBe(
+          afterSend,
+        );
+        expect(names.indexOf("Resume")).toBeLessThan(
+          names.indexOf("Cancel application"),
+        );
+        expect(names).not.toContain("Try again");
+      }
+      await user.click(one.getByRole("button", { name: label }));
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog).toHaveTextContent(dialogWords.sentence);
+      await user.click(within(dialog).getByRole("button", { name: label }));
+      await waitFor(() => {
+        expect(fake.decisions).toEqual([{ id: asked.id, action: "retry" }]);
+      });
+    },
+  );
 
   it("gives a code from the card, the box emptied at once, and shows the api's line of it", async () => {
     const user = userEvent.setup();

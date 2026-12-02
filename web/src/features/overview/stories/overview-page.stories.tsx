@@ -36,6 +36,14 @@ export const SeeWhatNeedsYou: Story = {
   },
 };
 
+/** As a job seeker whose application stopped because nobody came to a sign in, I want a Resume on its row, so that I know I can go on. */
+export const ResumeAStoppedApplication: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeOverview(Date.now(), true);
+  },
+};
+
 /** As a job seeker on my phone, I want the same page in one column, so that I can act from anywhere. */
 export const OnAPhone: Story = {
   beforeEach: () => {

@@ -7,6 +7,7 @@ import {
   fakeOverview,
   fakeOverviewDown,
   overviewQueue,
+  overviewStopped,
   overviewRuns,
   overviewSweeps,
 } from "@/design-system/fixtures/overview";
@@ -44,6 +45,24 @@ describe("the Overview", () => {
     ).toBeVisible();
     expect(location()).toBe("/overview");
     expect(document.title).toMatch(/^Overview/);
+  });
+
+  it("says Resume on the row of an application that stopped because nobody came to a sign in, and leads to its posting (A36)", async () => {
+    fakeOverview(NOW, true);
+    renderApp("/overview");
+    const list = await screen.findByRole("list", { name: "What needs you" });
+    const [before, after] = overviewStopped(NOW).items;
+    for (const item of [before!, after!]) {
+      expect(
+        await within(list).findByRole("link", {
+          name: `Resume: ${item.title} at ${item.company}`,
+        }),
+      ).toHaveAttribute("href", `/jobs/${item.posting_id}`);
+    }
+    // A row that did not stop at a sign in keeps its word.
+    expect(
+      within(list).getByRole("link", { name: /^Sign in: / }),
+    ).toBeInTheDocument();
   });
 
   it("shows first what needs the person, each with the button that leads to it", async () => {

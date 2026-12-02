@@ -23,6 +23,10 @@ export const nothingSent = (run: Read | null | undefined) =>
   typeof run.send_case_arm === "number" &&
   (run.send_case === SAID_NOT_SENT || run.send_case === WAITED_AT_WALL);
 
+/** The case is the wait at a sign in or an account page: its one click reads Resume (A36). */
+export const waitedAtWall = (run: Read | null | undefined) =>
+  nothingSent(run) && run?.send_case === WAITED_AT_WALL;
+
 /** Why the app still asks, whatever the assistant says. */
 export const STILL_ASKS =
   "The app still asks you because a button that can send was clicked, such as the site's own Apply, and on some sites that click alone sends the application.";

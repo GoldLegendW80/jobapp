@@ -24,7 +24,9 @@ import {
   shownText,
   showsAsk,
   stoppedLine,
+  resumeLine,
   unread,
+  wallStopOf,
   waitStatusLine,
   WORDS_NOT_CODE,
 } from "../helpers/agent-wait";
@@ -54,6 +56,74 @@ const message = (read: boolean): ChatLine => ({
   text: "The site is slow today, take your time.",
   end: null,
   read,
+});
+
+describe("a stop at a sign in or an account page (A36)", () => {
+  const asked = fakeApplication("needs_person", {
+    mode: "direct",
+    needs: "agent_asked",
+  });
+  const late = fakeApplication("submit_unknown", {
+    mode: "direct",
+    error_code: "person_late",
+  });
+  const ask = { ...SIGNIN_ASK, live: false };
+
+  it("reads the kind, the host and whether a send button came before", () => {
+    const chat = chatWith(SIGNIN_ASK, "person_late");
+    expect(wallStopOf(asked, ask, chat)).toEqual({
+      kind: "signin",
+      host: "careers.example.org",
+      afterSend: false,
+    });
+    expect(
+      wallStopOf(asked, { ...ask, kind: "account", after_send: true }, chat),
+    ).toMatchObject({ kind: "account", afterSend: true });
+    expect(wallStopOf(late, ask, chat)).toMatchObject({ afterSend: true });
+  });
+
+  it("is null for any other ask, end or state", () => {
+    const chat = chatWith(SIGNIN_ASK, "person_late");
+    expect(wallStopOf(asked, { ...ask, kind: "code" }, chat)).toBeNull();
+    expect(
+      wallStopOf(asked, ask, chatWith(SIGNIN_ASK, "run_ended")),
+    ).toBeNull();
+    expect(wallStopOf(asked, ask, chatWith(SIGNIN_ASK))).toBeNull();
+    expect(wallStopOf(asked, ask, undefined)).toBeNull();
+    expect(wallStopOf(asked, null, chat)).toBeNull();
+    expect(wallStopOf(asked, { ...ask, said_by: undefined }, chat)).toBeNull();
+    expect(
+      wallStopOf(
+        fakeApplication("submit_unknown", { error_code: "interrupted" }),
+        ask,
+        chat,
+      ),
+    ).toBeNull();
+    expect(wallStopOf(waits(), ask, chat)).toBeNull();
+  });
+
+  it("says it in words with the host, no dash, and that the form may have gone only after a send", () => {
+    const before = resumeLine({
+      kind: "signin",
+      host: "careers.example.org",
+      afterSend: false,
+    });
+    const after = resumeLine({
+      kind: "account",
+      host: "careers.example.org",
+      afterSend: true,
+    });
+    expect(before).toBe(
+      "The site careers.example.org asked you to sign in and nobody was there in time. Resume opens the site again and waits for you.",
+    );
+    expect(after).toContain("asked you to create an account");
+    expect(after).toContain("may already have gone");
+    expect(before).not.toContain("may already have gone");
+    expect(before + after).not.toMatch(SEPARATOR);
+    expect(resumeLine({ kind: "signin", host: "", afterSend: false })).toMatch(
+      /^The site asked you to sign in/,
+    );
+  });
 });
 
 describe("the apply agent's wait, in words (A25)", () => {
