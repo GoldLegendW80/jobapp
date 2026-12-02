@@ -42,9 +42,13 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.apply.ats import base as ats_base
-from app.apply.models import Application, Mode, State
+from app.apply.models import Application, ApplicationEvent, Mode, State
 
 RETRY = "retry"
+# Issue #871: the apply agent's run Anthropic refused as busy before any act. Its retries follow
+# the agents' plan (agents/busy.py: Anthropic's delay, else 30 s, 2 then 8 minutes; 4 tries in
+# 30 minutes), each one's time in its `retry` event's `due`, never the fill's delays.
+ANTHROPIC_BUSY = "anthropic_busy"
 HTTP_5XX = "http_5xx"
 HTTP_429 = "http_429"
 PAYMENT = "payment_requested"
@@ -71,6 +75,15 @@ def _setting(name: str) -> Any:
         return getattr(get_settings(), name)
     except ConfigError:
         return Settings.model_fields[name].default
+
+
+def _settings() -> Any:
+    from app.config import ConfigError, Settings, get_settings
+
+    try:
+        return get_settings()
+    except ConfigError:
+        return Settings.model_construct()
 
 
 def retry_delays() -> tuple[int, ...]:
@@ -112,7 +125,47 @@ def retry_waiting(now: datetime | None, delays: Sequence[int]) -> sa.ColumnEleme
     clock: Any = sa.func.now() if now is None else sa.literal(now, sa.DateTime(timezone=True))
     # Never null: the tick negates it, and a null would hide every application without `needs`.
     retrying = sa.func.coalesce(Application.needs, "") == RETRY
-    return sa.and_(retrying, Application.updated_at + since > clock)
+    # ANTHROPIC_BUSY: the `due` its last retry event wrote (none: due now).
+    due = (
+        sa.select(sa.func.max(sa.cast(ApplicationEvent.data["due"].astext, sa.DateTime(True))))
+        .where(
+            ApplicationEvent.application_id == Application.id,
+            ApplicationEvent.kind == RETRY,
+            ApplicationEvent.data["code"].astext == ANTHROPIC_BUSY,
+        )
+        .correlate(Application)
+        .scalar_subquery()
+    )
+    anthropic = sa.func.coalesce(Application.error_code, "") == ANTHROPIC_BUSY
+    waits = sa.case(
+        (anthropic, sa.func.coalesce(due > clock, sa.false())),
+        else_=Application.updated_at + since > clock,
+    )
+    return sa.and_(retrying, waits)
+
+
+def anthropic_busy_at(
+    db: Session, application: Application, now: datetime, provider_at: datetime | None
+) -> datetime | None:
+    """When an application whose apply agent Anthropic refused as busy before any act at `now`
+    tries again (`busy.plan` over its earlier such refusals of the window), Anthropic's
+    `provider_at` first when it gave one; None when its tries or its time are used up."""
+    from app.agents import busy
+
+    limits = busy.bounds(_settings())
+    since = now - timedelta(seconds=limits.window_s)
+    refused = db.scalars(
+        sa.select(ApplicationEvent.at)
+        .where(
+            ApplicationEvent.application_id == application.id,
+            ApplicationEvent.kind == RETRY,
+            ApplicationEvent.data["code"].astext == ANTHROPIC_BUSY,
+            ApplicationEvent.at >= since,
+        )
+        .order_by(ApplicationEvent.at)
+    ).all()
+    provider = (provider_at - now).total_seconds() if provider_at is not None else None
+    return busy.plan(list(refused), now, provider, limits)
 
 
 def needs_count(db: Session, user_id: uuid.UUID) -> int:

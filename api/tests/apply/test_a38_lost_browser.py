@@ -261,7 +261,8 @@ def test_an_earlier_possible_send_is_never_retried(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:
     """A run after the person's Try again of a `submit_unknown` (`earlier_send`) that loses its
-    browser ends failed: the application may already be on the site."""
+    browser is never retried: the application may already be on the site, so it stays
+    `submit_unknown` (issue #871: a failed Try again after a possible send)."""
     app_id = started(db, person_a, Mode.direct)
     assert go(factory, app_id, Lost(after=9, on_send=True), sends_then_lost()) == "submit_unknown"
     with factory() as s:
@@ -269,7 +270,7 @@ def test_an_earlier_possible_send_is_never_retried(
         assert found is not None
         applier.retry(s, found, found.updated_at)
         s.commit()
-    assert go(factory, app_id, Lost(), lost_run(report=REPORT)) == State.failed.value
+    assert go(factory, app_id, Lost(), lost_run(report=REPORT)) == State.submit_unknown.value
     assert retries(db, app_id) == []
 
 

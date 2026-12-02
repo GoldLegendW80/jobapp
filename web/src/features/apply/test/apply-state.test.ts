@@ -52,6 +52,35 @@ describe("phaseOf and what each phase reads", () => {
     expect(statusLine(null)).toBe("No application yet.");
   });
 
+  it("says Anthropic's busy wait and its end in their own words (issue #871)", () => {
+    const waits = statusLine(
+      fakeApplication("queued", {
+        needs: "retry",
+        error_code: "anthropic_busy",
+      }),
+    );
+    expect(waits).toBe(
+      "Anthropic is busy or rate limiting your credential, so the assistant tries again by itself in a few minutes. Nothing was sent.",
+    );
+    const other = statusLine(
+      fakeApplication("queued", { needs: "retry", error_code: "busy" }),
+    );
+    expect(other).toMatch(/^The last attempt did not finish/);
+    const ended = statusLine(
+      fakeApplication("failed", { error_code: "anthropic_busy" }),
+    );
+    expect(ended).toBe(
+      "The last attempt failed: Anthropic was busy or rate limiting your credential each time the assistant tried, so try again in a few minutes. Nothing was sent.",
+    );
+    // After a possible send, a failed Try again stays maybe sent (api `run._end`).
+    const unknown = statusLine(
+      fakeApplication("submit_unknown", { error_code: "anthropic_busy" }),
+    );
+    expect(unknown).toMatch(/^We could not confirm this application/);
+    for (const line of [waits, ended, unknown])
+      expect(line).not.toMatch(SEPARATOR);
+  });
+
   it("says a queued fill waits for the person's own sign in, not for a free browser", () => {
     const line = statusLine(
       fakeApplication("queued", { needs: "browser_signin" }),

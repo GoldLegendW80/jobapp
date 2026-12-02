@@ -558,10 +558,22 @@ def _letter_follows(db: Session, application: Application, now: datetime) -> boo
     return bool(ends) and now - max(ends) < LETTER_START_GRACE
 
 
-def _end(db: Session, application: Application, to: State, code: str, now: datetime) -> None:
+def _end(db: Session, application: Application, to: State, code: str, now: datetime) -> State:
+    """The application ends `to` with `code`, and the state it ended in: `failed` after the
+    person's Try again on a possible send (`submitted_at` kept) ends `submit_unknown` instead
+    with the same code (issue #871, `states.STILL_UNKNOWN`): the earlier click may have sent it,
+    so it never reads as a plain failure."""
+    if to is State.failed and application.submitted_at is not None:
+        states.move(application, State.submit_unknown, now, still_unknown=True)
+        application.error_code = code
+        # A queued Try again's `needs` (retry) read as a wait on a state that ends the run.
+        application.needs = None
+        _event(db, application, State.submit_unknown.value, now, code=code, still_unknown=True)
+        return State.submit_unknown
     states.move(application, to, now)
     application.error_code = code
     _event(db, application, "refused" if to is State.blocked else "ended", now, code=code)
+    return to
 
 
 @dataclass(frozen=True)
@@ -659,8 +671,7 @@ def documents_of(
     decided). Shared with One click Apply's agent (A19, applier.py)."""
     step = documents_step(db, application, now, manual=manual)
     if isinstance(step, DocumentsEnd):
-        _end(db, application, step.state, step.code, now)
-        return step.state.value
+        return _end(db, application, step.state, step.code, now).value
     if isinstance(step, DocumentsWait):
         # Only the fill clears what it recorded: the tick's `refresh` also writes this wait.
         application.document_versions = {}
@@ -1196,8 +1207,7 @@ def interrupt(
     to, retry = failures.after_failure(application, INTERRUPTED, now, waits)
     if to is State.failed or application.mode is Mode.direct:
         # One click Apply (A19): one Apply click gives at most one run, never a retry.
-        _end(db, application, State.failed, INTERRUPTED, now)
-        return to.value
+        return _end(db, application, State.failed, INTERRUPTED, now).value
     states.move(application, to, now)
     application.needs, application.error_code = failures.RETRY, INTERRUPTED
     _event(db, application, "retry", now, needs=failures.RETRY, code=INTERRUPTED, **retry)
