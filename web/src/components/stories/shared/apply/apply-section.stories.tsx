@@ -258,6 +258,41 @@ export const TheAssistantWaitsForYou: Story = {
   },
 };
 
+/** A36: nobody came to the site's sign in page, before any send button: the sentence naming the site and a primary Resume. */
+export const NobodyCameToASignIn: Story = {
+  name: "Nobody came to a sign in",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("needs_person", { mode: "direct", needs: "agent_asked" }),
+    );
+    api.detail = {
+      question: { ...SIGNIN_ASK, live: false },
+      chat: chatWith(SIGNIN_ASK, "person_late"),
+      now: WAIT_NOW,
+    };
+  },
+};
+
+/** A36: the same after a send button was clicked: the form may have gone, so It was sent stays beside Resume. */
+export const NobodyCameToASignInAfterASendButton: Story = {
+  name: "Nobody came to a sign in, after a send button",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("submit_unknown", {
+        mode: "direct",
+        error_code: "person_late",
+      }),
+    );
+    api.detail = {
+      agent: true,
+      send_case: "may_have_sent",
+      question: { ...SIGNIN_ASK, live: false, after_send: true },
+      chat: chatWith(SIGNIN_ASK, "person_late"),
+      now: WAIT_NOW,
+    };
+  },
+};
+
 /** The person sent the form in the browser during a wait: recorded as theirs. */
 export const SentByYouInTheBrowser: Story = {
   name: "Sent by you in the browser",

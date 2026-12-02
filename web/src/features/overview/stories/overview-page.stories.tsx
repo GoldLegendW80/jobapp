@@ -41,7 +41,7 @@ export const SeeWhatNeedsYou: Story = {
 export const LetTheAssistantApply: Story = {
   beforeEach: () => {
     fakeSession(member);
-    fakeOverview(Date.now(), [
+    fakeOverview(Date.now(), false, [
       queueItem(9, "needs_person", {
         title: "VIE software engineer",
         company: "Business France",
@@ -50,6 +50,14 @@ export const LetTheAssistantApply: Story = {
         offers_assistant: true,
       }),
     ]);
+  },
+};
+
+/** As a job seeker whose application stopped because nobody came to a sign in, I want a Resume on its row, so that I know I can go on. */
+export const ResumeAStoppedApplication: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeOverview(Date.now(), true);
   },
 };
 

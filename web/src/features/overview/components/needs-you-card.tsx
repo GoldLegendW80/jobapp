@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkflowRuns } from "@/features/agents/api/use-activity";
 import type { QueueItem } from "@/features/apply/api/queue-api";
 import { useLetAssistant } from "@/features/apply/api/use-let-assistant";
+import { useWallStop } from "@/features/apply/api/use-wall-stop";
 import { useQueue } from "@/features/apply/api/use-queue";
 import {
   LET_ASSISTANT_SENTENCE,
@@ -117,7 +118,7 @@ export function NeedsYouCard({ now }: { now: number }) {
 
 function WaitingRow({ item }: { item: QueueItem }) {
   const state = stateWords(item);
-  const word = answerWord(item);
+  const word = answerWord(item, useWallStop(item) !== null);
   const assistant = useLetAssistant();
   return (
     <Row

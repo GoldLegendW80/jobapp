@@ -97,6 +97,9 @@ describe("where an application stands", () => {
     expect(answerWord(signIn!)).toBe("Sign in");
     expect(stateWords(unknown!).label).toBe("May have been sent");
     expect(answerWord(unknown!)).toBe("Check");
+    // A36: a stop at a sign in nobody came to reads Resume, whatever the state.
+    expect(answerWord(unknown!, true)).toBe("Resume");
+    expect(answerWord(signIn!, true)).toBe("Resume");
     const rehearsal = queueItem(8, "ready", {
       rehearsal: true,
       mode: "full_auto",

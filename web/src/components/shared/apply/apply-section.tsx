@@ -11,11 +11,14 @@ import { useApplicationActions } from "@/features/apply/api/use-application-acti
 import {
   assistantWorks,
   isAsk,
+  resumeLine,
   showsAsk,
+  wallStopOf,
 } from "@/features/apply/helpers/agent-wait";
 import {
   askRetryOf,
   cancelKindOf,
+  resumeKindOf,
   retryKindOf,
 } from "@/features/apply/helpers/apply-section-rules";
 import { hasForm } from "@/features/apply/helpers/apply-state";
@@ -25,6 +28,7 @@ import {
   nothingSent,
   sawLine,
   STILL_ASKS,
+  waitedAtWall,
 } from "@/features/apply/helpers/send-case";
 import { AgentFields, ChosenAnswers } from "./agent-fields";
 import { AgentQuestion } from "./agent-question";
@@ -73,6 +77,12 @@ export function ApplySection({ job }: { job: JobDetail }) {
   // A25: while the apply agent works on it, a box to write to it, with the chat.
   const works = assistantWorks(application, detail.data?.review_agent === true);
   const ask = isAsk(detail.data?.question) ? detail.data?.question : null;
+  // A36: nobody came to a sign in or an account page: the sentence naming the site, and Resume.
+  const stop =
+    detail.data?.id === application?.id
+      ? wallStopOf(application, ask, detail.data?.chat)
+      : null;
+  const askRetry = askRetryOf(application, ask);
 
   return (
     <Section title="Your application">
@@ -102,7 +112,10 @@ export function ApplySection({ job }: { job: JobDetail }) {
                   refreshFailed={read.latest.isError || approvalQuery.isError}
                   notice={act.notice}
                   reviewAgent={detail.data?.review_agent === true}
-                  line={sawLine(unsure, unsure?.summary)}
+                  line={
+                    sawLine(unsure, unsure?.summary) ??
+                    (stop ? resumeLine(stop) : null)
+                  }
                 />
                 {/* What the click's answer said, while its application is the one shown. */}
                 {act.sameCompany &&
@@ -222,11 +235,15 @@ export function ApplySection({ job }: { job: JobDetail }) {
                     busy={act.busy}
                     questionAfterSend={read.afterSend !== null}
                     retryKind={retryKindOf(detail.data)}
-                    askRetry={askRetryOf(application, ask)}
+                    askRetry={
+                      askRetry && stop ? resumeKindOf(askRetry) : askRetry
+                    }
                     nothingSent={first}
                     offersAssistant={offersAssistant(
                       detail.data?.id === application?.id ? detail.data : null,
                     )}
+                    resume={stop !== null}
+                    atWall={waitedAtWall(unsure)}
                     cancelKind={
                       // A held item's countdown and the assistant's list have their own Cancel.
                       read.holdUntil ||

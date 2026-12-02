@@ -96,6 +96,21 @@ export const DECISIONS = {
     confirm: "Try again",
     call: retryApplication,
   },
+  // A36: the same two retries behind the Resume of a stop at a sign in or an account page.
+  resumeAsked: {
+    title: "Resume?",
+    sentence:
+      "The assistant opens the site again and waits for you to sign in or create the account, with what it asked you and your answers so far. You can watch it in the browser.",
+    confirm: "Resume",
+    call: retryApplication,
+  },
+  resumeAskedAfterSend: {
+    title: "Resume?",
+    sentence:
+      "The assistant opens the site again and waits for you to sign in or create the account, with what it asked you and your answers so far. A send button had been clicked before, so if that went through, the company may receive two applications.",
+    confirm: "Resume",
+    call: retryApplication,
+  },
 } satisfies Record<
   string,
   Confirmation & { call: (applicationId: string) => Promise<Application> }

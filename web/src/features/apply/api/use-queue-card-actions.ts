@@ -21,7 +21,15 @@ import { callOf, type Decided } from "../helpers/decisions";
 
 /** The decisions of an item after the click, as the posting's Apply section offers them. */
 export type AfterClick =
-  "submitted" | "notSent" | "retry" | "retryAsked" | "retryAskedAfterSend";
+  | "submitted"
+  | "notSent"
+  | "retry"
+  | "retryAgent"
+  | "retryReview"
+  | "retryAsked"
+  | "retryAskedAfterSend"
+  | "resumeAsked"
+  | "resumeAskedAfterSend";
 
 /**
  * What the person does on one card of the review queue: save an answer, approve the form shown,

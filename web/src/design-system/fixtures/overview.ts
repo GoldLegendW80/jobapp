@@ -2,7 +2,8 @@
 import { delay, http, HttpResponse } from "msw";
 
 import type { WorkflowRun } from "@/features/agents/api/activity-api";
-import type { Application } from "@/features/apply/api/apply-api";
+import type { Application, Question } from "@/features/apply/api/apply-api";
+import { chatWith, SIGNIN_ASK } from "@/design-system/fixtures/agent-wait";
 import type { QueueItem } from "@/features/apply/api/queue-api";
 import type { JobListItem } from "@/features/jobs/api/jobs-api";
 import type { SavedSearch } from "@/features/jobs/api/searches-api";
@@ -265,10 +266,80 @@ function countOf(params: URLSearchParams): number {
   return today ? OVERVIEW_COUNTS.postingsToday : OVERVIEW_COUNTS.postings;
 }
 
-/** Everything the Overview reads, as a person a few weeks into the search sees it. */
-export function fakeOverview(now = Date.now(), extra: QueueItem[] = []) {
-  const queue = [...overviewQueue(now), ...extra];
+/**
+ * A36: two applications that stopped because nobody came to a sign in or an account page, one
+ * before any send button and one after, with the detail the Overview reads for each.
+ */
+export function overviewStopped(now: number) {
+  const before = queueItem(11, "needs_person", {
+    title: "Hardware engineer",
+    company: "Chantier Ouest",
+    needs: "agent_asked",
+    mode: "direct",
+    created_at: at(now, -20),
+  });
+  const after = queueItem(12, "submit_unknown", {
+    title: "Systems engineer",
+    company: "Atelier Brume",
+    error_code: "person_late",
+    send_case: "may_have_sent",
+    mode: "direct",
+    created_at: at(now, -40),
+  });
+  const items = [before, after];
+  const ask = (kind: string, afterSend: boolean): Question => ({
+    ...SIGNIN_ASK,
+    kind,
+    live: false,
+    after_send: afterSend,
+  });
+  const details = {
+    [before.id]: {
+      question: ask("account", false),
+      chat: chatWith(ask("account", false), "person_late"),
+    },
+    [after.id]: {
+      agent: true,
+      question: ask("signin", true),
+      chat: chatWith(ask("signin", true), "person_late"),
+    },
+  };
+  return { items, details };
+}
+
+/**
+ * Everything the Overview reads, as a person a few weeks into the search sees it; with `stopped`,
+ * the applications that stopped at a sign in come first, and the detail each one is read from;
+ * `extra` items come last (A37).
+ */
+export function fakeOverview(
+  now = Date.now(),
+  stopped = false,
+  extra: QueueItem[] = [],
+) {
+  const wall = overviewStopped(now);
+  const queue = [
+    ...(stopped
+      ? [...wall.items, ...overviewQueue(now).slice(0, 2)]
+      : overviewQueue(now)),
+    ...extra,
+  ];
   server.use(
+    http.get("*/api/applications/:id", ({ params }) => {
+      const id = String(params.id);
+      const item = queue.find((one) => one.id === id);
+      return item
+        ? HttpResponse.json({
+            ...item,
+            events: [],
+            now: new Date(now).toISOString(),
+            ...(wall.details as Record<string, object>)[id],
+          })
+        : HttpResponse.json(
+            { detail: "No such application." },
+            { status: 404 },
+          );
+    }),
     http.get("*/api/jobs", ({ request }) => {
       const params = new URL(request.url).searchParams;
       const total = countOf(params);
