@@ -45,7 +45,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.apply import caps, full_auto, guardrails, likes, same_company, send_doubt, service
+from app.apply import (
+    assistant,
+    caps,
+    full_auto,
+    guardrails,
+    likes,
+    same_company,
+    send_doubt,
+    service,
+)
 from app.apply.models import Application, ApplicationAnswer, ApplicationEvent, Mode, State
 from app.browser.client import BrowserdClient, BrowserError
 from app.db import get_session
@@ -213,6 +222,7 @@ class ApplicationDetail(ApplicationOut):
     summary: str | None = None  # the agent's own account, shown after a failed run
     send_case: str | None = None  # A30: a `submit_unknown`'s case (send_doubt)
     send_case_arm: int | None = None  # the run it reads, which the one click sends back
+    offers_assistant: bool = False  # A37: "Let the assistant apply" (assistant.offers_agent)
 
 
 class ApplicationList(BaseModel):
@@ -330,6 +340,7 @@ def read_application(
         agent=_agent(db, application),
         send_case=doubt.case,
         send_case_arm=doubt.arm,
+        offers_assistant=assistant.offers_agent(db, application),
         hold_until=full_auto.hold_until(db, application) if held else None,
         now=deps.clock(request),
         **_filled(db, application, deps.clock(request)),

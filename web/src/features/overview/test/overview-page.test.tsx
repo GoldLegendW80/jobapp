@@ -11,9 +11,13 @@ import {
   overviewRuns,
   overviewSweeps,
 } from "@/design-system/fixtures/overview";
+import { http, HttpResponse } from "msw";
 import { fakeBulkApply } from "@/design-system/fixtures/shared-apply";
+import { fakeApplication } from "@/test/apply";
+import { queueItem } from "@/test/apply-queue";
 import { fakeSession, member } from "@/test/auth";
 import { renderApp } from "@/test/render";
+import { server } from "@/test/server";
 
 /** A separator dash: an em dash, an en dash, or a hyphen between spaces. */
 const SEPARATOR = /[–—]| - /;
@@ -45,6 +49,40 @@ describe("the Overview", () => {
     ).toBeVisible();
     expect(location()).toBe("/overview");
     expect(document.title).toMatch(/^Overview/);
+  });
+
+  it("offers Let the assistant apply on the row the api names (A37), one click from the home page", async () => {
+    const stuck = queueItem(9, "needs_person", {
+      title: "VIE software engineer",
+      company: "Business France",
+      mode: "review",
+      needs: "submit_not_designated",
+      offers_assistant: true,
+    });
+    fakeOverview(NOW, false, [stuck]);
+    const asked: string[] = [];
+    server.use(
+      http.post("*/api/applications/:id/assistant", ({ params }) => {
+        asked.push(String(params.id));
+        return HttpResponse.json(
+          fakeApplication("queued", { id: String(params.id) }),
+        );
+      }),
+    );
+    renderApp("/overview");
+    const list = await screen.findByRole("list", { name: "What needs you" });
+    const buttons = within(list).getAllByRole("button", {
+      name: "Let the assistant apply: VIE software engineer at Business France",
+    });
+    expect(
+      within(list).getByRole("link", { name: "VIE software engineer" }),
+    ).toHaveAttribute("href", `/jobs/${stuck.posting_id}`);
+    expect(buttons).toHaveLength(1);
+    expect(list).toHaveTextContent(/nothing is sent before you do/);
+    await userEvent.click(buttons[0]!);
+    await waitFor(() => {
+      expect(asked).toEqual([stuck.id]);
+    });
   });
 
   it("says Resume on the row of an application that stopped because nobody came to a sign in, and leads to its posting (A36)", async () => {

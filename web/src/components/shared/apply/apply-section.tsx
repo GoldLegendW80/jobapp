@@ -23,6 +23,7 @@ import {
 } from "@/features/apply/helpers/apply-section-rules";
 import { hasForm } from "@/features/apply/helpers/apply-state";
 import { DECISIONS } from "@/features/apply/helpers/decisions";
+import { offersAssistant } from "@/features/apply/helpers/let-assistant";
 import {
   nothingSent,
   sawLine,
@@ -238,6 +239,9 @@ export function ApplySection({ job }: { job: JobDetail }) {
                       askRetry && stop ? resumeKindOf(askRetry) : askRetry
                     }
                     nothingSent={first}
+                    offersAssistant={offersAssistant(
+                      detail.data?.id === application?.id ? detail.data : null,
+                    )}
                     resume={stop !== null}
                     atWall={waitedAtWall(unsure)}
                     cancelKind={

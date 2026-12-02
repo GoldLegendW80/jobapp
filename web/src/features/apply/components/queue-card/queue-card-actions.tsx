@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 
+import { LetAssistantButton } from "@/components/shared/apply/let-assistant-button";
 import { Button } from "@/components/ui/button";
 
 import type { Approval } from "../../api/apply-api";
@@ -26,7 +27,8 @@ import {
  * page, Reject, "It was sent", "It was not sent", Try again (`retryKind`), Cancel (at any moment
  * before an end, A24) and Open the posting. When the assistant reported that it sent nothing, or
  * waited before it filled anything (`nothingSent`, A30), "It was not sent, try again" first in
- * one click, "It was sent", then "It was not sent, stop here". A stop at a sign in or an account
+ * one click, "It was sent", then "It was not sent, stop here". "Let the assistant apply" comes
+ * first when the api offers it (`offersAssistant`, A37). A stop at a sign in or an account
  * page nobody came to (`resume`, A36) reads Resume on the retry of its state, first and primary;
  * with `atWall` the one click of A30 is that Resume.
  */
@@ -44,6 +46,7 @@ export function QueueCardActions({
   onAsk,
   retryKind = "retry",
   nothingSent = false,
+  offersAssistant = false,
   resume = false,
   atWall = false,
   onDecide,
@@ -61,9 +64,10 @@ export function QueueCardActions({
   onAsk: (kind: AfterClick) => void;
   retryKind?: AfterClick;
   nothingSent?: boolean;
+  offersAssistant?: boolean;
   resume?: boolean;
   atWall?: boolean;
-  onDecide?: (kind: "notSentRetry") => void;
+  onDecide?: (kind: "notSentRetry" | "assistant") => void;
 }) {
   const blocking = approval ? blockingFields(approval.answers) : [];
   const resumeFirst = resume && canRetry(item) && !nothingSent;
@@ -92,6 +96,15 @@ export function QueueCardActions({
   ) : null;
   return (
     <>
+      {offersAssistant ? (
+        <LetAssistantButton
+          busy={busy}
+          className="w-full sm:w-fit"
+          onClick={() => {
+            onDecide?.("assistant");
+          }}
+        />
+      ) : null}
       {item.state === "ready" && agentList ? (
         <Button asChild className="w-full sm:w-fit">
           <Link to={`/jobs/${item.posting_id}`}>

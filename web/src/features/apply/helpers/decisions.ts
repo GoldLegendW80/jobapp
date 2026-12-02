@@ -6,6 +6,7 @@
 import {
   cancelApplication,
   confirmSubmitted,
+  letAssistantApply,
   notSentApplication,
   notSentRetryApplication,
   rejectApplication,
@@ -121,13 +122,18 @@ export type DecisionKind = keyof typeof DECISIONS;
  * does ("It was not sent, try again", once the assistant reported that it sent nothing, or
  * waited at a sign in or account page before it filled anything).
  */
-export const ONE_CLICK = { notSentRetry: notSentRetryApplication } as const;
+export const ONE_CLICK = {
+  notSentRetry: notSentRetryApplication,
+  // A37: "Let the assistant apply", one click: the sentence beside the button says what follows.
+  assistant: letAssistantApply,
+} as const;
 export type Decided = DecisionKind | keyof typeof ONE_CLICK;
 
 /** The call of a decision; the one click names the run the page showed (`arm`), never none. */
 export const callOf =
   (kind: Decided, arm?: number | null) =>
   (applicationId: string): Promise<Application> => {
+    if (kind === "assistant") return ONE_CLICK.assistant(applicationId);
     if (kind !== "notSentRetry") return DECISIONS[kind].call(applicationId);
     return typeof arm === "number"
       ? ONE_CLICK[kind](applicationId, arm)

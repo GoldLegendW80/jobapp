@@ -34,6 +34,10 @@
   to the run the page showed (`send_case_arm`): the duplicates a new Apply meets, then Try
   again's own path; 409 `case_changed` for another run, `not_nothing_sent` for any other case,
   `not_unknown`, or the duplicate's code, the application left as it was.
+- POST /api/applications/{id}/assistant: "Let the assistant apply" (A37, `assistant.let_apply`)
+  on a Review first application left `needs_person` `submit_not_designated` with nothing filled:
+  `queued` for the apply agent of Review first (A20), which ends on the person's Confirm; 409
+  `not_stuck` or `filled_already`, the application left as it was.
 
 The user always comes from the session (default deny, CSRF on every write); another person's
 application answers 404, as a missing one. Every answer is `Cache-Control: no-store`. A lock
@@ -57,6 +61,7 @@ from app import queue as queues
 from app.apply import (
     admin,
     answers,
+    assistant,
     bank,
     gate,
     model_check,
@@ -864,6 +869,36 @@ def retry(
 ) -> ApplicationOut | JSONResponse:
     """Try again: back to the approval; nothing is sent without a new one."""
     return _person(request, user, db, application_id, gate.retry)
+
+
+@router.post(
+    "/api/applications/{application_id}/assistant",
+    response_model=ApplicationOut,
+    responses={**_404, **_409},
+)
+def let_assistant_apply(
+    application_id: str, request: Request, user: CurrentUser, db: Db
+) -> ApplicationOut | JSONResponse:
+    """Let the assistant apply: the apply agent of Review first takes an application whose fill
+    found no form's send and filled nothing (A37)."""
+    wanted = _uuid_or_404(application_id)
+    try:
+        application = assistant.let_apply(db, user.id, wanted, deps.clock(request))
+        db.commit()
+        if application.state is State.queued:
+            _enqueue_fill(request, wanted)
+    except gate.NotFoundError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NO_APPLICATION) from None
+    except gate.RefusedError as exc:
+        db.rollback()
+        detail = assistant.SENTENCES.get(exc.code) or gate.SENTENCES.get(exc.code, exc.code)
+        out = GateRefusalOut(detail=detail, code=exc.code)
+        return JSONResponse(status_code=409, content=out.model_dump(mode="json"), headers=NO_STORE)
+    except jobs_service.JobBusyError:
+        db.rollback()
+        return _refusal("busy")
+    return ApplicationOut.model_validate(application)
 
 
 @router.post(

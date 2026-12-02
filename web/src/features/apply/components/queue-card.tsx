@@ -35,6 +35,7 @@ import { HeldCountdown } from "@/components/shared/apply/held-countdown";
 import { FillHandoff } from "@/components/shared/apply/live-view-slot";
 import { AgentWait } from "@/components/shared/apply/agent-wait";
 import { useAgentWait } from "../api/use-agent-wait";
+import { offersAssistant } from "../helpers/let-assistant";
 import {
   assistantWorks,
   isAsk,
@@ -273,6 +274,7 @@ export function QueueCard({
             onAsk={act.setAsking}
             retryKind={asked && stop ? resumeKindOf(asked) : retryKind}
             nothingSent={first}
+            offersAssistant={offersAssistant(item)}
             resume={stop !== null}
             atWall={waitedAtWall(item)}
             onDecide={act.decision.mutate}

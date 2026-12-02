@@ -2,6 +2,7 @@ import { CircleCheck, CircleX, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
+import { LetAssistantButton } from "@/components/shared/apply/let-assistant-button";
 import { LoadError } from "@/components/blocks/load-error";
 import { StatusPill } from "@/components/blocks/status-pill";
 import { TitledCard } from "@/components/blocks/titled-card";
@@ -9,8 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkflowRuns } from "@/features/agents/api/use-activity";
 import type { QueueItem } from "@/features/apply/api/queue-api";
+import { useLetAssistant } from "@/features/apply/api/use-let-assistant";
 import { useWallStop } from "@/features/apply/api/use-wall-stop";
 import { useQueue } from "@/features/apply/api/use-queue";
+import {
+  LET_ASSISTANT_SENTENCE,
+  offersAssistant,
+} from "@/features/apply/helpers/let-assistant";
 import { formatDateTime } from "@/lib/format";
 
 import {
@@ -113,20 +119,35 @@ export function NeedsYouCard({ now }: { now: number }) {
 function WaitingRow({ item }: { item: QueueItem }) {
   const state = stateWords(item);
   const word = answerWord(item, useWallStop(item) !== null);
+  const assistant = useLetAssistant();
   return (
     <Row
       title={item.title}
       detail={item.company}
+      href={offersAssistant(item) ? `/jobs/${item.posting_id}` : undefined}
+      note={offersAssistant(item) ? LET_ASSISTANT_SENTENCE : undefined}
       pill={<StatusPill tone={state.tone}>{state.label}</StatusPill>}
       action={
-        <Button asChild className="h-11">
-          <Link to={`/jobs/${item.posting_id}`}>
-            {word}
-            <span className="sr-only">
-              : {item.title} at {item.company}
-            </span>
-          </Link>
-        </Button>
+        offersAssistant(item) ? (
+          <LetAssistantButton
+            busy={assistant.isPending}
+            className="h-11"
+            full={false}
+            subject={`${item.title} at ${item.company}`}
+            onClick={() => {
+              assistant.mutate(item);
+            }}
+          />
+        ) : (
+          <Button asChild className="h-11">
+            <Link to={`/jobs/${item.posting_id}`}>
+              {word}
+              <span className="sr-only">
+                : {item.title} at {item.company}
+              </span>
+            </Link>
+          </Button>
+        )
       }
     />
   );
@@ -136,12 +157,18 @@ function Row({
   icon: Icon,
   title,
   detail,
+  href,
+  note,
   pill,
   action,
 }: {
   icon?: LucideIcon;
   title: string;
   detail: string;
+  /** The posting, when the action is no link to it. */
+  href?: string;
+  /** A sentence under the detail, wrapped, not cut. */
+  note?: string;
   pill: ReactNode;
   action: ReactNode;
 }) {
@@ -151,10 +178,22 @@ function Row({
         <Icon aria-hidden="true" className="size-5 shrink-0 text-destructive" />
       ) : null}
       <div className="flex min-w-0 flex-1 basis-48 flex-col">
-        <span className="truncate text-[15px] font-semibold">{title}</span>
+        {href ? (
+          <Link
+            to={href}
+            className="truncate text-[15px] font-semibold underline-offset-4 hover:underline"
+          >
+            {title}
+          </Link>
+        ) : (
+          <span className="truncate text-[15px] font-semibold">{title}</span>
+        )}
         <span className="truncate text-[13px] text-muted-foreground">
           {detail}
         </span>
+        {note ? (
+          <span className="mt-1 text-[13px] text-muted-foreground">{note}</span>
+        ) : null}
       </div>
       {pill}
       {action}

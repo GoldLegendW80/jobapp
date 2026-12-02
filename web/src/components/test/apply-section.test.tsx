@@ -310,6 +310,42 @@ describe("a retry and a wait", () => {
     expect(within(section).getByText(/tries again later/)).toBeInTheDocument();
   });
 
+  it("offers Let the assistant apply when the api says the form was left empty (A37), and one click hands it over", async () => {
+    const api = fakeApply({
+      application: fakeApplication("needs_person", {
+        needs: "submit_not_designated",
+        offers_assistant: true,
+      }),
+    });
+    const { section } = await openSection();
+    const button = await within(section).findByRole("button", {
+      name: "Let the assistant apply",
+    });
+    expect(button).toHaveAccessibleDescription(/nothing is sent before you do/);
+    await userEvent.click(button);
+    await waitFor(() => {
+      expect(api.decisions).toEqual(["assistant"]);
+    });
+    expect(api.decisionBodies).toEqual([null]);
+  });
+
+  it("does not offer it when the api does not (a fill that put something in the form)", async () => {
+    fakeApply({
+      application: fakeApplication("needs_person", {
+        needs: "submit_not_designated",
+      }),
+    });
+    const { section } = await openSection();
+    expect(
+      await within(section).findByText(/Your application/),
+    ).toBeInTheDocument();
+    expect(
+      within(section).queryByRole("button", {
+        name: "Let the assistant apply",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
   it("follows the run once the person took the step in the live view", async () => {
     const api = fakeApply({
       application: fakeApplication("needs_person", { needs: "captcha" }),

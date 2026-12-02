@@ -29,6 +29,9 @@ export const applicationSchema = z.object({
   // click sends it back, and the api refuses it once another run ended.
   send_case: z.string().nullable().optional(),
   send_case_arm: z.number().int().nullable().optional(),
+  // A37: a Review first application left on `submit_not_designated` with nothing filled: the api
+  // offers "Let the assistant apply" (api apply/assistant.py), and the page asks nothing else.
+  offers_assistant: z.boolean().optional(),
 });
 export type Application = z.infer<typeof applicationSchema>;
 
@@ -332,6 +335,12 @@ export const confirmApplication = (applicationId: string, fieldsHash: string) =>
  */
 export const notSentRetryApplication = (applicationId: string, arm: number) =>
   decide(applicationId, "not-sent-retry", { send_case_arm: arm });
+/**
+ * "Let the assistant apply" (A37): a Review first application left on `submit_not_designated`
+ * with nothing filled goes to the apply agent, which ends on the person's Confirm.
+ */
+export const letAssistantApply = (applicationId: string) =>
+  decide(applicationId, "assistant");
 /** "Try again": back to the approval, nothing is sent without a new one. */
 export const retryApplication = (applicationId: string) =>
   decide(applicationId, "retry");

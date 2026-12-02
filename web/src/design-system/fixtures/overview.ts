@@ -309,13 +309,21 @@ export function overviewStopped(now: number) {
 
 /**
  * Everything the Overview reads, as a person a few weeks into the search sees it; with `stopped`,
- * the applications that stopped at a sign in come first, and the detail each one is read from.
+ * the applications that stopped at a sign in come first, and the detail each one is read from;
+ * `extra` items come last (A37).
  */
-export function fakeOverview(now = Date.now(), stopped = false) {
+export function fakeOverview(
+  now = Date.now(),
+  stopped = false,
+  extra: QueueItem[] = [],
+) {
   const wall = overviewStopped(now);
-  const queue = stopped
-    ? [...wall.items, ...overviewQueue(now).slice(0, 2)]
-    : overviewQueue(now);
+  const queue = [
+    ...(stopped
+      ? [...wall.items, ...overviewQueue(now).slice(0, 2)]
+      : overviewQueue(now)),
+    ...extra,
+  ];
   server.use(
     http.get("*/api/applications/:id", ({ params }) => {
       const id = String(params.id);
@@ -356,7 +364,7 @@ export function fakeOverview(now = Date.now(), stopped = false) {
     http.get("*/api/apply/queue", () =>
       HttpResponse.json({
         items: queue,
-        waiting_on_you: 3,
+        waiting_on_you: 3 + extra.length,
         now: new Date(now).toISOString(),
       }),
     ),

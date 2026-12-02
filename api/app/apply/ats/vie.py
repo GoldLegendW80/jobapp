@@ -78,6 +78,17 @@ class Vie(Wizard):
         snapshot = str(shot.get("snapshot") or "")
         if self.pending_step(snapshot):
             return ""
+        if self.job_of(str(shot.get("url") or "")) != self.job_id:
+            # A signed out offer was handed to the person (A37): the site's sign in may end on
+            # its own home, so the offer is opened once more, now with its panel.
+            if code := await self.visit(tools, posting_url):
+                return code
+            shot = await tools.snapshot()
+            if not shot.get("ok"):
+                return str(shot.get("error") or "form_changed")
+            snapshot = str(shot.get("snapshot") or "")
+            if self.pending_step(snapshot):
+                return ""
         candidate = company_site(snapshot, posting_url, self.stub_base)
         same_host = candidate and urlsplit(candidate).hostname == urlsplit(posting_url).hostname
         fixture_external = bool(
