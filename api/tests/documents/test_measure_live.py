@@ -27,8 +27,8 @@ DEFAULT_ARGS = "--writer cv --runs 1 --pairs alex:brise"
 
 
 def live_requested(env: Mapping[str, str]) -> bool:
-    """Never under CI (any value of CI), even with MEASURE_LIVE inherited from the shell that
-    runs it."""
+    """Never under CI (any non empty value of CI), even with MEASURE_LIVE inherited from the
+    shell that runs it."""
     return env.get("MEASURE_LIVE") == "1" and not env.get("CI")
 
 

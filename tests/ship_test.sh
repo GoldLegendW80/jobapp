@@ -51,16 +51,21 @@ export PATH="$TOP/bin:$PATH"
 # A pull request is $STATE/pr/<n>.json (state, isDraft, headRefOid, mergeable, reviews, body,
 # mergeCommit). Every call is logged in $STATE/gh.log. A merge of the number in $STATE/merge_fail
 # is refused; a merge gives the number in $STATE/move_on_merge a new head; $STATE/hang makes every
-# call hang, $STATE/hang_on the calls whose first two words it holds ("run watch"); the next
+# call hang, $STATE/hang_on the calls whose first two words it holds ("run watch"), ignoring SIGALRM
+# as the real gh does (a Go binary); the next
 # $STATE/unknown_views reads of a pull request say UNKNOWN for mergeable. A deploy run concludes
 # $STATE/conclusion (success) and prints $STATE/verify.
 cat >"$TOP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"$STATE/gh.log"
-[[ ! -e "$STATE/hang" ]] || exec sleep 30
+[[ ! -e "$STATE/hang" ]] || {
+  trap '' ALRM
+  exec sleep 30
+}
 if [[ "$(cat "$STATE/hang_on" 2>/dev/null)" == "$1 $2" ]]; then
   echo "$$" >"$STATE/hung.pid"
+  trap '' ALRM
   exec sleep 30
 fi
 jq_of() { # the --jq argument of the call
@@ -152,7 +157,7 @@ git init -q --bare -b main "$ORIGIN"
 REPO="$TOP/repo"
 git init -q -b main "$REPO"
 mkdir -p "$REPO/ops"
-cp "$ROOT/ops/ship.sh" "$ROOT/ops/deploy-checked.sh" "$REPO/ops/"
+cp "$ROOT/ops/ship.sh" "$ROOT/ops/deploy-checked.sh" "$ROOT/ops/watchdog.pl" "$REPO/ops/"
 git -C "$REPO" add -A
 git -C "$REPO" commit -q -m "base"
 git -C "$REPO" remote add origin "$ORIGIN"
@@ -383,6 +388,29 @@ run 1 "$SHIP" 64 65
 log_lacks "pr merge 65"
 log_lacks "workflow run"
 ok "ship.sh stops at a first merge that fails: nothing merged, nothing deployed"
+
+# --- ops/watchdog.pl, the bound of every gh and git call -------------------------------------------------
+WATCHDOG="$REPO/ops/watchdog.pl"
+gone() { # gone <pid file>: the process it names has ended (a zombie counts as ended)
+  local pid
+  pid="$(cat "$1")"
+  [[ "$(ps -o stat= -p "$pid" || true)" != [!Z]* ]] || {
+    kill -KILL "$pid"
+    return 1
+  }
+}
+run 7 perl "$WATCHDOG" 5 bash -c 'exit 7'
+run 143 perl "$WATCHDOG" 5 bash -c 'kill -TERM $$'
+[[ "$(printf 'in\n' | perl "$WATCHDOG" 5 cat)" == in ]] || fail "the watchdog does not pass its stdin on"
+start=$SECONDS
+run 142 perl "$WATCHDOG" 1 bash -c "trap '' ALRM TERM; echo \$\$ >'$TOP/child.pid'; exec sleep 30"
+((SECONDS - start < 20)) || fail "a command that ignores ALRM and TERM held the watchdog $((SECONDS - start)) s"
+gone "$TOP/child.pid" || fail "a command that ignores ALRM and TERM outlived the watchdog"
+for signal in HUP:129 INT:130 TERM:143; do
+  run "${signal#*:}" perl "$WATCHDOG" 30 bash -c "trap '' ALRM; echo \$\$ >'$TOP/child.pid'; kill -${signal%:*} \$PPID; exec sleep 30"
+  gone "$TOP/child.pid" || fail "the watchdog did not pass ${signal%:*} on to its command"
+done
+ok "watchdog.pl: the command's status and stdin; on the deadline TERM then KILL, exit 142; HUP, INT and TERM passed on"
 
 # --- the bounds of the deploy ----------------------------------------------------------------------------
 reset_state

@@ -72,7 +72,7 @@ in the job folder that holds this repository (it is not part of the repository).
 
    ```bash
    gh pr view <n> --json headRefOid                                                  # the head commit
-   gh api repos/GoldLegendW80/jobapp/pulls/<n>/reviews --jq '[.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))] | .[-1] | .commit_id, (.body | split("\n")[0])'   # the latest verdict by an account with write access, and the commit it is about
+   gh api repos/GoldLegendW80/jobapp/pulls/<n>/reviews --jq '[.[] | select((.body // "") | startswith("REVIEW VERDICT:")) | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))] | .[-1] | .commit_id, (.body | split("\n")[0])'   # the latest REVIEW VERDICT: review by an account with write access, and the commit it is about
    ```
 
    **The ship is the merge, then the GitHub Actions deploy** (the owner's decision of

@@ -22,7 +22,7 @@
 # The last line is "SHIP: OK", "SHIP: PLAN" or "SHIP: FAIL <reason>". Exit status: 0 shipped or
 # planned, 1 refused or failed, 64 wrong arguments. For tests/ship_test.sh: SHIP_POLL_SECONDS
 # (default 5, the wait for a mergeable state GitHub has not computed yet), SHIP_GH_SECONDS
-# (default 120, the bound of one gh call) and SHIP_DEPLOY_SECONDS (default 3600, the bound of
+# (default 120, the bound of one gh or git call) and SHIP_DEPLOY_SECONDS (default 3600, the bound of
 # ops/deploy-checked.sh and every process it starts).
 set -euo pipefail
 
@@ -44,8 +44,9 @@ die() {
   exit 1
 }
 short() { printf '%s' "${1:0:7}"; }
-# A gh call that cannot hang the run: SIGALRM ends it after GH_SECONDS (the alarm survives exec).
-bounded_gh() { perl -e 'alarm shift @ARGV; exec @ARGV or die "exec: $!\n"' "$GH_SECONDS" gh "$@"; }
+# A gh or git call that cannot hang the run: it ends after GH_SECONDS, exit 142.
+bounded() { perl "$ROOT/ops/watchdog.pl" "$GH_SECONDS" "$@"; }
+bounded_gh() { bounded gh "$@"; }
 # A command and all it starts, in a process group of their own killed whole after DEPLOY_SECONDS
 # (exit 124): no gh run watch it started outlives the ship.
 bounded_group() {
@@ -55,7 +56,7 @@ bounded_group() {
     if (!$pid) { setpgrp(0, 0); exec @ARGV or die "exec: $!\n" }
     setpgrp($pid, $pid);
     $SIG{ALRM} = sub { kill "KILL", -$pid; waitpid $pid, 0; exit 124 };
-    $SIG{INT} = $SIG{TERM} = sub { kill "KILL", -$pid; waitpid $pid, 0; exit 130 };
+    $SIG{INT} = $SIG{TERM} = $SIG{HUP} = sub { kill "KILL", -$pid; waitpid $pid, 0; exit 130 };
     alarm $seconds;
     waitpid $pid, 0;
     exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
@@ -153,7 +154,7 @@ for i in "${!PRS[@]}"; do
   say "ready  #$n $(short "$F_HEAD") approved on its head"
 done
 
-email="$(git -C "$ROOT" config user.email 2>/dev/null || true)"
+email="$(bounded git -C "$ROOT" config user.email 2>/dev/null || true)"
 [[ "$email" == *@users.noreply.github.com ]] ||
   die "git config user.email is '${email:-unset}', not a no-reply address of GitHub: the merge commits would publish it"
 repo="$(bounded_gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null)" || die "gh cannot name the repository"

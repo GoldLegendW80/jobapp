@@ -22,8 +22,8 @@
 # deploy step that failed, logs GitHub has not published yet) prints none; the deploy's result is
 # the run's.
 #
-# Every git and gh call is bounded: DEPLOY_GH_SECONDS (default 60) each, DEPLOY_WATCH_SECONDS
-# (default 3000, deploy.yml's own limit is 45 minutes) for gh run watch. A call that does not end
+# Every git and gh call is bounded by ops/watchdog.pl: DEPLOY_GH_SECONDS (default 60) each,
+# DEPLOY_WATCH_SECONDS (default 3000, deploy.yml's own limit is 45 minutes) for gh run watch. A call that does not end
 # in time fails the deploy with its reason, exit 1.
 #
 # Exit status: 0 deployed and healthy (or a dry run that would dispatch), 1 refused or the deploy
@@ -56,8 +56,8 @@ usage_error() {
   exit 64
 }
 info() { printf '   %s\n' "$*"; }
-# bounded <seconds> <command ...>: SIGALRM ends the command in time (the alarm survives exec), exit 142.
-bounded() { perl -e 'alarm shift @ARGV; exec @ARGV or die "exec: $!\n"' "$@"; }
+# bounded <seconds> <command ...>: exit 142 when the command did not end in time.
+bounded() { perl "$ROOT/ops/watchdog.pl" "$@"; }
 bounded_git() { bounded "$GH_SECONDS" git -C "$ROOT" "$@"; }
 bounded_gh() { bounded "$GH_SECONDS" gh "$@"; }
 TIMED_OUT=142
