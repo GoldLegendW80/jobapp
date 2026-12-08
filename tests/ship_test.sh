@@ -51,12 +51,18 @@ export PATH="$TOP/bin:$PATH"
 # A pull request is $STATE/pr/<n>.json (state, isDraft, headRefOid, mergeable, reviews, body,
 # mergeCommit). Every call is logged in $STATE/gh.log. A merge of the number in $STATE/merge_fail
 # is refused; a merge gives the number in $STATE/move_on_merge a new head; $STATE/hang makes every
-# call hang. A deploy run concludes $STATE/conclusion (success) and prints $STATE/verify.
+# call hang, $STATE/hang_on the calls whose first two words it holds ("run watch"); the next
+# $STATE/unknown_views reads of a pull request say UNKNOWN for mergeable. A deploy run concludes
+# $STATE/conclusion (success) and prints $STATE/verify.
 cat >"$TOP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"$STATE/gh.log"
 [[ ! -e "$STATE/hang" ]] || exec sleep 30
+if [[ "$(cat "$STATE/hang_on" 2>/dev/null)" == "$1 $2" ]]; then
+  echo "$$" >"$STATE/hung.pid"
+  exec sleep 30
+fi
 jq_of() { # the --jq argument of the call
   local prev=""
   for arg in "$@"; do
@@ -67,7 +73,15 @@ jq_of() { # the --jq argument of the call
 }
 case "$1 $2" in
 "repo view") echo "example/jobapp" ;;
-"pr view") jq -r "$(jq_of "$@")" "$STATE/pr/$3.json" ;;
+"pr view")
+  unknown="$(cat "$STATE/unknown_views" 2>/dev/null || echo 0)"
+  if ((unknown > 0)); then
+    echo $((unknown - 1)) >"$STATE/unknown_views"
+    jq '.mergeable = "UNKNOWN"' "$STATE/pr/$3.json" | jq -r "$(jq_of "$@")"
+  else
+    jq -r "$(jq_of "$@")" "$STATE/pr/$3.json"
+  fi
+  ;;
 "pr merge")
   n="$3"
   [[ "$(cat "$STATE/merge_fail" 2>/dev/null)" != "$n" ]] || exit 1
@@ -107,20 +121,30 @@ EOF
 chmod +x "$TOP/bin/gh" "$TOP/bin/curl"
 
 reset_state() {
-  rm -f "$STATE"/pr/*.json "$STATE/merge_fail" "$STATE/move_on_merge" "$STATE/hang"
+  rm -f "$STATE"/pr/*.json "$STATE/merge_fail" "$STATE/move_on_merge" "$STATE/hang" "$STATE/hang_on" "$STATE/unknown_views" "$STATE/hung.pid"
   : >"$STATE/gh.log"
   echo success >"$STATE/conclusion"
   echo "JOBAPP-VERIFY services=8 healthy=8 missing=0 result=ok" >"$STATE/verify"
 }
 HEAD_A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 HEAD_B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-pr() { # pr <n> <head> [verdict] [approved head] [body] [draft]
+pr() { # pr <n> <head> [verdict] [approved head] [body] [draft]: the verdicts by a collaborator
   local verdict="${3:-APPROVE}" approved="${4:-$2}"
   jq -n --arg head "$2" --arg review "REVIEW VERDICT: $verdict
 Head: $approved" --arg body "${5:-}" --argjson draft "${6:-false}" \
     '{state: "OPEN", isDraft: $draft, headRefOid: $head, mergeable: "MERGEABLE",
-      reviews: [{body: "REVIEW VERDICT: REQUEST CHANGES\nHead: 0000000"}, {body: "looks fine"}, {body: $review}],
+      reviews: [
+        {author: {login: "e2e-reviewer"}, authorAssociation: "COLLABORATOR", body: "REVIEW VERDICT: REQUEST CHANGES\nHead: 0000000"},
+        {author: {login: "e2e-outsider"}, authorAssociation: "NONE", body: "looks fine"},
+        {author: {login: "e2e-reviewer"}, authorAssociation: "COLLABORATOR", body: $review}],
       body: $body, mergeCommit: null}' >"$STATE/pr/$1.json"
+}
+set_pr() { # set_pr <n> <jq update>: change the JSON of pull request <n>
+  jq "$2" "$STATE/pr/$1.json" >"$STATE/tmp.json"
+  mv "$STATE/tmp.json" "$STATE/pr/$1.json"
+}
+review() { # review <n> <login> <association> <verdict> <head>: a later review of pull request <n>
+  set_pr "$1" ".reviews += [{author: {login: \"$2\"}, authorAssociation: \"$3\", body: \"REVIEW VERDICT: $4\\nHead: $5\"}]"
 }
 
 # --- the repositories --------------------------------------------------------------------------------
@@ -271,5 +295,135 @@ run 1 env SHIP_GH_SECONDS=1 "$SHIP" 40
 out_has "#40 cannot ship: gh cannot read it"
 ((SECONDS - start < 20)) || fail "a hanging gh held the run $((SECONDS - start)) s"
 ok "ship.sh bounds every gh call: a gh that hangs ends the run"
+
+# --- ops/ship.sh: only a verdict by an account with write access counts --------------------------------
+reset_state
+for association in NONE CONTRIBUTOR FIRST_TIME_CONTRIBUTOR; do
+  pr 50 "$HEAD_A"
+  set_pr 50 '.reviews |= map(select(.authorAssociation != "COLLABORATOR"))'
+  review 50 e2e-outsider "$association" APPROVE "$HEAD_A"
+  run 1 "$SHIP" --plan 50
+  out_has "ignore #50: the REVIEW VERDICT of e2e-outsider ($association), an account without write access"
+  [[ "$(ship_line)" == "SHIP: FAIL #50 cannot ship: no review verdict" ]] || fail "last line: $(ship_line)"
+done
+set_pr 50 '.reviews[-1] |= del(.authorAssociation) | .reviews[-1].author = null'
+run 1 "$SHIP" --plan 50
+out_has "ignore #50: the REVIEW VERDICT of ghost (NONE), an account without write access"
+out_has "#50 cannot ship: no review verdict"
+pr 51 "$HEAD_A" "REQUEST CHANGES"
+review 51 e2e-outsider NONE APPROVE "$HEAD_A"
+review 51 e2e-drive-by CONTRIBUTOR APPROVE "$HEAD_A"
+run 1 "$SHIP" 51
+out_has "ignore #51: the REVIEW VERDICT of e2e-outsider (NONE), e2e-drive-by (CONTRIBUTOR), an account without write access"
+[[ "$(ship_line)" == "SHIP: FAIL #51 cannot ship: the latest verdict is REQUEST CHANGES" ]] || fail "last line: $(ship_line)"
+log_lacks "pr merge"
+ok "ship.sh counts no verdict by an account without write access, says so, and an outsider's later approval does not override a collaborator's REQUEST CHANGES"
+
+for association in OWNER MEMBER; do
+  pr 52 "$HEAD_A" "REQUEST CHANGES"
+  review 52 e2e-owner "$association" APPROVE "$HEAD_A"
+  run 0 "$SHIP" --plan 52
+  out_lacks "ignore #52"
+  out_has "ready  #52 ${HEAD_A:0:7} approved on its head"
+done
+pr 53 "$HEAD_A"
+review 53 e2e-outsider NONE "REQUEST CHANGES" "$HEAD_A"
+run 0 "$SHIP" --plan 53
+out_has "ignore #53: the REVIEW VERDICT of e2e-outsider (NONE)"
+ok "ship.sh counts a verdict by the owner, a member or a collaborator, and an outsider's later REQUEST CHANGES blocks nothing"
+
+# --- ops/ship.sh: the states GitHub can give -----------------------------------------------------------
+reset_state
+for state in CLOSED MERGED; do
+  pr 60 "$HEAD_A"
+  set_pr 60 ".state = \"$state\""
+  run 1 "$SHIP" 60
+  out_has "#60 cannot ship: it is $state"
+done
+pr 60 "$HEAD_A"
+set_pr 60 '.mergeable = "CONFLICTING"'
+run 1 "$SHIP" 60
+out_has "#60 cannot ship: GitHub says CONFLICTING"
+pr 60 "$HEAD_A"
+set_pr 60 '.reviews |= map(select(.body | startswith("REVIEW VERDICT:") | not))'
+run 1 "$SHIP" 60
+out_has "#60 cannot ship: no review verdict"
+out_lacks "ignore #60"
+pr 60 "$HEAD_A"
+echo 99 >"$STATE/unknown_views"
+: >"$STATE/gh.log"
+run 1 "$SHIP" 60
+out_has "#60 cannot ship: GitHub says UNKNOWN"
+[[ "$(grep -c '^pr view 60 ' "$STATE/gh.log")" == 6 ]] || fail "UNKNOWN read $(grep -c '^pr view 60 ' "$STATE/gh.log") times, expected 6"
+log_lacks "pr merge"
+ok "ship.sh refuses, before any merge: a CLOSED or MERGED pull request, CONFLICTING, no verdict at all, UNKNOWN after five more reads"
+
+reset_state
+pr 61 "$HEAD_A"
+echo 2 >"$STATE/unknown_views"
+run 0 "$SHIP" 61
+[[ "$(grep -c '^pr view 61 --json state,isDraft' "$STATE/gh.log")" == 3 ]] || fail "reads of #61: $(grep '^pr view 61' "$STATE/gh.log")"
+[[ "$(ship_line)" == "SHIP: OK merged 61, deployed "* ]] || fail "last line: $(ship_line)"
+reset_state
+pr 62 "$HEAD_B"
+set_pr 62 '.state = "MERGED"'
+pr 63 "$HEAD_A" APPROVE "$HEAD_A" "> Depends on #62"
+run 0 "$SHIP" 63
+log_has "pr view 62 --json state"
+log_lacks "pr merge 62"
+[[ "$(ship_line)" == "SHIP: OK merged 63, deployed "* ]] || fail "last line: $(ship_line)"
+ok "ship.sh waits for an UNKNOWN that turns MERGEABLE, and ships a pull request whose dependency is merged already"
+
+reset_state
+pr 64 "$HEAD_A"
+pr 65 "$HEAD_B"
+echo 64 >"$STATE/merge_fail"
+run 1 "$SHIP" 64 65
+[[ "$(ship_line)" == "SHIP: FAIL #64 is OPEN after gh pr merge (exit 1) (merged: none; not merged: 64 65)" ]] || fail "last line: $(ship_line)"
+log_lacks "pr merge 65"
+log_lacks "workflow run"
+ok "ship.sh stops at a first merge that fails: nothing merged, nothing deployed"
+
+# --- the bounds of the deploy ----------------------------------------------------------------------------
+reset_state
+echo "run watch" >"$STATE/hang_on"
+start=$SECONDS
+run 1 env DEPLOY_WATCH_SECONDS=1 "$DEPLOY"
+out_has "gh run watch 4242 did not end in 1 s: the deploy's result is unknown"
+log_lacks "curl"
+echo "workflow run" >"$STATE/hang_on"
+: >"$STATE/gh.log"
+run 1 env DEPLOY_GH_SECONDS=1 "$DEPLOY"
+out_has "the dispatch of deploy.yml did not end in 1 s: it may have started a run"
+log_lacks "run list"
+mkdir -p "$TOP/hangbin"
+real_git="$(command -v git)"
+printf '#!/usr/bin/env bash\n[[ " $* " != *" fetch "* ]] || exec sleep 30\nexec %q "$@"\n' "$real_git" >"$TOP/hangbin/git"
+chmod +x "$TOP/hangbin/git"
+: >"$STATE/gh.log"
+run 1 env PATH="$TOP/hangbin:$PATH" DEPLOY_GH_SECONDS=1 "$DEPLOY"
+out_has "git fetch origin failed or did not end in 1 s"
+[[ ! -s "$STATE/gh.log" ]] || fail "a fetch that hung was followed by: $(cat "$STATE/gh.log")"
+((SECONDS - start < 20)) || fail "a hanging call held the deploy $((SECONDS - start)) s"
+ok "deploy-checked.sh bounds its calls: a gh run watch, a dispatch or a git fetch that hangs fails the deploy with its reason"
+
+reset_state
+pr 70 "$HEAD_A"
+echo "run watch" >"$STATE/hang_on"
+run 1 env DEPLOY_WATCH_SECONDS=1 "$SHIP" 70
+[[ "$(ship_line)" == "SHIP: FAIL merged 70, and ops/deploy-checked.sh failed (exit 1): gh run watch 4242 did not end in 1 s: "* ]] || fail "last line: $(ship_line)"
+reset_state
+pr 71 "$HEAD_A"
+echo "run watch" >"$STATE/hang_on"
+start=$SECONDS
+run 1 env SHIP_DEPLOY_SECONDS=1 "$SHIP" 71
+[[ "$(ship_line)" == "SHIP: FAIL merged 71, and ops/deploy-checked.sh did not end in 1 s: the deploy's result is unknown"* ]] || fail "last line: $(ship_line)"
+((SECONDS - start < 20)) || fail "a hanging deploy held the ship $((SECONDS - start)) s"
+hung="$(cat "$STATE/hung.pid")"
+if [[ "$(ps -o stat= -p "$hung" || true)" == [!Z]* ]]; then
+  kill -KILL "$hung"
+  fail "the gh run watch that deploy-checked.sh started outlived the ship's bound"
+fi
+ok "ship.sh bounds the deploy and all it starts, and a SHIP: FAIL names the reason of a deploy that did not end"
 
 printf '\n%s passed\n' "$passed"

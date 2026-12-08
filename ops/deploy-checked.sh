@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy a commit of main to the Jetson (CONTRIBUTING.md, Merging; owner decision of 2026-12-08:
+# Deploy a commit of main to the Jetson (CONTRIBUTING.md, steps 6 and 7; owner decision of 2026-12-08:
 # shipping is the merge, then this GitHub Actions run of the merged commit). The deploy itself is
 # .github/workflows/deploy.yml on the Jetson's own runner, started here on demand: this script
 # dispatches it, waits for it and asks the public health URL. ops/ship.sh calls it after a merge.
@@ -22,6 +22,10 @@
 # deploy step that failed, logs GitHub has not published yet) prints none; the deploy's result is
 # the run's.
 #
+# Every git and gh call is bounded: DEPLOY_GH_SECONDS (default 60) each, DEPLOY_WATCH_SECONDS
+# (default 3000, deploy.yml's own limit is 45 minutes) for gh run watch. A call that does not end
+# in time fails the deploy with its reason, exit 1.
+#
 # Exit status: 0 deployed and healthy (or a dry run that would dispatch), 1 refused or the deploy
 # failed, 64 wrong arguments.
 set -euo pipefail
@@ -31,6 +35,8 @@ PROG="ops/deploy-checked.sh"
 WORKFLOW="deploy.yml"
 HEALTH_URL="${DEPLOY_HEALTH_URL:-https://jobapp.taild83d16.ts.net/api/health}"
 POLL_SECONDS="${DEPLOY_POLL_SECONDS:-2}"
+GH_SECONDS="${DEPLOY_GH_SECONDS:-60}"
+WATCH_SECONDS="${DEPLOY_WATCH_SECONDS:-3000}"
 # The line of ops/jetson-verify.sh, matched exactly: keys in lower case, values of one token.
 VERIFY_RE='JOBAPP-VERIFY services=[0-9]+( [a-z_]+=[A-Za-z0-9_.:,-]+)*'
 # A line of `gh run view --log` is <job> TAB <step> TAB <time ending in Z> SPACE <line>: the figures
@@ -50,6 +56,11 @@ usage_error() {
   exit 64
 }
 info() { printf '   %s\n' "$*"; }
+# bounded <seconds> <command ...>: SIGALRM ends the command in time (the alarm survives exec), exit 142.
+bounded() { perl -e 'alarm shift @ARGV; exec @ARGV or die "exec: $!\n"' "$@"; }
+bounded_git() { bounded "$GH_SECONDS" git -C "$ROOT" "$@"; }
+bounded_gh() { bounded "$GH_SECONDS" gh "$@"; }
+TIMED_OUT=142
 
 DRY_RUN=0
 ALLOW_BRANCH=0
@@ -72,20 +83,24 @@ while (($#)); do
 done
 REF="${REF:-origin/main}"
 
-git -C "$ROOT" fetch -q origin 2>/dev/null || die "git fetch origin failed: what is on main cannot be known, nothing was dispatched"
-sha="$(git -C "$ROOT" rev-parse --verify -q "$REF^{commit}")" || die "$REF names no commit"
-main_sha="$(git -C "$ROOT" rev-parse --verify -q 'origin/main^{commit}')" || die "origin/main names no commit"
+bounded_git fetch -q origin 2>/dev/null ||
+  die "git fetch origin failed or did not end in $GH_SECONDS s: what is on main cannot be known, nothing was dispatched"
+sha="$(bounded_git rev-parse --verify -q "$REF^{commit}")" || die "$REF names no commit"
+main_sha="$(bounded_git rev-parse --verify -q 'origin/main^{commit}')" || die "origin/main names no commit"
 
 # What deploy.yml is dispatched with: the full sha of a commit of main, or a hot fix branch by its
 # name with allow_branch (deploy.yml refuses any other ref that is not on main, and checks there
 # that the branch's tip is still this commit).
 DISPATCH=(-f "ref=$sha")
-if ! git -C "$ROOT" merge-base --is-ancestor "$sha" "$main_sha"; then
+off_main=0
+bounded_git merge-base --is-ancestor "$sha" "$main_sha" || off_main=$?
+((off_main != TIMED_OUT)) || die "git merge-base did not end in $GH_SECONDS s: nothing was dispatched"
+if ((off_main)); then
   ((ALLOW_BRANCH)) || die "refused: $REF ($sha) is not on origin/main. Only main is deployed; --allow-branch deploys a hotfix/<name> branch on purpose."
   branch="${REF#origin/}"
   [[ "$branch" =~ ^hotfix/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ && "$branch" != *..* ]] ||
     die "refused: --allow-branch deploys a branch named hotfix/<name> only (deploy.yml refuses anything else off main), got '$REF'"
-  [[ "$(git -C "$ROOT" rev-parse --verify -q "refs/remotes/origin/$branch^{commit}" || true)" == "$sha" ]] ||
+  [[ "$(bounded_git rev-parse --verify -q "refs/remotes/origin/$branch^{commit}" || true)" == "$sha" ]] ||
     die "refused: $REF is not the tip of origin/$branch: push the branch, then deploy it by that name"
   DISPATCH=(-f "ref=$branch" -f allow_branch=true)
   info "NOTE: $sha is not on origin/main (--allow-branch, the branch $branch)"
@@ -102,7 +117,11 @@ fi
 command -v gh >/dev/null || die "gh is not installed"
 cd "$ROOT"
 since="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-gh workflow run "$WORKFLOW" "${DISPATCH[@]}" >/dev/null || die "the dispatch of $WORKFLOW failed, nothing was deployed"
+dispatched=0
+bounded_gh workflow run "$WORKFLOW" "${DISPATCH[@]}" >/dev/null || dispatched=$?
+((dispatched != TIMED_OUT)) ||
+  die "the dispatch of $WORKFLOW did not end in $GH_SECONDS s: it may have started a run, look with gh run list --workflow $WORKFLOW before dispatching again"
+((dispatched == 0)) || die "the dispatch of $WORKFLOW failed, nothing was deployed"
 info "dispatched $WORKFLOW for $sha at $since"
 
 # The run of a dispatch has the commit of main the workflow file comes from as its head, and is
@@ -110,21 +129,25 @@ info "dispatched $WORKFLOW for $sha at $since"
 # one deploy of a ref run at a time).
 run=""
 for _ in $(seq 1 30); do
-  run="$(gh run list --workflow "$WORKFLOW" --event workflow_dispatch --limit 10 \
+  run="$(bounded_gh run list --workflow "$WORKFLOW" --event workflow_dispatch --limit 10 \
     --json databaseId,createdAt,headSha \
     --jq "[.[] | select(.createdAt >= \"$since\" and .headSha == \"$main_sha\")] | sort_by(.createdAt) | .[0].databaseId // empty")" || run=""
   [[ -z "$run" ]] || break
   sleep "$POLL_SECONDS"
 done
-[[ -n "$run" ]] || die "the run of the dispatch did not appear in a minute (gh run list --workflow $WORKFLOW): its result is unknown, look before dispatching again"
+[[ -n "$run" ]] || die "the run of the dispatch did not appear after 30 looks (gh run list --workflow $WORKFLOW): its result is unknown, look before dispatching again"
 info "run $run: waiting for the Jetson"
-gh run watch "$run" --exit-status >/dev/null 2>&1 || true
-conclusion="$(gh run view "$run" --json conclusion,url --jq '.conclusion + " " + .url')"
+# Its exit status is the run's, read below; only a watch that did not end is a failure here.
+watched=0
+bounded "$WATCH_SECONDS" gh run watch "$run" --exit-status >/dev/null 2>&1 || watched=$?
+((watched != TIMED_OUT)) || die "gh run watch $run did not end in $WATCH_SECONDS s: the deploy's result is unknown, gh run view $run"
+conclusion="$(bounded_gh run view "$run" --json conclusion,url --jq '.conclusion + " " + .url')" ||
+  die "gh cannot read the conclusion of run $run (failed or no answer in $GH_SECONDS s): gh run view $run"
 info "deploy: $conclusion"
 # The log of a run that just ended can take a few seconds to be published: a few tries.
 verify=""
 for _ in 1 2 3 4 5; do
-  if log="$(gh run view "$run" --log 2>/dev/null)"; then
+  if log="$(bounded_gh run view "$run" --log 2>/dev/null)"; then
     verify="$(sed -nE "s/$LOG_LINE_RE/\1/p" <<<"$log" | tail -n 1 || true)"
     break
   fi
