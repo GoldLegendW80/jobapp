@@ -38,7 +38,7 @@ test-results/
 backups/
 *.dump
 
-# Records and logs of ops/local-check.sh (the batch check): local to this machine
+# The board snapshot of ops/board-sync.py: local to this machine
 .local-check/
 
 # API-only mail send authority and provider Redis ACL credentials.

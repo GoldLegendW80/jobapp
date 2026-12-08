@@ -27,8 +27,9 @@ import { defineConfig, devices } from "@playwright/test";
  *                history, a second start refused, the schedule firing on the website, a never
  *                apply rule's posting stored skipped and out of the deck (jobs J5, O7's rule)
  *
- * A task of the module adds its spec as browser-b<n>.spec.ts and it runs here: the local check
- * (ops/local-check.sh, group browser) names this config, not the specs, and
+ * A task of the module adds its spec as browser-b<n>.spec.ts and it runs here: the group
+ * runs with this config, not a list of specs (ops/agent-test.sh --playwright -c
+ * e2e/browser-all.config.ts against a stack started as below), and
  * .github/scripts/e2e_groups.py reads SPEC_PREFIX below to know which files that covers.
  *
  *   COMPOSE_PROFILES=browser HTTP_PORT=8097 docker compose -p jobapp-b7 -f compose.yml \

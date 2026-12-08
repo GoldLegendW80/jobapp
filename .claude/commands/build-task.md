@@ -10,8 +10,7 @@ Start the build of task $ARGUMENTS, as the orchestrator of `docs/agents/orchestr
 2. Read the task's section in `tasks/<module>/todo.md` by line range (grep the heading) to get its
    owned files, dependencies and acceptance lines. If a dependency is not merged, say so and stop,
    unless the task can be stacked (`Depends on #<n>`).
-3. Check the machine: `test -d .local-check/lock` (a gate runs: wait), free disk at least 16 GiB,
-   and no more than three other agents running.
+3. Check the machine: free disk at least 16 GiB, and no more than three other agents running.
 4. Move the card: `ops/card.sh <issue url> doing <module> now`.
 5. Spawn the `implementer` subagent (Opus; Sonnet when the argument says `sonnet` or the task is
    small) with the builder brief of `docs/agents/orchestration.md`, every placeholder filled, the

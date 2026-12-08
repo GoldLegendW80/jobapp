@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests of ops/agent-test.sh (issue #280), the way agents run tests beside the merge gate: the
-# limits on -n and on Playwright workers, the refusal of Playwright while the gate holds its lock,
-# the throwaway services (--cpus 1, the gate's images, removed on every exit), nice on what runs.
+# Tests of ops/agent-test.sh (issue #280), the way agents run tests beside each other: the
+# limits on -n and on Playwright workers, the throwaway services (--cpus 1, the images of ci.yml's
+# api job, removed on every exit), nice on what runs.
 # docker, uv and pnpm are fakes on PATH that write what they were asked into a log: no container
 # starts, no test runs, nothing leaves this machine.
 #
@@ -23,7 +23,7 @@ fail() {
   exit 1
 }
 
-# A throwaway repository that holds the script, with a worktree: the lock is the main checkout's.
+# A throwaway repository that holds the script, with a worktree.
 REPO="$WORK/repo"
 mkdir -p "$REPO/ops" "$REPO/api" "$REPO/web"
 cp "$ROOT/ops/agent-test.sh" "$ROOT/ops/agent_test_cap.py" "$REPO/ops/"
@@ -34,7 +34,7 @@ git -C "$REPO" worktree add -q -b feature/Some_Task "$WORK/wt" main
 mkdir -p "$WORK/wt/api" "$WORK/wt/web"
 
 # The fakes. CALLS holds one line per call; uv and pnpm also write their own niceness.
-# What `nice -n 15` gives from here: 15 when this test runs at normal priority, as in the gate,
+# What `nice -n 15` gives from here: 15 when this test runs at normal priority,
 # and the system's ceiling when an agent runs it under nice itself.
 NICE15="$(nice -n 15 sh -c 'ps -o nice= -p $$' | tr -d ' ')"
 BIN="$WORK/bin"
@@ -141,13 +141,13 @@ for option in [dict(numprocesses=2, tx=["popen"] * 2), dict(numprocesses=0, tx=[
 EOF
 ok "the plugin refuses more than two workers as pytest resolved them (numprocesses, tx), and lets two or fewer run"
 
-# --- the services: the gate's images, --cpus 1, the caller's name, removed on exit -------------------
+# --- the services: ci.yml's images, --cpus 1, the caller's name, removed on exit -------------------
 run 0 --name "Brave_Task.7" tests/jobs -n 2
 calls_have "--name agent-brave-task-7-"
 [[ "$(grep -c -- '--cpus 1' "$CALLS")" == 2 ]] || fail "not both containers capped at one CPU: $(cat "$CALLS")"
 calls_have "--label jobapp.agent-test=brave-task-7"
-images="$(grep -oE '(postgres|redis):[0-9.]+-alpine' "$ROOT/ops/local-check.sh" | sort -u)"
-[[ "$(wc -l <<<"$images" | tr -d ' ')" == 2 ]] || fail "the gate's api-services images were not found: $images"
+images="$(grep -oE '(postgres|redis):[0-9.]+-alpine' "$ROOT/.github/workflows/ci.yml" | sort -u)"
+[[ "$(wc -l <<<"$images" | tr -d ' ')" == 2 ]] || fail "the images of ci.yml's api services were not found: $images"
 for image in $images; do
   calls_have " $image"
 done
@@ -156,7 +156,7 @@ calls_have "db=postgresql+psycopg://jobapp:ci-only-not-a-secret@127.0.0.1:55432/
 calls_have "redis=redis://127.0.0.1:56379/0"
 calls_have "pwd=$WORK/wt/api "
 removed_both
-ok "Postgres and Redis: the gate's images and settings, --cpus 1, named after the caller, then removed"
+ok "Postgres and Redis: ci.yml's images and settings, --cpus 1, named after the caller, then removed"
 
 AGENT_TEST_NAME=from-env run 0 -q
 calls_have "--name agent-from-env-"
@@ -210,13 +210,5 @@ for args in "--workers 2" "--workers=4" "-j 2" "-j3" "--workers=50%" "--workers"
 done
 ok "Playwright: nice -n 15, one worker, more than one refused"
 
-mkdir -p "$REPO/.local-check/lock"
-printf 'process 4242, check lc1014000000-4242, started 2026-10-14 10:00:00, base origin/main' >"$REPO/.local-check/lock/holder"
-run 3 --playwright -c e2e/jobs-all.config.ts
-calls_lack "pnpm"
-out_has "process 4242, check lc1014000000-4242"
-run 0 tests/jobs -n 2
-ok "while the gate holds its lock (seen from a worktree): Playwright refused naming the holder, pytest runs niced"
-rm -rf "$REPO/.local-check/lock"
 
 printf '\n%s passed\n' "$passed"

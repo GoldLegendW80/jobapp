@@ -9,12 +9,13 @@ import { defineConfig, devices } from "@playwright/test";
  *   mail-m1   the stack starts with the fake Google healthy, the browser reaches its consent
  *             page and lands on the redirect address with a code (task M1)
  *
- * A task of the module adds its spec as mail-m<n>.spec.ts and it runs here: the local check
- * (ops/local-check.sh, group mail) names this config, not the specs, and
+ * A task of the module adds its spec as mail-m<n>.spec.ts and it runs here: the group
+ * runs with this config, not a list of specs (ops/agent-test.sh --playwright -c
+ * e2e/mail-all.config.ts against a stack started as below), and
  * .github/scripts/e2e_groups.py reads SPEC_PREFIX below to know which files that covers.
  *
- *   GMAIL_STUB_PORT=8098 docker compose -p jobapp-m1 -f compose.yml -f tests/ats-stub.compose.yml \
- *     -f tests/gmail-stub.compose.yml up -d --build --wait
+ *   COMPOSE_PROFILES=mail GMAIL_STUB_PORT=8098 docker compose -p jobapp-m1 -f compose.yml \
+ *     -f tests/ats-stub.compose.yml -f tests/gmail-stub.compose.yml up -d --build --wait
  *   E2E_CADDY_URL=http://127.0.0.1:8097 E2E_GMAIL_STUB_URL=http://127.0.0.1:8098 \
  *     E2E_COMPOSE_PROJECT=jobapp-m1 pnpm --dir web exec playwright test -c e2e/mail-all.config.ts
  */

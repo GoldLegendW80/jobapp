@@ -8,9 +8,8 @@
 # needed). Checked: git; gh, signed in to github.com with the scopes `repo`, `project` (the
 # board) and `workflow` (dispatching deploy.yml and ops.yml, which is how every laptop deploys and
 # operates the Jetson, and pushing a change of .github/workflows); Docker running,
-# with at least DEV_SETUP_MIN_FREE_GIB (default 16) GiB free on the disk of this checkout (the
-# merge gate refuses to start under 12 and uses about 3 while it runs); the pinned shellcheck
-# image of the gate, present or pullable (`docker manifest inspect`, nothing is pulled); uv;
+# with at least DEV_SETUP_MIN_FREE_GIB (default 16) GiB free on the disk of this checkout (image
+# builds and journey stacks need it); the pinned shellcheck image of ci.yml, present or pullable (`docker manifest inspect`, nothing is pulled); uv;
 # Node at least the version of `.nvmrc` when the file exists, else of `engines.node` in
 # web/package.json; pnpm compatible with the `packageManager` pin (9.x needs at least 9.2.0
 # for a different 9.x pin), or a newer major with a warning about version switching; python3
@@ -31,7 +30,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROG="ops/dev-setup.sh"
 MIN_FREE_GIB="${DEV_SETUP_MIN_FREE_GIB:-16}"
 JETSON_ALIAS="${DEV_SETUP_JETSON_ALIAS:-jetson}"
-# The image of the Shellcheck step of .github/workflows/ci.yml (and of the gate).
+# The image of the Shellcheck step of .github/workflows/ci.yml.
 SHELLCHECK_IMAGE="koalaman/shellcheck:v0.11.0"
 MIN_PYTHON="3.12"
 
@@ -133,7 +132,7 @@ fi
 
 free_gib="$(df -Pk "$ROOT" 2>/dev/null | awk 'NR == 2 { printf "%d", $4 / 1048576 }')"
 if [[ -z "$free_gib" ]]; then
-  warn "could not read the free disk of $ROOT" "check df -h by hand: the gate needs 12 GiB free to start"
+  warn "could not read the free disk of $ROOT" "check df -h by hand: image builds and journey stacks need about 12 GiB free"
 elif ((free_gib < MIN_FREE_GIB)); then
   miss "$free_gib GiB free on the disk of this checkout, under $MIN_FREE_GIB" \
     "free some disk first (docker system df shows what Docker holds; remove only what you created)"

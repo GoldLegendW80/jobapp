@@ -10,8 +10,8 @@ Report where the jobapp build stands, briefly, as the orchestrator of `docs/agen
    - open pull requests with their latest verdict and whether it is on the current head:
      `gh pr list --state open --json number,title,headRefOid` and, per pull request,
      `gh api repos/GoldLegendW80/jobapp/pulls/<pr>/reviews --jq '.[-1] | .commit_id, (.body | split("\n")[0])'`;
-   - production: `git fetch -q origin && git log --oneline -1 origin/main`, and the last
-     `SHIP:` summary in `.local-check/ship/` when it exists on this machine;
+   - production: `git fetch -q origin && git log --oneline -1 origin/main`, and the last deploy
+     run with its JOBAPP-VERIFY line (`gh run list --workflow deploy.yml --limit 1`);
    - the board: cards moved to Done since the last status, and open issues or pull requests
      missing from project 1 (`gh project item-list 1 --owner GoldLegendW80 --format json --limit 500`).
 3. Answer in a few lines: what is live, what waits for review or for a ship, what the owner must

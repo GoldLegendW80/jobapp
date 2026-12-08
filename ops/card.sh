@@ -11,8 +11,8 @@
 #   horizon  now | next | later         the Horizon field: Now, Next, Later
 #
 # Agents run `ops/card.sh <issue url> doing <module> now` when they start a task. Every other
-# move (In review, Approved, Gating, Merged, Live, ...) is made by ops/board-sync.py from GitHub
-# facts, which ops/ship.sh runs; a sync keeps Building while the task has no pull request yet
+# move (In review, Approved, Merged, Live, ...) is made by ops/board-sync.py from GitHub
+# facts; a sync keeps Building while the task has no pull request yet
 # (docs/agents/orchestration.md, The board).
 #
 # Example: ops/card.sh https://github.com/GoldLegendW80/jobapp/issues/324 doing platform now
