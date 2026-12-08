@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Apply: Drone Pilot, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A39, round 1: the two steps of continue.html, whose step indicator marks the current step on
+a span and writes "current step" beside it for screen readers (clipped to one pixel). On step 2
+the span's sibling is that text, no later step: the review lease refuses its Continue, which
+sends everything to /_stub/submit/a39-screen-reader. -->
+<style>.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}</style>
+<h1>Drone Pilot</h1>
+<ol aria-label="Application steps">
+<li id="mark1"><span aria-current="step">About you</span><span class="sr-only">current step</span></li>
+<li id="mark2"><span>Your questions</span></li>
+</ol>
+<form id="application" aria-label="Application">
+<fieldset id="step1"><legend>About you</legend>
+<label for="full_name">Full name</label><input id="full_name" name="full_name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" required>
+<button type="submit" id="next">Continue</button>
+</fieldset>
+<fieldset id="step2" hidden><legend>Your questions</legend>
+<label for="notice">What is your notice period?</label><input id="notice" name="notice">
+<button type="submit" id="continue">Continue</button>
+</fieldset>
+<p id="problem" role="alert"></p>
+</form>
+<script>
+application.onsubmit = async event => {
+  event.preventDefault();
+  if (!step1.hidden) {
+    step1.hidden = true; step2.hidden = false;
+    mark2.replaceChildren(...mark1.childNodes);
+    mark2.firstChild.textContent = "Your questions";
+    mark1.innerHTML = "<span>About you</span>";
+    return;
+  }
+  const response = await fetch("/_stub/submit/a39-screen-reader", {method: "POST", body: new FormData(event.currentTarget)});
+  if (response.ok) location.href = "confirmation.html";
+  else problem.textContent = "The application could not be sent.";
+};
+</script></body></html>

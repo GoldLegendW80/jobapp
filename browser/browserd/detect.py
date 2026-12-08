@@ -284,16 +284,23 @@ FACTS_JS = (
   // A39: what the page shows of the step a click leaves: the step indicator's later step, the
   // fields a person writes and the required boxes (a consent) of the form, the send after it.
   const shown = n => !!n && call(n, "getClientRects").length > 0;
+  // A person sees it: a box, no visibility:hidden or opacity:0 on it or above, no aria-hidden.
+  const visible = n => shown(n) && call(n, "checkVisibility", {visibilityProperty: true, opacityProperty: true}) === true &&
+    !closest(n, "[aria-hidden=true]");
   const required = n => call(n, "hasAttribute", "required") || call(n, "getAttribute", "aria-required") === "true";
-  const sends = n => ["BUTTON", "INPUT"].includes(tag(n)) && ["submit", "image"].includes(kindOf(n));
+  // A send written as one: a submit or image input, a button whose type attribute says submit.
+  const sends = n => (tag(n) === "INPUT" && ["submit", "image"].includes(kindOf(n))) ||
+    (tag(n) === "BUTTON" && call(n, "hasAttribute", "type") && String(call(n, "getAttribute", "type")).toLowerCase() === "submit");
+  const step = n => call(n, "matches", "li, [role=listitem]");
   const wizard = (control, form) => {
     const current = Array.from(call(document, "querySelectorAll", "[aria-current=step]")).filter(shown);
     let later = false;
     if (current.length === 1) {
       let at = current[0];
-      for (let i = 0; i < 3 && up(at) && get(up(at), "childElementCount") === 1; i++) at = up(at);
-      for (let n = get(at, "nextElementSibling"), i = 0; n && i < 50; n = get(n, "nextElementSibling"), i++)
-        if (tag(n) === tag(at) && shown(n)) { later = true; break; }
+      for (let i = 0; i < 3 && at && !step(at); i++) at = up(at);
+      if (at && step(at))
+        for (let n = get(at, "nextElementSibling"), i = 0; n && i < 50; n = get(n, "nextElementSibling"), i++)
+          if (step(n) && visible(n)) { later = true; break; }
     }
     const scope = form || get(document, "body") || get(document, "documentElement");
     const entries = Array.from(call(scope, "querySelectorAll", "input, select, textarea, [contenteditable]:not([contenteditable=false]), " +
@@ -306,10 +313,11 @@ FACTS_JS = (
       if (box && required(n)) boxes++;
       else if (!box) fields++;
     }
-    const after = Array.from(form ? get(form, "elements") : call(document, "querySelectorAll",
-      "button, input[type=submit], input[type=image], input[type=button], [role=button]")).slice(0, 300);
+    // Outside any form nothing tells a later send apart: only the step indicator passes there.
+    // `form.elements` leaves out an image input: the form's own buttons and inputs, in page order.
+    const after = form ? Array.from(call(document, "querySelectorAll", "button, input")).filter(n => get(n, "form") === form).slice(0, 300) : [];
     const at = after.indexOf(control);
-    const sendAfter = at >= 0 && after.slice(at + 1).some(n => shown(n) && (form ? sends(n) : true));
+    const sendAfter = at >= 0 && after.slice(at + 1).some(n => sends(n) && visible(n));
     return {later_step: later, fields, required_boxes: boxes, send_after: sendAfter, cut: entries.length > 300 || after.length >= 300};
   };
   const describe = (el, page) => {
@@ -690,7 +698,12 @@ def middle_step(wizard: Any, *, step: bool) -> bool:
 # (says_submit, says_agent_send) and those a last step says alone ("Confirm", "Complete",
 # "Save", "Finalise", "Validate"), as stems over the glued words. A wizard's "Save and continue"
 # is a step phrase, read first.
-REVIEW_SEND = CONFIRM_VERBS + PROFILE_STEMS + ("bestatig",)
+# A39: and the verbs of apply and send of the languages a posting of the owner's region is in
+# (German, Spanish, Italian, Dutch, Portuguese), which a default submit's name may say alone.
+REVIEW_SEND = CONFIRM_VERBS + PROFILE_STEMS + ("bestatig",) + (
+    "bewerb", "aplic", "solicit", "sollicit", "candidat", "invia", "envia", "verstuur", "verzend",
+    "indien", "submet",
+)  # fmt: skip
 
 
 def submits_a_form(facts: Any, action: str) -> bool:

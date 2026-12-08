@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Apply: Sensor Calibration Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A39, round 1: the last step of a form whose step indicator is built of divs, its current
+step a link marked with aria-current and followed by a help link. No list item, so no later
+step: the review lease refuses the Continue, which sends everything to
+/_stub/submit/a39-help-link. -->
+<h1>Sensor Calibration Engineer</h1>
+<nav aria-label="Application steps"><div class="steps"><div>About you</div><div><a href="#questions" aria-current="step">Your questions</a><a href="#help" title="Help">?</a></div></div></nav>
+<form id="application" aria-label="Application">
+<fieldset><legend>Your questions</legend>
+<label for="full_name">Full name</label><input id="full_name" name="full_name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" required>
+<button type="submit" id="continue">Continue</button>
+</fieldset>
+<p id="problem" role="alert"></p>
+</form>
+<p id="help">Write to the recruiting team if a question is unclear.</p>
+<script>
+application.onsubmit = async event => {
+  event.preventDefault();
+  const response = await fetch("/_stub/submit/a39-help-link", {method: "POST", body: new FormData(event.currentTarget)});
+  if (response.ok) location.href = "confirmation.html";
+  else problem.textContent = "The application could not be sent.";
+};
+</script></body></html>
