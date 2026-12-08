@@ -1,5 +1,11 @@
 import { Inbox, Settings2 } from "lucide-react";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
@@ -27,6 +33,14 @@ import { isWaiting } from "../helpers/queue-state";
 import { endedOf } from "../helpers/queue-groups";
 import { useApplySettings } from "../api/use-apply-settings";
 import { useRecentApplications } from "../api/use-recent-applications";
+import { RELAUNCH_LIMIT } from "../api/relaunch-api";
+import { RelaunchBar } from "../components/relaunch-bar";
+import { RelaunchDialog } from "../components/relaunch-dialog";
+import {
+  isRelaunchable,
+  selectAll,
+  type Relaunchable,
+} from "../helpers/relaunch-state";
 
 /** The api answers at most this many items. */
 const QUEUE_MAX = 200;
@@ -47,7 +61,9 @@ export const FULL_AUTO_INTRO =
  * each card's sentence of what happened and its one action; Under way, with the live view of each
  * one the assistant works on in the person's browser and each one's place in line; then, after
  * Full auto's day and the follow ups, Ended. The page reads the queue again by itself while
- * something is under way, and keeps the app shell's count in step.
+ * something is under way, and keeps the app shell's count in step. A40: a box on each
+ * application that can be relaunched (one that may have been sent, failed, not sent or
+ * cancelled), the count of the selection and "Relaunch N applications" with its confirmation.
  */
 export function QueuePage() {
   useTitle("Applications");
@@ -73,6 +89,51 @@ export function QueuePage() {
       (old[id] ?? 0) === count ? old : { ...old, [id]: count },
     );
   }, []);
+  // A40: the selection counts only what the page shows as relaunchable now.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [cut, setCut] = useState(false);
+  const [picked, setPicked] = useState<readonly Relaunchable[] | null>(null);
+  const relaunchable: Relaunchable[] = [
+    ...items
+      .filter((item) => item.state === "submit_unknown")
+      .map((item) => ({
+        application: item,
+        title: item.title,
+        company: item.company,
+      })),
+    ...(ended ?? [])
+      .filter((application) => isRelaunchable(application.state))
+      .map((application) => ({ application, title: null, company: null })),
+  ];
+  const chosen = relaunchable.filter((one) => selected.has(one.application.id));
+  const chosenIds = new Set(chosen.map((one) => one.application.id));
+  const full = chosen.length >= RELAUNCH_LIMIT;
+  const selection = {
+    selected: chosenIds,
+    full,
+    onToggle: (id: string, on: boolean) => {
+      setCut(false);
+      const next = new Set(chosenIds);
+      if (on && !full) next.add(id);
+      else next.delete(id);
+      setSelected(next);
+    },
+    onSelectAll: (ids: readonly string[]) => {
+      const all = selectAll(chosenIds, ids);
+      setSelected(all.next);
+      setCut(all.cut);
+    },
+  };
+  const selectOf = (item: QueueItem) =>
+    item.state === "submit_unknown"
+      ? {
+          checked: chosenIds.has(item.id),
+          disabled: full && !chosenIds.has(item.id),
+          onChange: (on: boolean) => {
+            selection.onToggle(item.id, on);
+          },
+        }
+      : undefined;
 
   return (
     <Page>
@@ -100,6 +161,19 @@ export function QueuePage() {
             waiting={waiting.length}
             underWay={underWay.length}
             ended={ended?.length ?? null}
+          />
+        ) : null}
+        {chosen.length > 0 ? (
+          <RelaunchBar
+            count={chosen.length}
+            cut={cut}
+            onClear={() => {
+              setSelected(new Set());
+              setCut(false);
+            }}
+            onRelaunch={() => {
+              setPicked(chosen);
+            }}
           />
         ) : null}
         {query.isPending ? (
@@ -139,6 +213,7 @@ export function QueuePage() {
                   onLeave={leave}
                   offset={offset}
                   onUnsaved={onUnsaved}
+                  selectOf={selectOf}
                 >
                   <ApproveAll items={waiting} unsaved={unsaved} />
                 </QueueSection>
@@ -167,7 +242,19 @@ export function QueuePage() {
         )}
         <FullAutoSummary on={fullAuto} />
         <FollowUps />
-        {query.data ? <EndedApplications queued={items} /> : null}
+        {query.data ? (
+          <EndedApplications queued={items} selection={selection} />
+        ) : null}
+        <RelaunchDialog
+          picked={picked}
+          onClose={() => {
+            setPicked(null);
+          }}
+          onRelaunched={() => {
+            setSelected(new Set());
+            setCut(false);
+          }}
+        />
       </PageBody>
     </Page>
   );
@@ -182,6 +269,7 @@ function QueueSection({
   onLeave,
   offset,
   onUnsaved,
+  selectOf,
   children,
 }: {
   title: ReactNode;
@@ -191,6 +279,7 @@ function QueueSection({
   onLeave: () => void;
   offset: number;
   onUnsaved?: (id: string, count: number) => void;
+  selectOf?: (item: QueueItem) => ComponentProps<typeof QueueCard>["select"];
   children?: ReactNode;
 }) {
   return (
@@ -205,6 +294,7 @@ function QueueSection({
                 onLeave={onLeave}
                 offset={offset}
                 onUnsavedChange={onUnsaved}
+                select={selectOf?.(item)}
               />
             </li>
           ))}

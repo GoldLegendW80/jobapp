@@ -13,6 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { LaterHandoffBanner } from "@/components/shared/browser/later-handoff-banner";
 import { cn } from "@/lib/utils";
 
@@ -75,17 +76,23 @@ import { ShotView } from "@/components/shared/apply/shot-view";
  * page's confirmations and calls; when the assistant reported that it sent nothing, or waited
  * before it filled anything, what it saw, why the app still asks and "It was not sent, try
  * again" first, in one click (A30). `onLeave` is called when the card is gone after a Reject, a
- * Cancel or an "It was sent" of its own.
+ * Cancel or an "It was sent" of its own. `select`: the box to relaunch it with others (A40).
  */
 export function QueueCard({
   item,
   onLeave,
   offset = 0,
   onUnsavedChange,
+  select,
 }: {
   item: QueueItem;
   onLeave: () => void;
   offset?: number;
+  select?: {
+    checked: boolean;
+    disabled: boolean;
+    onChange: (on: boolean) => void;
+  };
   /** How many answers of this card are typed and not saved: Approve all ready leaves it out. */
   onUnsavedChange?: (id: string, count: number) => void;
 }) {
@@ -131,7 +138,18 @@ export function QueueCard({
     <article ref={article} aria-labelledby={titleId}>
       <Card className="gap-5">
         <CardHeader className="gap-1">
-          <CardTitle>
+          <CardTitle className={select ? "flex items-start gap-3" : undefined}>
+            {select ? (
+              <Checkbox
+                className="mt-1"
+                aria-label={`Select ${item.title} to relaunch`}
+                checked={select.checked}
+                disabled={select.disabled}
+                onCheckedChange={(on) => {
+                  select.onChange(on === true);
+                }}
+              />
+            ) : null}
             <h3
               id={titleId}
               tabIndex={-1}

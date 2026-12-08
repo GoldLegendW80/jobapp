@@ -22,6 +22,7 @@ ROUTER_MODULES: tuple[str, ...] = (
     "profile_approve_router",  # A18b: its gate and its save
     "bulk_router",  # Apply to the selected postings of the Jobs list and the map
     "followups_router",  # Follow ups of sent applications (owner, 2026-11-07)
+    "relaunch_router",  # A40: relaunch past applications together
 )
 
 
