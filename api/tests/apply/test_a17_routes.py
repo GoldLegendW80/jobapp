@@ -110,6 +110,13 @@ CASES = (
         200,
         "owner-checked per posting: another person's reads as gone (test_apply_bulk)",
     ),
+    Case(
+        "POST",
+        "/api/applications/relaunch",
+        {"application_ids": [str(uuid.UUID(int=1))], "mode": "direct"},
+        200,
+        "owner-checked per item: another person's reads as not found (test_a40_relaunch)",
+    ),
     Case("POST", "/api/applications/{application_id}/rehearsal", {"answer": "yes"}),
     Case("GET", "/api/apply/summary", foreign_status=200, exception="owner-filtered summary"),
     Case("GET", "/api/applications/{application_id}/manual"),

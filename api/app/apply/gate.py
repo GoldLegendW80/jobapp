@@ -994,11 +994,19 @@ def set_answer(
     return application
 
 
-def retry(db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datetime) -> Application:
+def retry(
+    db: Session,
+    user_id: uuid.UUID,
+    application_id: uuid.UUID,
+    now: datetime,
+    *,
+    unknown_only: bool = False,
+) -> Application:
     """ "Try again" after `submit_unknown` or `refused_by_site`: back to `ready`, where only a new
     approval (a new authorisation through `decide`) leads to a click again. A Full auto item
     becomes a review item in the same transaction: its Like was spent on the first click, so
-    only the person's Approve clicks again."""
+    only the person's Approve clicks again. `unknown_only`: the relaunch of A40, which retries
+    only an application still `submit_unknown` under the lock (`not_retryable` otherwise)."""
     if (
         db.scalar(
             sa.select(Application.ats).where(
@@ -1013,6 +1021,8 @@ def retry(db: Session, user_id: uuid.UUID, application_id: uuid.UUID, now: datet
     application, _ = lock(db, user_id, application_id)
     from app.apply import applier
 
+    if unknown_only and application.state is not State.submit_unknown:
+        raise RefusedError("not_retryable")
     if application.state is State.needs_person and application.needs == applier.ASKED:
         applier.retry_asked(db, application, now)  # A25: nobody came in time
         return application
