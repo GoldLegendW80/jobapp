@@ -242,7 +242,12 @@ describe("the Applications page's relaunch", () => {
     expect(bar).toHaveTextContent("2 applications selected");
     expect(await box("Data engineer")).toBeChecked();
     expect(await box("Analytics engineer")).toBeChecked();
+    // Not in the Failed view, so not selected by its Select all.
+    await userEvent.click(
+      within(ended).getByRole("radio", { name: "All (5)" }),
+    );
     expect(await box("Platform engineer")).not.toBeChecked();
+    expect(bar).toHaveTextContent("2 applications selected");
 
     await userEvent.click(
       within(bar).getByRole("button", { name: "Relaunch 2 applications" }),
