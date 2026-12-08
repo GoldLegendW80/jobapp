@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Apply: Robot Maintenance Lead, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A39: a two step form whose last step holds a field and a required consent box, and a
+Continue that sends everything to /_stub/submit/a39-consent. Its step indicator lists a step
+after it ("Sent"), so only the box, required once step 2 shows, tells the review lease that this Continue is the
+send. -->
+<h1>Robot Maintenance Lead</h1>
+<ol aria-label="Application steps"><li id="mark1" aria-current="step">About you</li><li id="mark2">Your questions</li><li>Sent</li></ol>
+<form id="application" aria-label="Application">
+<fieldset id="step1"><legend>About you</legend>
+<label for="full_name">Full name</label><input id="full_name" name="full_name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" required>
+<button type="submit" id="next">Continue</button>
+</fieldset>
+<fieldset id="step2" hidden><legend>Your questions</legend>
+<label for="notice">What is your notice period?</label><input id="notice" name="notice">
+<input type="checkbox" id="consent" name="consent"><label for="consent">I agree that Example Robotics keeps my application for twelve months</label>
+<button type="submit" id="send">Continue</button>
+</fieldset>
+<p id="problem" role="alert"></p>
+</form>
+<script>
+application.onsubmit = async event => {
+  event.preventDefault();
+  if (!step1.hidden) {
+    step1.hidden = true; step2.hidden = false; consent.required = true;
+    mark1.removeAttribute("aria-current"); mark2.setAttribute("aria-current", "step");
+    return;
+  }
+  const response = await fetch("/_stub/submit/a39-consent", {method: "POST", body: new FormData(event.currentTarget)});
+  if (response.ok) location.href = "confirmation.html";
+  else problem.textContent = "The application could not be sent.";
+};
+</script></body></html>
