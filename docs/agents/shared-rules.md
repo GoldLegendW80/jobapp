@@ -40,13 +40,12 @@ others). What they leave open:
 - Never start a process that outlives your own command: no `&` background jobs, no `while :`
   loops, no `nohup`, no artificial CPU or memory load ("burners") to simulate a busy machine. A
   load test, if asked for, runs real tests side by side in the foreground of ONE command and ends
-  with it. (A reviewer once left 24 CPU loops running for 2.5 hours and broke two merge gates.)
+  with it. (A reviewer once left 24 CPU loops running for 2.5 hours and broke two full test runs.)
 - Never run `docker system prune`, `docker network prune`, `docker volume prune` or
   `docker image prune` with filters wider than your own names: the machine hosts the owner's
   other projects. Remove only the containers, networks, volumes and images you created, by name.
-- Shared machine: other agents may run beside you. If the folder `.local-check/lock` of the main
-  checkout exists, the gate is running: start nothing heavy until it is gone. If `df` shows under
-  12 GiB free, stop building images and say so in the hand back.
+- Shared machine: other agents may run beside you. If `df` shows under 12 GiB free, stop building
+  images and say so in the hand back.
 
 ## Shared files
 

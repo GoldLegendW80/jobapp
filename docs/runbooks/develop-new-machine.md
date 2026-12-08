@@ -17,8 +17,8 @@ pnpm --dir web install && (cd api && uv sync)      # dependencies (add --native-
 ops/dev-setup.sh                                   # read only: lists what is still missing and the command that fixes it
 ```
 
-- **Docker Desktop** running, with at least 16 GiB free on the disk (the merge gate refuses to
-  start under 12).
+- **Docker Desktop** running, with at least 16 GiB free on the disk (image builds and journey
+  stacks need about 12).
 - **The Jetson needs no ssh from a laptop**: deploys and operations go through GitHub
   (deploy-from-any-machine.md). A gh account with write access to the repository and the scope `workflow` is all it
   takes. Only the owner's own steps on the Jetson (sudo, a restore, an admin link) still use ssh;
@@ -27,7 +27,7 @@ ops/dev-setup.sh                                   # read only: lists what is st
   the repository root. It loads `CLAUDE.md` and the versioned `.claude/` config: the
   `implementer` and `reviewer` subagents, the commands `/build-task`, `/review-pr`, `/fix-pr`,
   `/ship` and `/status`, and `settings.json`, whose permissions allow the common read only and
-  test commands, ask before a merge, a gate, a deploy or ssh, and deny reading `.env` files.
+  test commands, ask before a merge, a deploy or ssh, and deny reading `.env` files.
   Personal settings go in `.claude/settings.local.json` (git ignored); agent worktrees live in
   `.claude/worktrees/` (git ignored).
   If an older clone has the line `.claude/` in `.git/info/exclude`, narrow it to
@@ -48,8 +48,7 @@ export JOBAPP_EXTRA_CA="$HOME/.config/jobapp/extra-ca.pem"   # an absolute path;
 docker compose -p jobapp-x -f compose.yml -f compose.mac.yml -f compose.extra-ca.yml build   # your own builds: add the file last
 ```
 
-`ops/local-check.sh` adds `compose.extra-ca.yml` to its image builds by itself when the variable
-is set, and refuses a path that is relative or not a readable file. The bundle reaches only the
+Add `compose.extra-ca.yml` to the builds of a scratch journey stack the same way. The bundle reaches only the
 build steps that download (uv, pip, pnpm, the Playwright download, xcaddy's Go modules), as a
 BuildKit secret: it is in no image layer and in no container (a search of every layer of the five images found none of it,
 2026-10-15, issue #359). `tests/browser_egress_test.sh`, which installs iptables in a throwaway

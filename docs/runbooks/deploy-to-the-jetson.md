@@ -34,6 +34,6 @@ generated on the first deploy into the git-ignored `.env.jetson` (random `POSTGR
 `--env`; `--env` refuses to change `POSTGRES_PASSWORD` once the `pgdata` volume exists. If
 `.env.jetson` is lost, the next deploy copies the Jetson's `.env` back. Caddy listens on the
 Jetson's loopback only; from the Mac, open it with `ssh -N -L 18080:127.0.0.1:80 jetson` and browse
-http://127.0.0.1:18080. `DEPLOY_HOST` and `DEPLOY_DIR` override the target. A checked `main` is
+http://127.0.0.1:18080. `DEPLOY_HOST` and `DEPLOY_DIR` override the target. A merged `main` is
 deployed with `ops/deploy-checked.sh` (continuous-delivery.md); `./deploy.sh` stays for the first deploy, a
 new `.env`, and deploying from the Mac's own files.

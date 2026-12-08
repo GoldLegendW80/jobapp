@@ -57,7 +57,7 @@ ok "ci.yml: all $jobs_total jobs run on vars.CI_RUNS_ON, default [self-hosted, m
 grep -qx '    runs-on: \[self-hosted, jetson\]' .github/workflows/deploy.yml || fail "deploy.yml does not run on [self-hosted, jetson]"
 if code .github/workflows/deploy.yml | pipe_has 'ubuntu-latest\|mac-ci'; then fail "deploy.yml names a hosted or a Mac runner"; fi
 ok "deploy.yml: one job, on [self-hosted, jetson], no hosted minutes"
-# The gates that must survive every change of layout (issues #83 and #91): named so that
+# The checks that must survive every change of layout (issues #83 and #91): named so that
 # removing one fails here. .github/scripts/ci_plan_test.py checks that their steps follow the plan.
 # Looked for in the workflow without its comments: a command that was deleted and is still named
 # in a comment is gone.

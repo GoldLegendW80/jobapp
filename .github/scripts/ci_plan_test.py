@@ -1167,8 +1167,8 @@ class WorkflowTest(unittest.TestCase):
 
     def test_the_triggers_have_no_filter(self) -> None:
         """Issue #116: the workflow runs by hand only. A pull_request or push trigger put back
-        here would start a ten minute run on the Mac runners for every push again, next to
-        the batch check (ops/local-check.sh) that a merge waits for now."""
+        here would start a ten minute run on the Mac runners for every push again, when a merge
+        waits for the review verdict alone (owner decision of 2026-12-08)."""
         lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
         block = []
         for line in lines[lines.index("on:") + 1 :]:
@@ -1427,7 +1427,7 @@ jobs:
 
 
 class JourneysTest(unittest.TestCase):
-    """`ci_plan.py journeys`: the journey groups of the batch check that a set of changed files
+    """`ci_plan.py journeys`: the journey groups that a set of changed files
     touches (issue #552), on made-up trees and on this repository."""
 
     GROUPS = (
@@ -1850,9 +1850,13 @@ class JourneysTest(unittest.TestCase):
         # Read paths, never import API code or open the data. Include directory contents
         # because a mounted fake can read a new sibling without changing its compose file.
         paths = set()
-        gate = (ROOT / "ops/local-check.sh").read_text()
+        # The compose files of the journey stacks: those ci.yml and the group configs start.
+        recipes = WORKFLOW.read_text() + "".join(
+            path.read_text() for path in (ROOT / "web/e2e").glob("*-all.config.ts")
+        )
         compose = {
-            ROOT / p for p in re.findall(r"(?:tests/)?[\w.-]*compose[\w.-]*\.yml", gate)
+            ROOT / p
+            for p in re.findall(r"(?:tests/)?[\w.-]*compose[\w.-]*\.yml", recipes)
         }
         for source in compose:
             paths.update(
@@ -2169,8 +2173,6 @@ class JourneysTest(unittest.TestCase):
             "web/playwright.config.ts",
             "compose.yml",
             "api/Dockerfile",
-            "ops/local-check.sh",
-            "ops/ship.sh",
             ".github/scripts/ci_plan.py",
             "api/app/newmodule/thing.py",
             "somewhere/new.txt",
@@ -2387,12 +2389,12 @@ class JourneysTest(unittest.TestCase):
                 self.assertEqual(groups, ci_plan.EVERY, why)
 
     def test_images_run_the_groups_whose_stacks_start_them(self) -> None:
-        # Only the stacks that set COMPOSE_PROFILES=browser start the browser service.
-        gate = (ROOT / "ops/local-check.sh").read_text()
+        # Only the stacks whose recipe (the header of the group config) sets
+        # COMPOSE_PROFILES with browser start the browser service.
         profiled = set()
-        for case in re.finditer(r"\n  ([a-z]+)\)\n(.*?)\n    ;;", gate, re.DOTALL):
-            if "export COMPOSE_PROFILES=browser" in case.group(2):
-                profiled.add(case.group(1))
+        for config in (ROOT / "web/e2e").glob("*-all.config.ts"):
+            if re.search(r"COMPOSE_PROFILES=[\w,]*\bbrowser\b", config.read_text()):
+                profiled.add(config.name.removesuffix("-all.config.ts"))
         self.assertEqual(profiled, {"apply", "browser"})
         compose = (ROOT / "compose.yml").read_text()
         self.assertRegex(

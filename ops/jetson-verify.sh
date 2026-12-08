@@ -2,7 +2,7 @@
 # The state of the stack on the Jetson as figures, read on the Jetson itself: the last step of
 # .github/workflows/deploy.yml and the `status` action of .github/workflows/ops.yml run it on the
 # Jetson's runner, so that nobody needs ssh to know whether production is well (owner decision of
-# 2026-10-15). ops/ship.sh and ops/deploy-checked.sh read its line from the run's log
+# 2026-10-15). ops/deploy-checked.sh, and ops/ship.sh through it, read its line from the run's log
 # (gh run view <id> --log), ops/remote.sh status prints it.
 #
 #   ops/jetson-verify.sh [<deploy dir>]      default JOBAPP_DIR, else ~/jobapp

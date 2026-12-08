@@ -130,7 +130,6 @@ LANES: dict[str, dict[str, tuple[str, ...]]] = {
             "ci_runners_test",
             "secret_scan_test",
             "tailscale_test",
-            "local_check_test",
             "agent_test_test",
             "ship_test",
             "browser_egress_test",
@@ -373,16 +372,15 @@ def verify_problems(
     return problems
 
 
-# --- the journey groups of the batch check (issue #552, owner's decision of 2026-10-21) ----------
+# --- the journey groups a change touches (issue #552, owner's decision of 2026-10-21) -------------
 #
 #     python3 .github/scripts/ci_plan.py journeys <base commit> <head commit> <groups
 #
-# ops/local-check.sh runs every journey group of web/e2e on a stack of its own, and they are most
-# of its time. A batch runs only the groups its changed files touch: the files of <head> against
-# <base> (the merged tree against the main it was merged onto), each file judged by the first of
-# these that answers:
+# Every journey group of web/e2e runs on a stack of its own, and the groups are long. This names
+# the groups the changed files touch: the files of <head> against <base>, each file judged by the
+# first of these that answers:
 #
-# 1. An api/app/ file (owner's decision of 2026-10-25: narrow the gate) runs the groups of its
+# 1. An api/app/ file (owner's decision of 2026-10-25) runs the groups of its
 #    own module (API_AREAS) and those of every api file that imports it, directly or
 #    transitively, read from the Python imports of the tree (Imports.api). main.py and worker.py
 #    are wiring and carry nothing on, as routes.tsx does for the web, save what main.py runs
@@ -395,7 +393,7 @@ def verify_problems(
 #    unresolved import, a hook registered on an object it cannot resolve, a parse error.
 # 2. RULES above: a file whose units leave out e2e (documentation, task notes, Claude Code's
 #    configuration) touches no group. The same rules as the pull request plan of CI, not a copy.
-# 3. JOURNEY_RULES below: the gate itself and this mapping run every group, the fakes of a group
+# 3. JOURNEY_RULES below: this mapping runs every group, the fakes of a group
 #    run that group, the scripts of operations and the shell tests run none.
 # 4. A web feature (web/src/features/<feature>/, and its shared components in
 #    web/src/components/shared/<feature>/) touches its
@@ -407,19 +405,17 @@ def verify_problems(
 #    a helper, playwright.config.ts) every group.
 # 6. Anything else runs every group: a path nobody decided is checked in full.
 #
-# Input on stdin: one line per group, `<group>\t<its Playwright arguments>` as journey_specs of
-# ops/local-check.sh prints them (a list of spec files, or `-c e2e/<group>-all.config.ts`). Output:
+# Input on stdin: one line per group, `<group>\t<its Playwright arguments>` (a list of spec files,
+# or `-c e2e/<group>-all.config.ts`). Output:
 # `changed\t<number of files>\t<sha256 of their sorted list>`, then one line per group in the order
 # given, `run\t<group>\t<why>` or `skip\t<group>\t<why>`. The pytest suite, the lint, the type
-# check, the build, Vitest and the shell tests are not scoped: the gate runs them in full.
+# check, the build, Vitest and the shell tests are not scoped.
 
 EVERY = "every"
 NO_GROUP: frozenset[str] = frozenset()
 
 # (pattern, groups or EVERY, why), first match wins, matched as RULES are.
 JOURNEY_RULES: tuple[tuple[str, frozenset[str] | str, str], ...] = (
-    ("ops/local-check.sh", EVERY, "the gate itself"),
-    ("ops/ship.sh", EVERY, "the script that runs the gate"),
     (".github/scripts/ci_plan.py", EVERY, "this mapping"),
     (
         ".github/scripts/e2e_groups.py",
@@ -486,19 +482,19 @@ JOURNEY_RULES: tuple[tuple[str, frozenset[str] | str, str], ...] = (
         frozenset({"browser"}),
         "the static pages of the browser group",
     ),
-    ("tests/*_test.sh", NO_GROUP, "a shell test, the gate runs them all"),
-    ("tests/*jetson*", NO_GROUP, "a run on the Jetson, never in the gate"),
+    ("tests/*_test.sh", NO_GROUP, "a shell test, no journey"),
+    ("tests/*jetson*", NO_GROUP, "a run on the Jetson, no journey"),
     ("api/tests/mail/*", frozenset({"mail"}), "the fake Google and its mailbox data"),
     ("api/tests/ingestion/*", EVERY, "input data and streams read by journeys"),
     ("api/tests/documents/fixtures/*", EVERY, "document input data read by journeys"),
     (
         "api/tests/*",
         NO_GROUP,
-        "other pytest files, the gate runs the suite in full",
+        "other pytest files, no journey",
     ),
     ("browser/*", frozenset({"browser", "apply"}), "the browser service"),
     ("renderer/*", frozenset({"documents", "apply"}), "the PDF renderer"),
-    (".pre-commit-config.yaml", NO_GROUP, "pre-commit, run in full by the gate"),
+    (".pre-commit-config.yaml", NO_GROUP, "pre-commit, no journey"),
     (".gitignore", NO_GROUP, "git configuration"),
     (".rsyncignore", NO_GROUP, "the file list of a deploy"),
 )
@@ -535,9 +531,10 @@ AREA_GROUPS: dict[str, frozenset[str] | str] = {
 # credential (agents). Apply's routes are driven by the apply group, by the browser group (B10's
 # LinkedIn step lists applications) and by the opportunities group (a Like queues an application
 # and writes its documents); only the apply and browser stacks start the browser service
-# (COMPOSE_PROFILES=browser in ops/local-check.sh). The worker runs the browser sources on every
-# sweep (worker.py browser_sources): the browser and opportunities groups sweep. The imports add
-# the rest: a file of browser that apply imports runs apply's groups too.
+# (COMPOSE_PROFILES with browser in the header of their web/e2e/<group>-all.config.ts). The
+# worker runs the browser sources on every sweep (worker.py browser_sources): the browser and
+# opportunities groups sweep. The imports add the rest: a file of browser that apply imports
+# runs apply's groups too.
 API_AREAS: tuple[tuple[str, frozenset[str] | str, str], ...] = (
     (
         "api/app/browser/sources/*",
@@ -1483,7 +1480,7 @@ def journey_groups_for(
     parts = path.split("/")
     if path.startswith("web/src/"):
         if web_test_file(path):
-            return NO_GROUP, "a Vitest file, the gate runs Vitest in full"
+            return NO_GROUP, "a Vitest file, no journey"
         users = importers(
             path, imports.web(), lambda name: name in WEB_WIRING or web_test_file(name)
         )
@@ -1547,8 +1544,8 @@ def journey_plan(
 
 
 def changes_digest(paths: list[str]) -> str:
-    """The sha256 of a change set: raw pathname bytes sorted, each terminated by NUL. ops/ship.sh computes the same
-    from a PASS record's base and head, so a record is never taken for another change set."""
+    """The sha256 of a change set: raw pathname bytes sorted, each terminated by NUL, so a plan
+    names the change set it was made for."""
     return hashlib.sha256(
         b"".join(path + b"\0" for path in sorted(os.fsencode(p) for p in paths))
     ).hexdigest()

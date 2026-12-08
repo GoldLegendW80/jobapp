@@ -6,7 +6,7 @@ same diffs. Moved on 2026-10-29 from [implementer.md](../implementer.md) (Tests,
 orchestration.md (Lessons learned, bash 3.2) and the shell part of checklist item 5 of
 [review-checklist.md](../review-checklist.md). The cases are in
 [lessons/gate-and-ops-tools.md](../lessons/gate-and-ops-tools.md). A script that is part of the
-gate, ship or deploy also needs [gate-and-ship.md](gate-and-ship.md).
+ship or the deploy also needs [ship-and-deploy.md](ship-and-deploy.md).
 
 ## Before you push a shell change
 
@@ -23,5 +23,5 @@ background job behind it.
 ## Checklist item 5
 
 Its check (a `timeout` on every `gh`, `git` and `docker` call, a watchdog test, a kill that leaves
-no stack, slot or lock) is in [gate-and-ship.md](gate-and-ship.md): it applies to every script
-that calls them, not only to the gate.
+no stack, slot or lock) is in [ship-and-deploy.md](ship-and-deploy.md): it applies to every
+script that calls them, not only to those of the ship path.

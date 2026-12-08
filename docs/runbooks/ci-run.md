@@ -68,7 +68,7 @@ runners to itself, took 20.1 min and 34.6 min of runner time (38081748125): 11 o
 were two stalled downloads from GitHub, the kind of delay the layout cannot remove and three
 jobs meet three times instead of eleven.
 
-There is no fourth job that sums the three up. The first version had one, a gate that needed
+There is no fourth job that sums the three up. The first version had one, a summary job that needed
 the three and checked their results: created when they ended, it queued behind every job other
 runs had queued meanwhile and waited 8 minutes for a runner to do 7 seconds of work, so the run
 that was done after 9.7 minutes reported after 17.9. Nothing is lost without it: no job has a
@@ -142,7 +142,7 @@ as a check of a unit (`LANES`), as a step of every run (`ALWAYS`: pre-commit and
 scan) or as a support step (`SUPPORT`: checkout, the plan, tools and installs, the start of a
 stack, logs, teardown, summaries, uploads), and a support step runs no test command. What that
 does not check: whether a new command that is a check was written as one; a reviewer reads a
-change of `SUPPORT` as a change of the gate.
+change of `SUPPORT` as a change of the checks.
 Within a job a failed check does not stop the checks after it: each unit reports for itself, and
 the job fails if any step failed.
 
@@ -184,7 +184,7 @@ comment on the line, in the same pull request. That is also the limit of the sca
 request is judged by the rules of its own tree, so it can bring the allowance that lets its
 own secret through (a comment, a `.gitleaks.toml`, a `.gitleaksignore`). The scan says so in
 its log when a pull request touches any of them, and a reviewer reads them as a change to the
-gate (CONTRIBUTING.md, step 5). Two things keep the step from passing without having read: it
+scan itself (CONTRIBUTING.md, step 5). Two things keep the step from passing without having read: it
 runs under `env -u SKIP`, since pre-commit would skip it on a `SKIP` that names gitleaks, and
 the pre-commit step before it prints no diff of what a fixer changed, which would show the
 lines in clear in the log.

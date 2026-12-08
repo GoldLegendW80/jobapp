@@ -599,7 +599,7 @@ Mobile friendly. Text shown to users uses no dashes as separators.
 - Integration: render through the real renderer in the test stack; generations on the fake model backend with fake streams, recorded as `api/app/agents/fake_streams/documents_*.json` (what `FakeBackend` reads, selected by a `script` key in each writer run's input) (valid content, an invented employer, an invented number, a claim from the posting, a dash, four bad submits, the ceiling, a cancel, an overflow); the tick on postings inserted by a sweep and by hand; isolation between two users on every route; a frozen version survives every route and the status undo.
 - End to end: Playwright journeys per task against the stack on the fake model backend (`AGENTS_FAKE_BACKEND`, the same way ingestion's journey runs), `tests/anthropic-stub.compose.yml` serving only the credential check since it cannot call `submit_cv` or `submit_template`, with `e2e-*@example.org` accounts and invented profiles and postings ("Example Corp").
 - On the Jetson: D1's and D3's measurement scripts; the checkpoint with the owner's own profile.
-- There is no CI: each task's evidence is under `tasks/evidence/documents-d<n>/`, and the local check (`ops/local-check.sh`) gates a deploy.
+- There is no CI: each task's evidence is under `tasks/evidence/documents-d<n>/`, and an approved pull request is merged, then deployed.
 
 ## Boundaries
 

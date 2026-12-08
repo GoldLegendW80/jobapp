@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The one way an agent runs tests on this Mac, beside the merge gate (issue #280). The gate
-# (ops/local-check.sh) keeps normal priority and must win; what an agent runs here yields to it.
+# The one way an agent runs tests on this Mac, beside the other agents and the owner's own work
+# (issue #280): what an agent runs here yields to them.
 #
 #   ops/agent-test.sh [--name <caller>] <pytest arguments ...>
 #   ops/agent-test.sh [--name <caller>] --playwright <Playwright arguments ...>
 #
-# pytest. A throwaway Postgres 16 and Redis, the images and settings of the gate's api-services
-# step (no fsync), each capped with `docker run --cpus 1`, named agent-<caller>-<process id>-pg
+# pytest. A throwaway Postgres 16 and Redis, the images of the api job of ci.yml (no fsync), each
+# capped with `docker run --cpus 1`, named agent-<caller>-<process id>-pg
 # and -redis, published on free loopback ports and removed on exit, on failure and on Ctrl+C (a
 # trap). Then, in api/, `nice -n 15 uv run pytest <arguments>` with TEST_DATABASE_URL and
 # REDIS_URL set to them. At most `-n 2`: `-n 3` and more, `-n auto` and `-n logical` are refused,
@@ -15,18 +15,16 @@
 # No -n means one process.
 #
 # Playwright. `nice -n 15 pnpm exec playwright test <arguments> --workers=1` in web/, against the
-# stack the caller started (E2E_CADDY_URL, as the gate's s_journey sets it). Refused while the
-# gate holds its lock (.local-check/lock of the main checkout), naming the holder: a journey
-# group beside the gate's four stacks is what made it fail.
+# stack the caller started (E2E_CADDY_URL; the header of each web/e2e/<group>-all.config.ts says
+# how to start the stack of its group).
 #
 # The caller's name is --name, else AGENT_TEST_NAME, else the branch of this checkout; only
-# [a-z0-9-] is kept. Exit status: pytest's or Playwright's own, 3 refused because the gate runs,
-# 4 Docker or a tool missing, or the services did not start, 64 wrong arguments, 130 interrupted.
+# [a-z0-9-] is kept. Exit status: pytest's or Playwright's own, 4 Docker or a tool missing, or the services did not start, 64 wrong arguments, 130 interrupted.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROG="ops/agent-test.sh"
-# The images of the gate's s_api_services (tests/agent_test_test.sh checks they stay the same).
+# The images of the services of ci.yml's api job (tests/agent_test_test.sh checks they stay the same).
 PG_IMAGE="postgres:16.15-alpine"
 REDIS_IMAGE="redis:7.4.11-alpine"
 MAX_PYTEST_JOBS=2
@@ -66,13 +64,13 @@ PREFIX="agent-$NAME-$$"
 FROM="" # where the words being checked come from, for the messages
 
 check_jobs() { # check_jobs <value of -n>: refuses what is above MAX_PYTEST_JOBS or not a number
-  [[ "$1" =~ ^[0-9]+$ ]] || usage_error "$FROM-n $1: give a number, at most $MAX_PYTEST_JOBS (the gate may run beside you)"
-  ((10#$1 <= MAX_PYTEST_JOBS)) || usage_error "$FROM-n $1: at most -n $MAX_PYTEST_JOBS beside the gate"
+  [[ "$1" =~ ^[0-9]+$ ]] || usage_error "$FROM-n $1: give a number, at most $MAX_PYTEST_JOBS (other agents run beside you)"
+  ((10#$1 <= MAX_PYTEST_JOBS)) || usage_error "$FROM-n $1: at most -n $MAX_PYTEST_JOBS beside other agents"
 }
 
 check_ini_override() { # check_ini_override <value of -o>: addopts could hold any -n
   local key="${1#"${1%%[![:space:]]*}"}"
-  [[ "$key" != addopts* ]] || usage_error "$FROM-o $1: addopts cannot be overridden here (at most -n $MAX_PYTEST_JOBS beside the gate)"
+  [[ "$key" != addopts* ]] || usage_error "$FROM-o $1: addopts cannot be overridden here (at most -n $MAX_PYTEST_JOBS beside other agents)"
 }
 
 # The short options of pytest and xdist that take a value. In a cluster (`-vn3`, `-qn 4`) argparse
@@ -147,25 +145,9 @@ check_playwright_args() {
   done
 }
 
-# The gate's lock lives in .local-check/ of the main checkout, whichever worktree calls.
-gate_lock() {
-  local common
-  common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || {
-    printf '%s\n' "$ROOT/.local-check/lock"
-    return 0
-  }
-  printf '%s\n' "$(dirname "$common")/.local-check/lock"
-}
-
 # --- Playwright --------------------------------------------------------------------------------------
 if [[ "$MODE" == playwright ]]; then
   check_playwright_args
-  lock="$(gate_lock)"
-  if [[ -d "$lock" ]]; then
-    printf '%s: the merge gate is running (%s). No Playwright beside it: run again when %s is gone.\n' \
-      "$PROG" "$(cat "$lock/holder" 2>/dev/null || echo "holder unknown")" "$lock" >&2
-    exit 3
-  fi
   command -v pnpm >/dev/null || {
     printf '%s: pnpm is not installed\n' "$PROG" >&2
     exit 4
@@ -244,7 +226,7 @@ printf '%s: %s-pg on 127.0.0.1:%s, %s-redis on 127.0.0.1:%s, pytest under nice -
 
 cd "$ROOT/api"
 # In the background, so a signal reaches the trap at once and not when pytest ends; a background
-# job starts with SIGINT ignored, so the default is given back first (as the gate's interruptible).
+# job starts with SIGINT ignored, so the default is given back first.
 python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
   env PYTHONPATH="$ROOT/ops${PYTHONPATH:+:$PYTHONPATH}" \
   nice -n "$NICENESS" uv --native-tls run pytest -p agent_test_cap ${ARGS[@]+"${ARGS[@]}"} &

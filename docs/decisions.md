@@ -24,6 +24,11 @@ choice made by the build that stands until the owner says otherwise.
   production credentials.
 - Everything stays free: no paid service, domain or registry.
 - The repository is public (2026-10-15): no personal data, secrets or private URLs in commits.
+- Shipping is the merge, then the GitHub Actions deploy (owner, 2026-12-08: "pas de gate",
+  "n'utilise que le déploiement gha"): an approved pull request is merged at its approved head,
+  `deploy.yml` is dispatched on the merge commit and its `JOBAPP-VERIFY` line is read. No check
+  runs between the approval and the merge, and no deploy goes over ssh. This replaces the batch
+  check and the ship rules recorded below (2026-10-13 to 2026-10-25), kept as history.
 
 ## Platform and workflow
 

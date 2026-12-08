@@ -10,15 +10,16 @@ This check reads the workflow and fails when a web/e2e/*.spec.ts file is neither
   workflow runs with `-c`: listed in its SPECS (web/e2e/identity-all.config.ts), or named with
   its SPEC_PREFIX (web/e2e/ingestion-all.config.ts runs every ingestion-*.spec.ts, so a task of
   that module adds a spec without touching the workflow), nor
-- covered by a journey group that ops/local-check.sh finds on its own and the workflow does
-  not run: every web/e2e/<group>-all.config.ts is one (`journey_groups` of the script, issue
-  #279), so a module adds its group by adding that file, with no list to edit, nor
+- covered by a journey group the workflow does not run: every web/e2e/<group>-all.config.ts is
+  one (issue #279), run by hand with `ops/agent-test.sh --playwright -c e2e/<group>-all.config.ts`
+  on the stack its header describes, so a module adds its group by adding that file, with no
+  list to edit, nor
 - listed in NOT_IN_CI below, with the reason it is not run there.
 
 It also fails on a spec the workflow runs twice, on a spec that is both run and excluded, on a
 name (run or excluded) that has no file any more, on a group config that runs no spec, and on a
-group config whose name the local check cannot use as a group (apps is taken, and a
-name is lower case letters, digits and hyphens). Exit status 0 when all is in order, 1 otherwise.
+group config whose name cannot be a group (apps is taken, and a name is lower case letters,
+digits and hyphens). Exit status 0 when all is in order, 1 otherwise.
 Run by the shell unit of CI (job checks) and by pre-commit; tested by e2e_groups_test.py.
 """
 
@@ -47,18 +48,16 @@ NOT_IN_CI: dict[str, str] = {
     "real-api.spec.ts": "needs an api and database started by hand (E2E_REAL_API)",
 }
 
-# The journey groups of ops/local-check.sh are found, not listed: every web/e2e/<group>-all.config.ts
-# is the group <group> (`journey_groups` of the script). There is no CI run: the local check
-# gates a deploy. The configs among them that the workflow does not run (mail: the fake Google
-# of tests/gmail-stub.compose.yml beside the stack; apply: the fake ATS forms server; the groups
-# added since) account for their specs here while ops/local-check.sh exists.
+# The journey groups are found, not listed: every web/e2e/<group>-all.config.ts is the group
+# <group>. The configs among them that the workflow does not run (mail: the fake Google of
+# tests/gmail-stub.compose.yml beside the stack; apply: the fake ATS forms server; the groups
+# added since) account for their specs here.
 GROUP_CONFIG = "-all.config.ts"
 GROUP_NAME = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
-# The groups of ops/local-check.sh that name their specs one by one: no config may take them.
+# The groups that name their specs one by one in ci.yml: no config may take them.
 NAMED_GROUPS = ("apps",)
 
 WORKFLOW = Path(".github/workflows/ci.yml")
-LOCAL_CHECK = Path("ops/local-check.sh")
 E2E_DIR = Path("web/e2e")
 SPEC = re.compile(
     r"(?<![\w-])([\w-]+\.spec\.ts)\b"
@@ -104,7 +103,7 @@ def specs_in_ci(root: Path) -> list[str]:
 
 
 def group_configs(root: Path) -> list[str]:
-    """Every journey group config the local check finds, as `e2e/<group>-all.config.ts`, sorted."""
+    """Every journey group config, as `e2e/<group>-all.config.ts`, sorted."""
     return sorted(
         f"e2e/{path.name}"
         for path in (root / E2E_DIR).glob(f"*{GROUP_CONFIG}")
@@ -112,33 +111,29 @@ def group_configs(root: Path) -> list[str]:
     )
 
 
-def local_check_configs(root: Path) -> list[str]:
-    """The group configs that the local check runs and the workflow does not."""
-    if not (root / LOCAL_CHECK).is_file():
-        return []
+def group_only_configs(root: Path) -> list[str]:
+    """The group configs that the workflow does not run."""
     text = uncommented((root / WORKFLOW).read_text(encoding="utf-8"))
     in_workflow = set(CONFIG.findall(text))
     return [config for config in group_configs(root) if config not in in_workflow]
 
 
-def specs_in_local_check(root: Path) -> list[str]:
-    """The specs of the group configs that the local check runs and the workflow does not."""
+def specs_in_groups(root: Path) -> list[str]:
+    """The specs of the group configs that the workflow does not run."""
     ran: list[str] = []
-    for config in local_check_configs(root):
+    for config in group_only_configs(root):
         ran += config_specs(root / "web" / config)
     return ran
 
 
 def group_problems(root: Path) -> list[str]:
-    """The group configs that ops/local-check.sh, when there is one, cannot run as a group."""
+    """The group configs that cannot be a group."""
     problems: list[str] = []
-    if not (root / LOCAL_CHECK).is_file():
-        return problems
     for config in group_configs(root):
         group = config.removeprefix("e2e/").removesuffix(GROUP_CONFIG)
         if not GROUP_NAME.match(group) or group in NAMED_GROUPS:
             problems.append(
-                f"web/{config} cannot be a journey group of {LOCAL_CHECK}: rename it "
+                f"web/{config} cannot be a journey group: rename it "
                 f"(lower case letters, digits, hyphens; not {' or '.join(NAMED_GROUPS)})"
             )
         elif not config_specs(root / "web" / config):
@@ -151,16 +146,16 @@ def check(root: Path, not_in_ci: dict[str, str] | None = None) -> list[str]:
     excluded = NOT_IN_CI if not_in_ci is None else not_in_ci
     on_disk = {path.name for path in (root / E2E_DIR).glob("*.spec.ts")}
     ran = Counter(specs_in_ci(root))
-    local = set(specs_in_local_check(root))
+    local = set(specs_in_groups(root))
     problems = group_problems(root)
     for name in sorted(set(ran) & local):
         problems.append(
-            f"{name} is run by {WORKFLOW} and by a group of {LOCAL_CHECK} that the "
-            "workflow does not have: pick one"
+            f"{name} is run by {WORKFLOW} and by a group config that the "
+            "workflow does not run: pick one"
         )
     for name in sorted(set(excluded) & local):
         problems.append(
-            f"{name} is run by a group of {LOCAL_CHECK} and also listed in NOT_IN_CI: pick one"
+            f"{name} is run by a group config and also listed in NOT_IN_CI: pick one"
         )
     if not ran:
         problems.append(
@@ -197,10 +192,10 @@ def main(argv: list[str]) -> int:
     if problems:
         return 1
     ran = set(specs_in_ci(root))
-    local = set(specs_in_local_check(root))
+    local = set(specs_in_groups(root))
     print(
         f"e2e_groups: {len(ran)} specs run in CI, {len(NOT_IN_CI)} excluded with a reason, "
-        f"{len(local)} run by a group of the local check only"
+        f"{len(local)} run by a group config only"
     )
     return 0
 

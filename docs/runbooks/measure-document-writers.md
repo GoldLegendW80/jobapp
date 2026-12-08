@@ -70,7 +70,7 @@ is not run: the tool queues no render (`NullQueue`).
 
 The throwaway Postgres and Redis are the ones `ops/agent-test.sh` starts and removes. The opt-in
 test `api/tests/documents/test_measure_live.py` runs the tool inside them; every other run of the
-test folder skips it, and CI and the gate always do (they set `CI`).
+test folder skips it, and CI always does (it sets `CI`).
 
 A first, cheap run: one CV writer run on one pair.
 

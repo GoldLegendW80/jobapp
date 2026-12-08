@@ -7,8 +7,8 @@ whose gh account has write access to the repository (the owner's, or a collabora
 write) deploys and operates the Jetson with gh alone:
 
 ```bash
-ops/ship.sh <pr> <pr>             # gate on this laptop, merge, deploy the checked tree, the Jetson's figures: SHIP: OK
-ops/deploy-checked.sh             # deploy origin/main, only if this checkout holds a PASS record of its tree
+ops/ship.sh <pr> <pr>             # merge each at its approved head, deploy the last merge commit, the Jetson's figures: SHIP: OK
+ops/deploy-checked.sh             # deploy origin/main
 ops/remote.sh status              # services, health, alembic, memory, error lines, browser, deployed commit
 ops/remote.sh backup              # a verified dump into ~/jobapp-backups on the Jetson, with its retention
 ops/remote.sh backups             # how many dumps, the newest name
@@ -19,18 +19,16 @@ ops/remote.sh --list              # the actions
 
 How it works:
 
-- **The gate stays local.** Each machine gates its own batch: `ops/local-check.sh` runs with
-  Docker on that laptop and writes its PASS record in `.local-check/` of that checkout, and
-  `ops/deploy-checked.sh` deploys only a tree with a record there. `ops/ship.sh` does all of it
-  in order (gate, merge, deploy). A record made on another laptop does not count here: run the
-  gate on main first (`ops/local-check.sh`).
+- **Ship is merge, then deploy** (owner decision of 2026-12-08). `ops/ship.sh` merges the
+  approved pull requests in order, then runs `ops/deploy-checked.sh` on the last merge commit.
+  Nothing is recorded on the laptop, so any laptop with that access ships.
 - **The deploy** is `.github/workflows/deploy.yml` on the Jetson's self-hosted runner, dispatched
   by `ops/deploy-checked.sh`. Its last step, `ops/jetson-verify.sh`, prints the figures of the
   stack as one line and in the job summary, and fails the run when the stack is not well:
   `JOBAPP-VERIFY services=8 healthy=8 missing=0 unhealthy=0 alembic=0018 head=1 mem_used=2300
   mem_total=7620 errors=0 browser=off commit=<12 hex> unwell=- absent=- result=ok`.
-  `ops/deploy-checked.sh` reads that line from the run's log and prints it; `ops/ship.sh` checks
-  it (8 services running and healthy with the `tunnel` profile, alembic at head, the memory read,
+  `ops/deploy-checked.sh` reads that line from the run's log and prints it; `ops/ship.sh` fails
+  unless it says `result=ok` (8 services running and healthy with the `tunnel` profile, alembic at head, the memory read,
   0 error lines in 10 minutes, a running browser healthy) instead of asking the Jetson over ssh.
 - **Operations** are `.github/workflows/ops.yml`, dispatched by `ops/remote.sh <action>`, which
   waits for the run and prints its `JOBAPP-OPS` (and for `status`, `JOBAPP-VERIFY`) line, then
@@ -53,8 +51,7 @@ How it works:
 - **Only main is deployed.** The first step after the checkout refuses a ref whose commit is not
   on `origin/main`, before any script of that checkout runs. A hot fix that cannot wait for main
   is a branch `hotfix/<name>`, deployed by its name with `allow_branch`:
-  `ops/deploy-checked.sh --allow-branch origin/hotfix/<name>` (it still needs a PASS record of
-  its tree) dispatches `-f ref=hotfix/<name> -f allow_branch=true`, and the workflow checks that
+  `ops/deploy-checked.sh --allow-branch origin/hotfix/<name>` dispatches `-f ref=hotfix/<name> -f allow_branch=true`, and the workflow checks that
   the branch's tip is the commit it checked out. A feature branch, a sha, or a tag is refused.
 - **The runner** only runs `deploy.yml` and `ops.yml` from `main`, on `workflow_dispatch`: its
   job-started hook (`ops/runner/job-guard.sh`, baked into its image) refuses every other job, a

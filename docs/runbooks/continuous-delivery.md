@@ -1,86 +1,26 @@
 # Continuous delivery
 
-The delivery model since issue #116: one batch check on the Mac, then a deploy on demand; migrations, rollback and the Docker socket security note.
+The delivery model: an approved pull request is merged, then deployed on demand by GitHub Actions; migrations, rollback and the Docker socket security note.
 
-**Since 2026-10-13 (issue #116): one batch check on the Mac, then a deploy on demand.** No CI
-run per pull request and none per push to `main` any more: a run took about ten minutes on the
-Mac's runners and runs queued behind each other, so five approved pull requests meant an hour of
-waiting. Approved pull requests now merge back to back, after one full check of the tree they
-produce together, run natively on the Mac with all its cores:
+**Since 2026-12-08 (the owner's decision): shipping is the merge, then the GitHub Actions
+deploy.** No CI run per pull request and none per push to `main` (issue #116, 2026-10-13: a run
+took about ten minutes on the Mac's runners and runs queued behind each other), and no check
+between the approval and the merge. The author and the reviewer run the tests the change
+touches; an approved pull request merges at its approved head, and the merge commit is deployed:
 
 ```bash
-ops/local-check.sh --merge 121 --merge 118     # origin/main, then each pull request merged in that order, then every check
-gh pr merge 121 --merge --delete-branch        # the same order
-gh pr merge 118 --merge --delete-branch
-git fetch origin && git rev-parse 'origin/main^{tree}'    # must print the tree sha of the line LOCAL CHECK: PASS <tree sha> <seconds>s
-ops/deploy-checked.sh                          # deploys origin/main on the Jetson's runner, only if that tree passed
+ops/ship.sh 121 118                            # merge each at its approved head, in that order, then deploy the last merge commit
+ops/deploy-checked.sh                          # deploys origin/main on the Jetson's runner
 ops/deploy-checked.sh --dry-run                # what it would start
 ```
 
-`ops/local-check.sh` makes a throwaway worktree of `origin/main` under a temporary folder, merges
-the refs it is given in order (a conflict is exit 2 and names the ref), and runs there every step
-of the three jobs of `.github/workflows/ci.yml`, always the full set: the api lint, the whole
-pytest suite with the 95 percent coverage floor, the docker marked tests, the scoring timing
-test; pre-commit, the secret scan, shellcheck, the guards and every `tests/*_test.sh` that
-`ci.yml` runs; the web lint, type check, Vitest and build; and the Playwright journey groups
-(apps, sweep and one per `web/e2e/<group>-all.config.ts`), each on a scratch Compose stack of
-its own. Four lanes start together (api with its own
-Postgres and Redis containers, web, the image build, the checks), and the journey groups start
-when the images and the web install are done, side by side on their own ports. When every lane
-has ended, the tests that measure time run in a quiet phase: Vitest next to the docker marked
-tests, then alone the one test of the suite that measures its own speed, the coverage floor and
-the scoring test.
-
-Three rules keep the set whole. Each step runs in a bash of its own with errexit and pipefail, so
-a step fails when any of its commands fails. Before the result, the steps that ran are compared
-with the list of the set, and one that did not run fails the check. Every `tests/*_test.sh` of
-the tree is either run (a line `run: tests/<name>_test.sh` in `ci.yml`) or named with its reason
-in `shell_tests_left_out` of the script (`tests/migrate_test.sh` and `tests/backup_test.sh`
-today); a file that is neither fails the step `shell-tests`.
-
-The secret scan reads every commit that no passed check has read, up to the merged head. It
-starts after the newest commit on the first parent line of the base whose tree has a PASS record
-(the base itself when it was checked, and the range is then the merged pull requests). When none
-of the last 200 commits of the base has a record it starts 50 commits before the base. So a
-check of `origin/main` with no `--merge` reads what reached `main` since the last checked tree.
-The range is printed at the start, on a line that begins with `secret scan:`.
-
-It prints one line per step with its seconds, the end of the log of a
-failed step, the folder that keeps the full logs, and as its last line
-`LOCAL CHECK: PASS <tree sha> <seconds>s` or `LOCAL CHECK: FAIL <tree sha> <failed steps>`.
-Exit 0 every step that ran passed, 1 a check failed, 2 a merge conflict, 3 the lock or the disk.
-
-Only a last line that begins with exactly `LOCAL CHECK: PASS ` is the proof for a merge, with the
-record below: it is printed by a run of the full set with the real steps and by nothing else. A
-run with `--only` ends with `LOCAL CHECK: PARTIAL PASS <tree sha> <seconds>s, only <jobs>, no
-record: not a proof for a merge or a deploy`, and the script's own tests, which replace the steps
-with stubs, end with `LOCAL CHECK: STUB PASS ...`. Both exit 0, so the exit status alone proves
-nothing.
-
-On a pass of the full set it writes `.local-check/<tree sha>.json` in the main checkout (git
-ignored): the tree, the base, the merged refs with their commits, the steps and their seconds,
-the versions of the tools, the date. The tree sha is the key: after the pull requests are merged
-on GitHub in the same order, `git rev-parse 'origin/main^{tree}'` equals it exactly when what
-was checked is what is on `main`. `ops/deploy-checked.sh` refuses a commit whose tree has no such
-record, or one that is not on `origin/main`; then it runs
-`gh workflow run deploy.yml -f ref=<full sha>`, waits for the run on the Jetson's runner, prints
-its conclusion and asks `https://jobapp.taild83d16.ts.net/api/health`.
-
-The machine is protected: one check at a time (a lock in `.local-check/`; a second call says who
-holds it and exits 3); no start under 12 GiB free on `/System/Volumes/Data`; every container,
-volume, network and image of a check carries the check's own id in its name and is removed by a
-trap on success, on failure and on Ctrl+C, with the temporary worktree; the images are built
-under the check's own names, never over the shared `jobapp-*:latest` tags; containers of anything
-else, the `jobapp-ci-*` runners included, are never touched. `--only api`, `--only checks` or
-`--only journeys` runs one job's steps and writes no record; `--jobs N` sets the pytest
-processes (default: the cores minus 2); `LOCAL_CHECK_STACKS` the journey stacks side by side
-(default: one per 4 GiB of Docker memory, at most 4).
-
-What it does not give: no check per pull request (a failure belongs to the batch, and is found by
-running again with fewer `--merge` refs), nothing while the Mac is asleep, and no status on
-GitHub (the record and the last line are the proof). `tests/compose_smoke.sh`,
-`tests/migrate_test.sh` and the live start of `tests/tailscale_test.sh` stay tests run by hand,
-as they were under CI.
+`ops/ship.sh` runs `gh pr merge <n> --merge --delete-branch --match-head-commit <approved head>
+--author-email <no-reply address>` for each pull request, then `ops/deploy-checked.sh` on the
+last merge commit (CONTRIBUTING.md, Merging). `ops/deploy-checked.sh` refuses a commit that is
+not on `origin/main`; then it runs `gh workflow run deploy.yml -f ref=<full sha>`, waits for the
+run on the Jetson's runner, prints its conclusion and its `JOBAPP-VERIFY` line, and asks
+`https://jobapp.taild83d16.ts.net/api/health`. `tests/compose_smoke.sh`, `tests/migrate_test.sh`
+and the live start of `tests/tailscale_test.sh` stay tests run by hand, as they were under CI.
 
 `ci.yml` keeps its three jobs as the definition of the steps and starts by hand only
 (`gh workflow enable ci.yml` once, then `gh workflow run ci.yml --ref <branch>`, with a runner
@@ -101,7 +41,7 @@ shell tests when it touches the README or a runbook, which they check); that nar
 request event, which no longer starts a run, so a run started by hand runs everything. Since 2026-10-10 the jobs run on self-hosted
 runners on Harald's Mac (CI runners on the Mac, ci-runners-mac.md), because the free minutes of GitHub's own
 machines were used up; the Jetson's runner keeps the deploys and nothing uses paid minutes. When
-`ops/deploy-checked.sh` dispatches it for a checked commit, `.github/workflows/deploy.yml` runs on
+`ops/deploy-checked.sh` dispatches it for a commit of `main`, `.github/workflows/deploy.yml` runs on
 the Jetson's self-hosted runner, under the Jetson's deploy lock (`flock` on
 `~/jobapp-backups/.deploy.lock`, which `./deploy.sh` takes too, so the two never overlap; the Jetson
 lets go of the Mac's hold after `DEPLOY_LOCK_MAX_S`, an hour by default, so a Mac that sleeps mid
