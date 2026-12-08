@@ -281,7 +281,46 @@ FACTS_JS = (
     return false;
   };
   const kindOf = n => String(get(n, "type") || (get(n, "getAttribute") && call(n, "getAttribute", "type")) || "").toLowerCase();
-  const describe = el => {
+  // A39: what the page shows of the step a click leaves: the step indicator's later step, the
+  // fields a person writes and the required boxes (a consent) of the form, the send after it.
+  const shown = n => !!n && call(n, "getClientRects").length > 0;
+  // A person sees it: a box, no visibility:hidden or opacity:0 on it or above, no aria-hidden.
+  const visible = n => shown(n) && call(n, "checkVisibility", {visibilityProperty: true, opacityProperty: true}) === true &&
+    !closest(n, "[aria-hidden=true]");
+  const required = n => call(n, "hasAttribute", "required") || call(n, "getAttribute", "aria-required") === "true";
+  // A send written as one: a submit or image input, a button whose type attribute says submit.
+  const sends = n => (tag(n) === "INPUT" && ["submit", "image"].includes(kindOf(n))) ||
+    (tag(n) === "BUTTON" && call(n, "hasAttribute", "type") && String(call(n, "getAttribute", "type")).toLowerCase() === "submit");
+  const step = n => call(n, "matches", "li, [role=listitem]");
+  const wizard = (control, form) => {
+    const current = Array.from(call(document, "querySelectorAll", "[aria-current=step]")).filter(shown);
+    let later = false;
+    if (current.length === 1) {
+      let at = current[0];
+      for (let i = 0; i < 3 && at && !step(at); i++) at = up(at);
+      if (at && step(at))
+        for (let n = get(at, "nextElementSibling"), i = 0; n && i < 50; n = get(n, "nextElementSibling"), i++)
+          if (step(n) && visible(n)) { later = true; break; }
+    }
+    const scope = form || get(document, "body") || get(document, "documentElement");
+    const entries = Array.from(call(scope, "querySelectorAll", "input, select, textarea, [contenteditable]:not([contenteditable=false]), " +
+      "[role=textbox], [role=combobox], [role=listbox], [role=radio], [role=checkbox], [role=switch]"));
+    let fields = 0, boxes = 0;
+    for (const n of entries.slice(0, 300)) {
+      if (!shown(n) || get(n, "disabled") === true) continue;
+      if (tag(n) === "INPUT" && ["hidden", "submit", "button", "image", "reset"].includes(kindOf(n))) continue;
+      const box = kindOf(n) === "checkbox" || ["checkbox", "switch"].includes(call(n, "getAttribute", "role"));
+      if (box && required(n)) boxes++;
+      else if (!box) fields++;
+    }
+    // Outside any form nothing tells a later send apart: only the step indicator passes there.
+    // A form's `elements` leaves out an image input: its own buttons and inputs, in page order.
+    const after = form ? Array.from(call(document, "querySelectorAll", "button, input")).filter(n => get(n, "form") === form).slice(0, 300) : [];
+    const at = after.indexOf(control);
+    const sendAfter = at >= 0 && after.slice(at + 1).some(n => sends(n) && visible(n));
+    return {later_step: later, fields, required_boxes: boxes, send_after: sendAfter, cut: entries.length > 300 || after.length >= 300};
+  };
+  const describe = (el, page) => {
     const target = closest(el, clickable) || el;
     const control = (tag(target) === "LABEL" && target.control) ? target.control : target;
     const names = [];
@@ -333,7 +372,7 @@ FACTS_JS = (
       tag(n).includes("-") ||
       (tag(n) === "SCRIPT" && !["application/json", "application/ld+json"].includes(n.type)) ||
       Array.from(get(n, "attributes")).some(a => a.name.toLowerCase().startsWith("on")));
-    return {
+    const out = {
       tag: tag(control).toLowerCase(),
       type: kindOf(control),
       // A20: whether the type is written: a <button> without one is a form's default submit.
@@ -366,8 +405,10 @@ FACTS_JS = (
       credential: isCredential(control),
       secret: isSecret(control),
     };
+    if (page) { try { out.wizard = wizard(control, form); } catch (e) { out.wizard = null; } }
+    return out;
   };
-  const facts = describe(el);
+  const facts = describe(el, true);
   if (opts && opts.point) {
     const doc = get(el, "ownerDocument"), win = get(doc, "defaultView"), r = call(el, "getBoundingClientRect");
     const x0 = Math.max(r.left, 0), x1 = Math.min(r.right, win.innerWidth);
@@ -613,20 +654,58 @@ def review_step(facts: Any, *, action: str = "click") -> bool:
     default submit (a `<button>` with no type: an upload picker, "Add another", Yes or No) whose
     names hold no word of a send (REVIEW_SEND). Fail closed: no name, an unreadable fact, a
     selector hit, a wrapper of a submit, a send word, a link: False. A pass may still send the
-    form: the caller marks the result `step_submit`, and the api counts it as a possible send."""
+    form: the caller marks the result `step_submit`, and the api counts it as a possible send.
+
+    A39: the page must show it is no last step (`middle_step`): a step phrase passes only on a
+    page whose step indicator shows a later step, a default submit only before a written send of
+    its form; anything else is the send the agent names to the gate (`apply_ready`)."""
     if action != "click" or not isinstance(facts, dict):
         return False
     targets = [facts]
     if "point" in facts:
         targets.append(facts["point"])
-    return all(_review_target(target) for target in targets)
+    kinds = [_review_target(target) for target in targets]
+    if not all(kinds):
+        return False
+    return middle_step(facts.get("wizard"), step="phrase" in kinds)
+
+
+# A39: at most this many fields and buttons are read on the page; a page cut there fails.
+WIZARD_KEYS = ("later_step", "fields", "required_boxes", "send_after", "cut")
+
+
+def middle_step(wizard: Any, *, step: bool) -> bool:
+    """A39: the page a click on the review lease leaves is provably no last step, from its
+    structure alone (FACTS_JS `wizard`): it still holds a field a person writes (a review
+    summary holds none), no required box (a consent), and either its step indicator
+    (`aria-current="step"`) has a later step (a list item after the marked one's, that a person
+    sees), or, for a default submit that is no step phrase, a written send of its form comes
+    after it (a submit or image input, a button whose type attribute says submit, that a person
+    sees; never outside a form). Anything unread fails, so the agent names the control to the
+    gate instead of clicking it."""
+    if not isinstance(wizard, dict) or any(key not in wizard for key in WIZARD_KEYS):
+        return False
+    if wizard["cut"] is not False or wizard["required_boxes"] != 0:
+        return False
+    if not isinstance(wizard["fields"], int) or isinstance(wizard["fields"], bool):
+        return False
+    if wizard["fields"] < 1:
+        return False
+    if wizard["later_step"] is True:
+        return True
+    return not step and wizard["send_after"] is True
 
 
 # A20: on the review lease, what a default submit's name must not hold: the words of a send
 # (says_submit, says_agent_send) and those a last step says alone ("Confirm", "Complete",
 # "Save", "Finalise", "Validate"), as stems over the glued words. A wizard's "Save and continue"
 # is a step phrase, read first.
-REVIEW_SEND = CONFIRM_VERBS + PROFILE_STEMS + ("bestatig",)
+# A39: and the verbs of apply and send of the languages a posting of the owner's region is in
+# (German, Spanish, Italian, Dutch, Portuguese), which a default submit's name may say alone.
+REVIEW_SEND = CONFIRM_VERBS + PROFILE_STEMS + ("bestatig",) + (
+    "bewerb", "aplic", "solicit", "sollicit", "candidat", "invia", "envia", "verstu", "verzend",
+    "indien", "submet", "reage", "iscriv",
+)  # fmt: skip
 
 
 def submits_a_form(facts: Any, action: str) -> bool:
@@ -651,28 +730,31 @@ def submits_a_form(facts: Any, action: str) -> bool:
     return False
 
 
-def _review_target(target: Any) -> bool:
+def _review_target(target: Any) -> str:
+    """What passes as a review step: "phrase" (a step phrase), "default" (a default submit with
+    no send word), "inside" (an element inside that button, under the click point); "" fails."""
     if not isinstance(target, dict) or not isinstance(target.get("names"), list):
-        return False
+        return ""
     if target.get("selector_error") or target.get("selector_hit") or target.get("custom_submit"):
-        return False
+        return ""
     if target.get("tag") == "a" or target.get("role") == "link":
-        return False
+        return ""
     names = [n for n in target["names"] if isinstance(n, str) and n.strip()]
     if not names or len(names) > NAMES_MAX:
-        return False
+        return ""
     # A35: another script, a symbol or a hidden mark, which the fold drops ("Continue 提交").
     if not all(plain_name(n[:NAME_MAX]) for n in names):
-        return False
+        return ""
     if says_agent_send(names):
-        return False
+        return ""
     if all(" ".join(words(n[:NAME_MAX], camel=False)) in STEP_PHRASES for n in names):
-        return True
+        return "phrase"
     if target.get("holds_submit") or says_submit(names) or _starts(_glued(names), REVIEW_SEND):
-        return False
-    default = target.get("tag") == "button" and target.get("typed") is False
+        return ""
+    if target.get("tag") == "button" and target.get("typed") is False:
+        return "default"
     # The element under the point inside that button (its text, an icon) does not submit alone.
-    return default or not _submits(target, "click")
+    return "inside" if not _submits(target, "click") else ""
 
 
 # A19: what else marks a send on the agent's lease, read on a button (never a link): German
