@@ -247,7 +247,6 @@ export function QueuePage() {
         ) : null}
         <RelaunchDialog
           picked={picked}
-          reviewBeforeSend={settings.data?.review_before_send}
           onClose={() => {
             setPicked(null);
           }}

@@ -1,3 +1,4 @@
+import { useIsMutating } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -15,11 +16,15 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
-import { useJob } from "@/features/jobs/api/use-job";
 import { describeError } from "@/lib/api";
 
 import type { Relaunched, RelaunchMode } from "../api/relaunch-api";
-import { useRelaunch } from "../api/use-relaunch";
+import { useApplySettings } from "../api/use-apply-settings";
+import {
+  relaunchMutationKey,
+  useListedPostings,
+  useRelaunch,
+} from "../api/use-relaunch";
 import {
   batchLine,
   defaultMode,
@@ -32,8 +37,16 @@ import {
   type Relaunchable,
 } from "../helpers/relaunch-state";
 
-/** What stands for a posting whose names are not read yet, or are gone. */
-const nameOf = (title: string | null, company: string | null) =>
+/** A listed application and its posting's names, read or not yet. */
+interface Listed {
+  one: Relaunchable;
+  title: string | null;
+  company: string | null;
+  failed: boolean;
+  readAgain: () => void;
+}
+
+const nameOf = ({ title, company }: Listed) =>
   title === null
     ? "A posting"
     : company === null
@@ -46,26 +59,27 @@ const nameOf = (title: string | null, company: string | null) =>
  * one that may have been sent, that the assistant looks for the earlier send first), offers the
  * mode of the new ones (One click Apply or Review first, the person's Application settings
  * first), and says how long a large batch may take. Nothing starts before "Relaunch N", the
- * person's click for exactly those listed (CLAUDE.md rule 4); the dialog then says what started
- * and what was refused with its sentence. `onRelaunched` clears the selection once answered.
+ * person's click for exactly those listed (CLAUDE.md rule 4): it waits until every posting listed
+ * is named and, for new ones, until the settings are read. The dialog then says what started and
+ * what was refused with its sentence. `onRelaunched` clears the selection once answered.
  */
 export function RelaunchDialog({
   picked,
-  reviewBeforeSend,
   onClose,
   onRelaunched,
 }: {
   /** The applications as they were when the dialog opened; null while it is closed. */
   picked: readonly Relaunchable[] | null;
-  reviewBeforeSend: boolean | undefined;
   onClose: () => void;
   onRelaunched: () => void;
 }) {
+  const sending = useIsMutating({ mutationKey: relaunchMutationKey }) > 0;
   return (
     <AlertDialog
       open={picked !== null}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        // Escape waits for the answer: closing would lose its list of refusals.
+        if (!open && !sending) onClose();
       }}
     >
       <AlertDialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
@@ -74,7 +88,6 @@ export function RelaunchDialog({
             // A new opening starts from the person's settings again, never an older choice.
             key={picked.map((one) => one.application.id).join(",")}
             picked={picked}
-            first={defaultMode(reviewBeforeSend)}
             onClose={onClose}
             onRelaunched={onRelaunched}
           />
@@ -84,19 +97,43 @@ export function RelaunchDialog({
   );
 }
 
+/** Each listed application's posting names: the queue's items carry them, an ended one reads them. */
+function useNames(picked: readonly Relaunchable[]): Listed[] {
+  const reads = useListedPostings(
+    picked.map((one) => ({
+      postingId: one.application.posting_id,
+      read: one.title === null || one.company === null,
+    })),
+  );
+  return picked.map((one, index) => {
+    const read = reads[index];
+    return {
+      one,
+      title: one.title ?? read?.data?.title ?? null,
+      company: one.company ?? read?.data?.company ?? null,
+      failed: read?.isError === true && read.data === undefined,
+      readAgain: () => {
+        void read?.refetch();
+      },
+    };
+  });
+}
+
 function Confirmation({
   picked,
-  first,
   onClose,
   onRelaunched,
 }: {
   picked: readonly Relaunchable[];
-  first: RelaunchMode;
   onClose: () => void;
   onRelaunched: () => void;
 }) {
   const modeId = useId();
-  const [mode, setMode] = useState<RelaunchMode>(first);
+  const settings = useApplySettings();
+  const listed = useNames(picked);
+  // Untouched, the choice follows the settings once they are read.
+  const [chosen, setChosen] = useState<RelaunchMode | null>(null);
+  const mode = chosen ?? defaultMode(settings.data?.review_before_send);
   const [notice, setNotice] = useState<string | null>(null);
   const [done, setDone] = useState<Relaunched | null>(null);
   const relaunch = useRelaunch(
@@ -125,6 +162,13 @@ function Confirmation({
     (one) => one.application.state !== "submit_unknown",
   );
   const batch = batchLine(count);
+  const named = listed.every((row) => row.title !== null);
+  const modeKnown = !anyNew || (settings.data !== undefined && mode !== null);
+  const waits = !named
+    ? `Relaunch ${String(count)} waits until every posting above is named.`
+    : !modeKnown
+      ? `Relaunch ${String(count)} waits until your Application settings are read.`
+      : null;
 
   if (done)
     return (
@@ -141,7 +185,7 @@ function Confirmation({
         </AlertDialogHeader>
         <div role="status" className="flex flex-col gap-2 text-sm">
           <p className="font-medium">{summaryLine(done)}</p>
-          <RefusedList done={done} picked={picked} />
+          <RefusedList done={done} listed={listed} />
         </div>
         <AlertDialogFooter>
           <Button onClick={onClose}>Close</Button>
@@ -164,11 +208,12 @@ function Confirmation({
           <legend id={modeId} className="mb-2 font-medium">
             How the new ones apply
           </legend>
+          <SettingsLine settings={settings} />
           <RadioGroup
             aria-labelledby={modeId}
-            value={mode}
+            value={mode ?? ""}
             onValueChange={(next) => {
-              if (next === "direct" || next === "review") setMode(next);
+              if (next === "direct" || next === "review") setChosen(next);
             }}
             disabled={relaunch.isPending}
           >
@@ -197,8 +242,8 @@ function Confirmation({
         aria-label="Applications to relaunch"
         className="flex flex-col divide-y rounded-lg border text-sm"
       >
-        {picked.map((one) => (
-          <PickedRow key={one.application.id} one={one} />
+        {listed.map((row) => (
+          <PickedRow key={row.one.application.id} row={row} />
         ))}
       </ul>
       {batch ? <p className="text-sm text-muted-foreground">{batch}</p> : null}
@@ -208,18 +253,20 @@ function Confirmation({
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
       ) : null}
+      {waits ? <p className="text-sm text-muted-foreground">{waits}</p> : null}
       <AlertDialogFooter>
         <AlertDialogCancel disabled={relaunch.isPending} onClick={close}>
           Cancel
         </AlertDialogCancel>
         <Button
-          disabled={relaunch.isPending}
+          disabled={relaunch.isPending || waits !== null}
           aria-busy={relaunch.isPending}
           onClick={() => {
             setNotice(null);
             relaunch.mutate({
               ids: picked.map((one) => one.application.id),
-              mode,
+              // Retries alone take no mode: theirs is the one they ran in.
+              mode: mode ?? "review",
             });
           }}
         >
@@ -233,30 +280,58 @@ function Confirmation({
   );
 }
 
-/** Its posting's names: the queue's items carry them; an ended one reads its posting. */
-function useNames(one: Relaunchable) {
-  const job = useJob(one.application.posting_id, {
-    enabled: one.title === null,
-  });
-  return {
-    title: one.title ?? job.data?.title ?? null,
-    company: one.company ?? job.data?.company ?? null,
-    gone: job.isError,
-  };
+/** Where the preselected mode comes from while the settings are not read. */
+function SettingsLine({
+  settings,
+}: {
+  settings: ReturnType<typeof useApplySettings>;
+}) {
+  if (settings.data !== undefined) return null;
+  if (settings.isError)
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
+        Your Application settings could not be read, so no mode is chosen.
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={settings.isFetching}
+          onClick={() => {
+            void settings.refetch();
+          }}
+        >
+          Read them again
+        </Button>
+      </p>
+    );
+  return (
+    <p className="text-muted-foreground">Reading your Application settings.</p>
+  );
 }
 
 /** One application listed: its posting and company, its last end, and the earlier send's line. */
-function PickedRow({ one }: { one: Relaunchable }) {
+function PickedRow({ row }: { row: Listed }) {
+  const { one, title, company, failed } = row;
   const { application } = one;
-  const { title, company, gone } = useNames(one);
   return (
     <li className="flex min-w-0 flex-col gap-0.5 p-3">
       <span className="font-medium [overflow-wrap:anywhere]">
         {title ??
-          (gone ? "A posting no longer in your list" : "Reading the posting")}
+          (failed ? "This posting could not be read" : "Reading the posting")}
       </span>
       {company ? (
         <span className="text-muted-foreground">{company}</span>
+      ) : null}
+      {title === null && failed ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={row.readAgain}
+        >
+          Read it again
+        </Button>
       ) : null}
       <span>{endWord(application)}</span>
       {application.state === "submit_unknown" ? (
@@ -269,30 +344,25 @@ function PickedRow({ one }: { one: Relaunchable }) {
 /** Each application refused, named as the confirmation listed it, with its sentence. */
 function RefusedList({
   done,
-  picked,
+  listed,
 }: {
   done: Relaunched;
-  picked: readonly Relaunchable[];
+  listed: readonly Listed[];
 }) {
   const refused = done.results.filter((result) => !result.started);
   if (refused.length === 0) return null;
-  const listed = new Map(picked.map((one) => [one.application.id, one]));
+  const byId = new Map(listed.map((row) => [row.one.application.id, row]));
   return (
     <ul aria-label="Not relaunched" className="flex flex-col gap-1">
       {refused.map((result) => {
-        const one = listed.get(result.application_id);
+        const row = byId.get(result.application_id);
         return (
           <li key={result.application_id} className="[overflow-wrap:anywhere]">
-            {one ? <RefusedName one={one} /> : "An application"}
+            {row ? nameOf(row) : "An application"}
             {`: ${refusedDetail(result)}`}
           </li>
         );
       })}
     </ul>
   );
-}
-
-function RefusedName({ one }: { one: Relaunchable }) {
-  const { title, company } = useNames(one);
-  return nameOf(title, company);
 }

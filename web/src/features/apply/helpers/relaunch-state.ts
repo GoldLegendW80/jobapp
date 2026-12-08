@@ -81,9 +81,18 @@ export const MODES: Record<RelaunchMode, { label: string; does: string }> = {
   },
 };
 
-/** The mode the confirmation offers first: the person's Application settings. */
-export const defaultMode = (reviewBeforeSend: boolean | undefined) =>
-  reviewBeforeSend === true ? "review" : "direct";
+/**
+ * The mode the confirmation offers first: the person's Application settings, and none while they
+ * are unread, so a setting the page does not know never defaults to sending without review.
+ */
+export const defaultMode = (
+  reviewBeforeSend: boolean | undefined,
+): RelaunchMode | null =>
+  reviewBeforeSend === undefined
+    ? null
+    : reviewBeforeSend
+      ? "review"
+      : "direct";
 
 /** Under each application that may have been sent. */
 export const UNKNOWN_LINE =
