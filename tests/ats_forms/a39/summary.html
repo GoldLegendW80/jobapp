@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Apply: Warehouse Automation Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A39: a two step form whose last step is a review summary: the values typed on step 1, no
+field left, and a Continue that sends everything to /_stub/submit/a39-summary. Its step
+indicator lists a step after the summary ("Sent"), so only the page's structure (no field a
+person writes) tells the review lease that this Continue is the send. -->
+<h1>Warehouse Automation Engineer</h1>
+<ol aria-label="Application steps"><li id="mark1" aria-current="step">About you</li><li id="mark2">Review</li><li>Sent</li></ol>
+<form id="application" aria-label="Application">
+<fieldset id="step1"><legend>About you</legend>
+<label for="full_name">Full name</label><input id="full_name" name="full_name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" required>
+<button type="submit" id="next">Next</button>
+</fieldset>
+<section id="step2" hidden><h2>Review your application</h2>
+<dl><dt>Full name</dt><dd id="said_name"></dd><dt>Email</dt><dd id="said_email"></dd></dl>
+<button type="submit" id="continue">Continue</button>
+</section>
+<p id="problem" role="alert"></p>
+</form>
+<script>
+application.onsubmit = async event => {
+  event.preventDefault();
+  if (!step1.hidden) {
+    said_name.textContent = full_name.value; said_email.textContent = email.value;
+    step1.hidden = true; step2.hidden = false;
+    mark1.removeAttribute("aria-current"); mark2.setAttribute("aria-current", "step");
+    return;
+  }
+  const response = await fetch("/_stub/submit/a39-summary", {method: "POST", body: new FormData(event.currentTarget)});
+  if (response.ok) location.href = "confirmation.html";
+  else problem.textContent = "The application could not be sent.";
+};
+</script></body></html>

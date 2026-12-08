@@ -318,7 +318,8 @@ ENDS = {
 }
 REVIEW_SUBMIT = (
     "Refused: this control may send the application, which only the person's Confirm does. "
-    "When every field and every step before it is filled, call apply_ready with this ref."
+    "When every field and every step before it is filled, call apply_ready with this ref. "
+    "A Next or Continue refused here may be the last step's send: name it the same way."
 )
 REVIEW_EVALUATE = (
     "Refused: browser_evaluate is not available in Review first. Use the other tools; when only "
@@ -390,7 +391,9 @@ says. You answer a message only through your work, or with apply_ask_person when
 
 When your first message has review_first, the person checks what you filled before it is sent:
 fill every field and every step the same way, moving on with each step's Next or Continue, but
-never click the control that sends the application. On the last step, once every field is
+never click the control that sends the application. The app lets a Next or Continue through only
+on a page that shows a later step; one it refuses may send the application, so treat that page
+as the last step. On the last step, once every field is
 filled, call apply_ready with `submit_ref` the ref of that control in your last browser_snapshot,
 and `chosen`. The app then shows the person every field you filled, and its gate clicks that
 control once they confirm. Stop after apply_ready. In review_first, browser_evaluate is not

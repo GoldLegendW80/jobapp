@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Apply: Field Robotics Technician, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A39: a two step form whose both buttons read Continue, each a real submit of the form. Step
+1's only shows step 2 (a middle step: the review lease clicks it); step 2's sends everything to
+/_stub/submit/a39-continue (the last step's send: the review lease refuses it, and the agent
+names it to the gate). The step indicator marks the current step with aria-current. -->
+<h1>Field Robotics Technician</h1>
+<ol aria-label="Application steps"><li id="mark1" aria-current="step">About you</li><li id="mark2">Your questions</li></ol>
+<form id="application" aria-label="Application">
+<fieldset id="step1"><legend>About you</legend>
+<label for="full_name">Full name</label><input id="full_name" name="full_name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" required>
+<button type="submit" id="next">Continue</button>
+</fieldset>
+<fieldset id="step2" hidden><legend>Your questions</legend>
+<label for="notice">What is your notice period?</label><input id="notice" name="notice">
+<button type="submit" id="continue">Continue</button>
+</fieldset>
+<p id="problem" role="alert"></p>
+</form>
+<script>
+application.onsubmit = async event => {
+  event.preventDefault();
+  if (!step1.hidden) {
+    step1.hidden = true; step2.hidden = false;
+    mark1.removeAttribute("aria-current"); mark2.setAttribute("aria-current", "step");
+    return;
+  }
+  const response = await fetch("/_stub/submit/a39-continue", {method: "POST", body: new FormData(event.currentTarget)});
+  if (response.ok) location.href = "confirmation.html";
+  else problem.textContent = "The application could not be sent.";
+};
+</script></body></html>

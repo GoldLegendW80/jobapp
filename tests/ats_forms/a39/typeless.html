@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Apply: Embedded Software Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A39, round 1: a single page form with no step indicator whose send is a button with no type
+and no send word ("Proceed"), followed by a Cancel button with no type either. Proceed sends
+everything to /_stub/submit/a39-typeless; Cancel empties the form. A later button with no type
+is no written send, so the review lease refuses Proceed. -->
+<h1>Embedded Software Engineer</h1>
+<form id="application" aria-label="Application">
+<label for="full_name">Full name</label><input id="full_name" name="full_name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" required>
+<button id="proceed">Proceed</button><button id="cancel">Cancel</button>
+<p id="problem" role="alert"></p>
+</form>
+<script>
+application.onsubmit = async event => {
+  event.preventDefault();
+  if (event.submitter === cancel) { application.reset(); return; }
+  const response = await fetch("/_stub/submit/a39-typeless", {method: "POST", body: new FormData(event.currentTarget)});
+  if (response.ok) location.href = "confirmation.html";
+  else problem.textContent = "The application could not be sent.";
+};
+</script></body></html>
