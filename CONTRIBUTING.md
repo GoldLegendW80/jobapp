@@ -41,9 +41,7 @@ in the job folder that holds this repository (it is not part of the repository).
    name alone (`web/e2e/ingestion-all.config.ts` runs them all). A module adds a journey group of
    its own by adding `web/e2e/<group>-all.config.ts` (a `SPEC_PREFIX` or a `SPECS` array) whose
    header says how to start the group's stack, with no list to edit (issue #279); the group runs
-   with `ops/agent-test.sh --playwright -c e2e/<group>-all.config.ts`. `ci_plan.py journeys`
-   names the groups a change touches (issue #552; its rules are in the comments of
-   `.github/scripts/ci_plan.py`).
+   with `ops/agent-test.sh --playwright -c e2e/<group>-all.config.ts`.
 
    Every step of `ci.yml`
    has an `id` and is listed in `.github/scripts/ci_plan.py`: a new check under its unit in
