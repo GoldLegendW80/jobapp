@@ -2,7 +2,10 @@
 invented multi step forms of tests/ats_forms/a39/, served by the fake ATS forms server. A middle
 step's Continue passes (traced); the last step's Continue that sends, the Continue of a review
 summary and the Continue of a step holding a required consent box are refused `submit_permit`,
-the fake site records nothing, and the gate's click with the capability sends once.
+the fake site records nothing, and the gate's click with the capability sends once. Round 1: the
+same for a last step whose current marker has a sibling that is no step, and for a button with
+no type and no send word that no written send of its form follows; A20's form with no step
+indicator stops at its first Next.
 
 Needs an existing BROWSER_TEST_IMAGE (test_a19_native.py's stack); never builds or pulls one.
 """
@@ -41,6 +44,8 @@ def through_step_one(lease: Lease, form: str) -> str:
         ("continue.html", "a39-continue"),
         ("summary.html", "a39-summary"),
         ("consent.html", "a39-consent"),
+        ("screen-reader.html", "a39-screen-reader"),
+        ("hidden-step.html", "a39-hidden-step"),
     ],
 )
 def test_the_last_step_s_continue_is_the_gate_s_click(
@@ -66,3 +71,59 @@ def test_the_last_step_s_continue_is_the_gate_s_click(
     assert review.tool("browser_wait_for", text="Thank you for applying")["ok"]
     [one] = sent(a19, org)
     assert one["fields"]["email"] == "e2e-a39@example.org", one["fields"]
+
+
+@pytest.mark.parametrize(
+    ("form", "name", "org"),
+    [
+        ("help-link.html", "Continue", "a39-help-link"),
+        ("no-form.html", "Proceed", "a39-no-form"),
+        ("typeless.html", "Proceed", "a39-typeless"),
+    ],
+)
+def test_a_single_page_s_send_is_the_gate_s_click(
+    a19: Any,  # noqa: F811
+    review: Lease,  # noqa: F811
+    form: str,
+    name: str,
+    org: str,
+) -> None:
+    opened = act(review, "browser_navigate", url=BASE + form)
+    assert opened["ok"], opened
+    page = opened["page"]
+    for label, text in (("Full name", "Adaline Example"), ("Email", "e2e-a39@example.org")):
+        typed = act(review, "browser_type", ref=ref(page, "textbox", label), text=text)
+        assert typed["ok"], (label, typed)
+        page = typed["page"]
+    send = ref(page, "button", name)
+    refused = review.tool("browser_click", ref=send)
+    assert refused["error"] == "submit_permit", refused
+    assert sent(a19, org) == []
+    clicked = review.tool("browser_click", review.capability, ref=send, element=name)
+    assert clicked["ok"], clicked
+    assert review.tool("browser_wait_for", text="Thank you for applying")["ok"]
+    [one] = sent(a19, org)
+    assert one["fields"]["email"] == "e2e-a39@example.org", one["fields"]
+
+
+def test_a_form_with_no_step_indicator_stops_at_its_first_next(
+    a19: Any,  # noqa: F811
+    review: Lease,  # noqa: F811
+) -> None:
+    """A20's form as many sites write it (a "Step 1 of 2" legend): its buttons with no type pass
+    before the written Next of the form, the Next itself is the agent's to name, nothing sent."""
+    opened = act(review, "browser_navigate", url=BASE + "no-indicator.html")
+    assert opened["ok"], opened
+    page = opened["page"]
+    for label, text in (("Full name", "Adaline Example"), ("Email", "e2e-a39@example.org")):
+        typed = act(review, "browser_type", ref=ref(page, "textbox", label), text=text)
+        assert typed["ok"], (label, typed)
+        page = typed["page"]
+    for name in ("Add another", "Yes"):
+        done = act(review, "browser_click", ref=ref(page, "button", name))
+        assert done["ok"], (name, done)
+        assert done.get("step_submit") is True, done
+        page = done["page"]
+    refused = review.tool("browser_click", ref=ref(page, "button", "Next"))
+    assert refused["error"] == "submit_permit", refused
+    assert sent(a19, "a39-no-indicator") == []

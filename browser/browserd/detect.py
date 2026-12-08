@@ -314,7 +314,7 @@ FACTS_JS = (
       else if (!box) fields++;
     }
     // Outside any form nothing tells a later send apart: only the step indicator passes there.
-    // `form.elements` leaves out an image input: the form's own buttons and inputs, in page order.
+    // A form's `elements` leaves out an image input: its own buttons and inputs, in page order.
     const after = form ? Array.from(call(document, "querySelectorAll", "button, input")).filter(n => get(n, "form") === form).slice(0, 300) : [];
     const at = after.indexOf(control);
     const sendAfter = at >= 0 && after.slice(at + 1).some(n => sends(n) && visible(n));
@@ -657,8 +657,8 @@ def review_step(facts: Any, *, action: str = "click") -> bool:
     form: the caller marks the result `step_submit`, and the api counts it as a possible send.
 
     A39: the page must show it is no last step (`middle_step`): a step phrase passes only on a
-    page whose step indicator shows a later step, a default submit only before a send of its
-    form; anything else is the send the agent names to the gate (`apply_ready`)."""
+    page whose step indicator shows a later step, a default submit only before a written send of
+    its form; anything else is the send the agent names to the gate (`apply_ready`)."""
     if action != "click" or not isinstance(facts, dict):
         return False
     targets = [facts]
@@ -678,9 +678,11 @@ def middle_step(wizard: Any, *, step: bool) -> bool:
     """A39: the page a click on the review lease leaves is provably no last step, from its
     structure alone (FACTS_JS `wizard`): it still holds a field a person writes (a review
     summary holds none), no required box (a consent), and either its step indicator
-    (`aria-current="step"`) has a later step, or, for a default submit that is no step phrase,
-    a send of its form comes after it. Anything unread fails, so the agent names the control
-    to the gate instead of clicking it."""
+    (`aria-current="step"`) has a later step (a list item after the marked one's, that a person
+    sees), or, for a default submit that is no step phrase, a written send of its form comes
+    after it (a submit or image input, a button whose type attribute says submit, that a person
+    sees; never outside a form). Anything unread fails, so the agent names the control to the
+    gate instead of clicking it."""
     if not isinstance(wizard, dict) or any(key not in wizard for key in WIZARD_KEYS):
         return False
     if wizard["cut"] is not False or wizard["required_boxes"] != 0:
@@ -701,8 +703,8 @@ def middle_step(wizard: Any, *, step: bool) -> bool:
 # A39: and the verbs of apply and send of the languages a posting of the owner's region is in
 # (German, Spanish, Italian, Dutch, Portuguese), which a default submit's name may say alone.
 REVIEW_SEND = CONFIRM_VERBS + PROFILE_STEMS + ("bestatig",) + (
-    "bewerb", "aplic", "solicit", "sollicit", "candidat", "invia", "envia", "verstuur", "verzend",
-    "indien", "submet",
+    "bewerb", "aplic", "solicit", "sollicit", "candidat", "invia", "envia", "verstu", "verzend",
+    "indien", "submet", "reage", "iscriv",
 )  # fmt: skip
 
 

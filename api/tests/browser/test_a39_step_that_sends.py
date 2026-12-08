@@ -44,6 +44,13 @@ SUMMARY = button("Continue", page(fields=0))  # a39/summary.html, step 2: a "Sen
 CONSENT = button("Continue", page(fields=1, required_boxes=1))  # a39/consent.html, step 2
 # The production case: a step phrase on a page with no step indicator at all.
 NO_INDICATOR = button("Continue", page(later_step=False, fields=3))
+# Round 1: last steps whose current marker has a sibling that is no step, read on Chromium: a
+# screen reader span beside the marked span (a39/screen-reader.html), a help link beside the
+# marked link of a div indicator (a39/help-link.html), a later list item a person cannot see
+# (a39/hidden-step.html). The nearest list item has no later list item a person sees.
+SCREEN_READER = button("Continue", page(later_step=False, fields=1))
+HELP_LINK = button("Continue", page(later_step=False))
+HIDDEN_STEP = button("Continue", page(later_step=False, fields=1))
 
 
 @pytest.mark.parametrize(
@@ -55,9 +62,15 @@ NO_INDICATOR = button("Continue", page(later_step=False, fields=3))
         (SUMMARY, False),
         (CONSENT, False),
         (NO_INDICATOR, False),
+        (SCREEN_READER, False),
+        (HELP_LINK, False),
+        (HIDDEN_STEP, False),
     ],
-    ids=["middle", "middle_next", "last_continue", "summary", "consent", "no_indicator"],
-)
+    ids=[
+        "middle", "middle_next", "last_continue", "summary", "consent", "no_indicator",
+        "screen_reader", "help_link", "hidden_step",
+    ],
+)  # fmt: skip
 def test_a_step_act_passes_only_on_a_middle_step(facts: dict[str, Any], passes: bool) -> None:
     assert detect.review_step(facts, action="click") is passes
     lease = tab("apply_review", gate=False)
@@ -78,7 +91,7 @@ def test_a_step_act_passes_only_on_a_middle_step(facts: dict[str, Any], passes: 
 
 def test_one_click_apply_s_lease_is_unchanged() -> None:
     # Its agent sends on the person's click (decisions, 2026-11-05): the capability passes.
-    for facts in (LAST_CONTINUE, SUMMARY, NO_INDICATOR):
+    for facts in (LAST_CONTINUE, SUMMARY, NO_INDICATOR, SCREEN_READER, NO_FORM, TYPELESS):
         assert tab("apply_agent", gate=True).judge(facts, "click", "browser_click") is None
 
 
@@ -94,7 +107,16 @@ def test_every_step_phrase_needs_the_page(phrase: str) -> None:
 
 
 # A default submit with no send word ("Add another", Yes or No, an upload picker), A20's round 1:
-# a middle step, or a send of its form after it on a page that is no last one.
+# a middle step, or a send of its form after it on a page that is no last one. `send_after` is
+# FACTS_JS' read: a later visible submit or image input of the same form, or a later visible
+# button of it whose type attribute is written "submit"; outside any form it is always false.
+# Read on Chromium: a39/no-form.html (no form, a cookie banner's button after it),
+# a39/typeless.html (a Cancel with no type after it), a39/no-indicator.html (a written Next).
+NO_FORM = button("Proceed", page(later_step=False), typed=False, in_form=False)
+TYPELESS = button("Proceed", page(later_step=False), typed=False)
+WRITTEN_NEXT = page(later_step=False, fields=4, send_after=True)
+
+
 @pytest.mark.parametrize(
     ("name", "wizard", "passes"),
     [
@@ -108,6 +130,10 @@ def test_every_step_phrase_needs_the_page(phrase: str) -> None:
         ("Go", page(later_step=False, fields=0, send_after=True), False),
         ("Yes", page(later_step=False, send_after=True, required_boxes=1), False),
         ("Upload", page(send_after=True, cut=True), False),
+        ("Add another", WRITTEN_NEXT, True),  # a39/no-indicator.html, its "Add another"
+        ("Yes", WRITTEN_NEXT, True),
+        ("Proceed", NO_FORM["wizard"], False),
+        ("Proceed", TYPELESS["wizard"], False),
     ],
 )
 def test_a_default_submit_passes_before_a_send_of_its_form(
@@ -115,6 +141,52 @@ def test_a_default_submit_passes_before_a_send_of_its_form(
 ) -> None:
     facts = button(name, wizard, typed=False)
     assert detect.review_step(facts, action="click") is passes
+
+
+def test_only_a_written_send_of_its_own_form_lets_a_default_submit_through() -> None:
+    # The pages of round 1, as FACTS_JS read them: no later written send, so the agent names it.
+    for facts in (NO_FORM, TYPELESS):
+        assert not detect.review_step(facts, action="click")
+        refused = tab("apply_review", gate=False).judge(facts, "click", "browser_click")
+        assert refused is not None
+        assert refused["error"] == "submit_permit"
+    # a39/no-indicator.html: its "Add another" and Yes, a written Next after them, pass traced;
+    # its Next, a step phrase with no step indicator, is refused.
+    for name in ("Add another", "Yes", "No"):
+        lease = tab("apply_review", gate=False)
+        assert lease.judge(button(name, WRITTEN_NEXT, typed=False), "click", "x") is None
+        assert lease.step_submit
+    assert not detect.review_step(button("Next", page(later_step=False, fields=4)), action="click")
+
+
+# A default submit whose name says apply or send in the languages of the owner's region is never
+# a step, whatever its page: REVIEW_SEND refuses it before the page is read.
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Jetzt bewerben", "Bewerben", "Bewerbung", "Aplicar", "Aplicar ahora", "Aplicar agora",
+        "Solicitar", "Solicitar empleo", "Solliciteren", "Nu solliciteren", "Inviare", "Invia",
+        "Invia candidatura", "Inviar", "Enviar", "Enviar solicitud", "Enviar candidatura",
+        "Candidati", "Candidatar-se", "Candidatura", "Versturen", "Verstuur", "Verzenden",
+        "Indienen", "Submeter", "Envía tu candidatura", "Direct reageren", "Reageer", "Iscriviti",
+        "JETZT BEWERBEN", "jetztBewerben", "Aplicar!", "Enviar  ",
+    ],
+)  # fmt: skip
+def test_an_apply_or_send_word_of_the_region_is_never_a_step(name: str) -> None:
+    for wizard in (page(send_after=True), page(later_step=False, send_after=True)):
+        assert not detect.review_step(button(name, wizard, typed=False), action="click"), name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Add another", "Yes", "No", "Ja", "Nein", "Si", "Oui", "Non", "Upload your CV", "Proceed",
+        "OK", "Hinzufuegen", "Anadir otro", "Aggiungi", "Toevoegen", "Ajouter", "Choose file",
+        "Remove", "Edit", "Back",
+    ],
+)  # fmt: skip
+def test_a_default_submit_with_no_such_word_still_passes_on_a_middle_step(name: str) -> None:
+    assert detect.review_step(button(name, page(send_after=True), typed=False), action="click")
 
 
 @pytest.mark.parametrize(
@@ -167,6 +239,12 @@ def test_facts_js_reads_the_page_of_the_act() -> None:
     assert "describe(el, true)" in source
     assert "describe(hit)" in source
     assert "catch (e) { out.wizard = null; }" in source  # a throw reads as unread: refused
+    # Round 1: the later step is a list item, the later send a written one, both seen by a person.
+    assert '"li, [role=listitem]"' in source
+    assert "checkVisibility" in source
+    assert '"[aria-hidden=true]"' in source
+    assert 'call(n, "hasAttribute", "type")' in source
+    assert "const after = form ?" in source
 
 
 def test_the_api_tells_the_agent_a_refused_step_may_be_the_send() -> None:
