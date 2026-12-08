@@ -80,7 +80,7 @@ issues (mail: #63 Google console, #187 the OAuth redirect setting on the Jetson)
 
 Any laptop whose gh account can write to the repository ships: `ops/ship.sh` merges, then
 dispatches the deploy workflow and reads its `JOBAPP-VERIFY` line (owner decision of 2026-12-08,
-CONTRIBUTING.md, Merging); nothing is recorded on the machine. A second machine says on the issue when it starts a builder, so the other does not start a
+CONTRIBUTING.md, steps 6 and 7); nothing is recorded on the machine. A second machine says on the issue when it starts a builder, so the other does not start a
 duplicate.
 
 ## Open pull requests

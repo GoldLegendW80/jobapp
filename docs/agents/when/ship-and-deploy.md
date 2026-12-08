@@ -6,7 +6,7 @@ deploy or operate the Jetson; or your diff touches `ops/ship.sh`, `ops/deploy-ch
 `.github/scripts/`. A reviewer reads it for the same diffs (reviewer.md rule 7). The cases are in
 [lessons/gate-and-ops-tools.md](../lessons/gate-and-ops-tools.md). The mechanics are in
 [orchestration.md](../orchestration.md) (Task lifecycle, Deploy from any machine) and
-CONTRIBUTING.md, Merging. To set up a laptop: `ops/dev-setup.sh` and the runbook
+CONTRIBUTING.md, steps 6 and 7. To set up a laptop: `ops/dev-setup.sh` and the runbook
 `docs/runbooks/develop-new-machine.md`. Journey stacks and Docker address pools are in
 [journeys.md](journeys.md).
 
@@ -15,14 +15,18 @@ CONTRIBUTING.md, Merging. To set up a laptop: `ops/dev-setup.sh` and the runbook
 Shipping is the merge, then the GitHub Actions deploy; nothing runs between the review verdict
 and the merge.
 
-1. `REVIEW VERDICT: APPROVE` with `Head: <sha>` of the pull request's current head.
+1. `REVIEW VERDICT: APPROVE` with `Head: <sha>` of the pull request's current head, by an
+   account with write access (OWNER, MEMBER or COLLABORATOR): the repository is public, and a
+   verdict by anyone else counts for nothing.
 2. `gh pr merge <n> --merge --match-head-commit <sha> --author-email <the no-reply address>`,
    in the order of the dependencies.
 3. `gh workflow run deploy.yml -f ref=<merge sha>`, on the Jetson's own runner.
 4. Read the run's `JOBAPP-VERIFY` line: `result=ok` is a ship.
 
 `ops/ship.sh <pr> ...` does the four for the pull requests it is given, in that order, and stops
-at the first that is not approved on its head.
+at the first that is not approved on its head. Every gh and git call of `ops/ship.sh` and
+`ops/deploy-checked.sh` has a time limit, and so has the deploy as a whole: a call that hangs
+ends in `SHIP: FAIL` with its reason.
 
 ## Commands
 
