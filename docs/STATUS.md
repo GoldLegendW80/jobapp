@@ -46,7 +46,7 @@ Built and merged, by module (task ids of `tasks/<module>/todo.md`):
 
 | Module | Done |
 |---|---|
-| platform | Compose stack, deploy, Tailscale Funnel URL, backups (7 days), the batch gate `ops/local-check.sh`, `ops/deploy-checked.sh`, `ops/ship.sh`, `ops/agent-test.sh`, request body limits, flaky test fixes (W1, W2, W3, first slice of W3b), the harness versioned (#325 for #324: CLAUDE.md, `docs/agents/`, `.claude/` config, `ops/card.sh`, `ops/dev-setup.sh`), the harness permissions (#326: `git -C` forms, `gh api` reads, `.env` shell denies) |
+| platform | Compose stack, deploy, Tailscale Funnel URL, backups (7 days), `ops/deploy-checked.sh`, `ops/ship.sh` (merge, then the GitHub Actions deploy, since 2026-12-08), `ops/agent-test.sh`, request body limits, flaky test fixes (W1, W2, W3, first slice of W3b), the harness versioned (#325 for #324: CLAUDE.md, `docs/agents/`, `.claude/` config, `ops/card.sh`, `ops/dev-setup.sh`), the harness permissions (#326: `git -C` forms, `gh api` reads, `.env` shell denies) |
 | identity | invite only accounts, sessions, throttling, administration |
 | profile | profile editing, export and import, year only dates (P1 to P7) |
 | jobs | postings, the website search of the ticked job websites (the board sweeps were deleted, see below), scoring, map, edit, J8 lock guard; J7 and Checkpoint J wait on the owner: the Jetson runs of `tests/e2e_jobs_jetson.sh` (and its `view` journey), then a schedule check in his browser ([tasks/jobs/todo.md](../tasks/jobs/todo.md), Checkpoint J) |
@@ -78,11 +78,9 @@ issues (mail: #63 Google console, #187 the OAuth redirect setting on the Jetson)
 
 ## Which machine ships
 
-Until #334 merges, the last step of `ops/ship.sh` checks the Jetson over ssh, so the owner's main
-Mac ships. #334 moves that check into the deploy workflow, after which any laptop whose gh account
-can write to the repository will ship. The gate's PASS records live in `.local-check/` of the
-machine that ran the gate (CONTRIBUTING.md, step 6), so that machine deploys the tree it checked.
-A second machine says on the issue when it starts a builder, so the other does not start a
+Any laptop whose gh account can write to the repository ships: `ops/ship.sh` merges, then
+dispatches the deploy workflow and reads its `JOBAPP-VERIFY` line (owner decision of 2026-12-08,
+CONTRIBUTING.md, Merging); nothing is recorded on the machine. A second machine says on the issue when it starts a builder, so the other does not start a
 duplicate.
 
 ## Open pull requests
@@ -100,14 +98,14 @@ A8b, the generic strategy (#332), is being built from the owner's second laptop 
 
 ## PR 604 delivered in parts
 
-The Apply completion draft (#604) was carved into parts, each reviewed and gated alone (plan in
+The Apply completion draft (#604) was carved into parts, each reviewed and merged alone (plan in
 its comment of 2026-10-25): part 1 browser service #680, part 2 Gmail MCP mail transport #681,
 part 3a answers #684, part 3b ATS adapters #685, part 4a Apply core #686, part 4b applications
 by e-mail #687, part 5 Apply myself recovery #688, part 6a LinkedIn Easy Apply #691, part 6b
 Workday, Google Careers and VIE #692, part 6c site profile API #690, part 6d site profile pages
 #689, part 7a saved answers and review screens #710, part 7b the review journeys #711, part 8
 the ledger and the evidence #712. Journey screenshots named in the evidence notes are not
-committed (the gate writes them again on every run); a few of the A18 and saved answers screens
+committed (a run of the journeys writes them again); a few of the A18 and saved answers screens
 are kept.
 
 ## The board and feed engine deleted (this PR)
@@ -129,7 +127,7 @@ now only holds the journey stack's fast start settings.
 ## Next steps, in order
 
 1. **Ship #330 and #333, then review the rest** (#329, #331 and #334 on their new heads): a
-   fresh reviewer for each, then `ops/ship.sh --plan --approved` and `ops/ship.sh <prs>` on the
+   fresh reviewer for each, then `ops/ship.sh --plan <prs>` and `ops/ship.sh <prs>` on the
    machine that ships (above).
 2. **Follow ups on the MVP path**, highest first:
    - #311 Browser B6b: prove the egress refusals and Chromium's sandbox from inside the browser
@@ -137,8 +135,8 @@ now only holds the journey stack's fast start settings.
    - #317 item 4 (the rest of the A5 follow ups), #282 A1 stub bounds;
    - #314 D12, #306 D8, #304 D14, #299 D9, #290 D6 and D7, #291 B3;
    - #264 software WebGL only when a site needs it.
-3. **Platform follow ups:** #293 gate under 7 minutes (rest of W3b), #289 and #287 (ship.sh and
-   registries), #146 local check, #104 flaky tests.
+3. **Platform follow ups:** #104 flaky tests (#293, #289, #287 and #146 lapsed on 2026-12-08:
+   shipping is the merge, then the deploy).
 4. **Apply after the MVP:** the rest of A8 (#245): #331 is the first slice (Lever); the generic
    strategy is #332 (being built, above). Then A9 Apply myself (#246).
 5. **Full auto:** A10 failures, retries and "needs you" (#247), A11 company caps, pacing and the

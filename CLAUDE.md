@@ -25,7 +25,7 @@ whole file.
 | `web/e2e/` | Playwright journeys; a group per `<group>-all.config.ts` |
 | `browser/`, `renderer/`, `caddy/`, `tailscale/` | the browser service (Chromium, browserd), the PDF renderer, the proxy, the public URL |
 | `compose.yml`, `compose.mac.yml`, `compose.dev.yml` | the stack; add `compose.mac.yml` on an Apple silicon Mac (docs/runbooks/development-on-the-mac.md, Apple silicon) |
-| `ops/` | the gate, ship, deploy and helper scripts (below) |
+| `ops/` | the ship, deploy and helper scripts (below) |
 | `deploy.sh`, `.github/workflows/deploy.yml`, `ops.yml` | deploy to and operate the Jetson (`ops/deploy-checked.sh` and `ops/remote.sh` dispatch the workflows) |
 | `tests/*.sh` | shell tests of the scripts, each run by a step of `.github/workflows/ci.yml` |
 | `CAPABILITY-MAP.md`, `SPEC-<module>.md` | the modules and their specs |
@@ -69,20 +69,21 @@ pre-commit run --files <changed files>              # with the secret scan
 ops/card.sh <issue url> doing <module> now           # the card of a task you start
 ```
 
-`uv` needs `--native-tls` on a network that intercepts TLS. To gate, ship, deploy, operate the
-Jetson or set up a laptop, or when your diff touches `ops/`, `deploy.sh` or `.github/`: read
-[docs/agents/when/gate-and-ship.md](docs/agents/when/gate-and-ship.md) first.
+`uv` needs `--native-tls` on a network that intercepts TLS. To ship, deploy, operate the Jetson
+or set up a laptop, or when your diff touches `ops/`, `deploy.sh` or `.github/`: read
+[docs/agents/when/ship-and-deploy.md](docs/agents/when/ship-and-deploy.md) first.
 
 ## How work flows
 
 There is no CI per pull request. One task = one issue = one branch `<module>/<task-id>-<slug>` =
 one pull request with `Closes #<n>` (and `Depends on #<n>` on line 1 when needed). A fresh
 reviewer posts `REVIEW VERDICT: APPROVE|REQUEST CHANGES` with a `Head: <sha>` line as a review
-comment; a fresh fix agent addresses blockers; a re-check confirms. `ops/ship.sh` gates the
-approved batch, merges and deploys.
+comment; a fresh fix agent addresses blockers; a re-check confirms. Shipping is the merge, then
+the GitHub Actions deploy (owner, 2026-12-08): `ops/ship.sh` merges the approved pull requests
+and dispatches `deploy.yml`, whose `JOBAPP-VERIFY` line says how the Jetson is.
 
 Docs: `docs/agents/` (`orchestration.md` for the orchestrator, with the subagents and slash
 commands; `implementer.md`, `reviewer.md`, `shared-rules.md` and `review-checklist.md`, mined from
 512 reviews of 242 pull requests, for the agents; `when/`, read only when a trigger line says so;
-`lessons/`), [CONTRIBUTING.md](CONTRIBUTING.md) (the merge rule, the gate, migrations),
+`lessons/`), [CONTRIBUTING.md](CONTRIBUTING.md) (the merge rule, the deploy, migrations),
 [README.md](README.md) (what the app is, the runbooks of `docs/runbooks/`).

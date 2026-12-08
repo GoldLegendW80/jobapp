@@ -13,8 +13,8 @@ Subagents: `.claude/agents/implementer.md` and `.claude/agents/reviewer.md`. Sla
 
 Rules for the subagents: [implementer.md](implementer.md), [reviewer.md](reviewer.md),
 [shared-rules.md](shared-rules.md), [review-checklist.md](review-checklist.md); the situational
-ones are in `when/`. Merge and deploy mechanics: CONTRIBUTING.md, steps 4 to 7 (and
-[when/gate-and-ship.md](when/gate-and-ship.md)). Owner decisions: [../decisions.md](../decisions.md).
+ones are in `when/`. Merge and deploy mechanics: CONTRIBUTING.md, Merging (and
+[when/ship-and-deploy.md](when/ship-and-deploy.md)). Owner decisions: [../decisions.md](../decisions.md).
 
 ## Task lifecycle
 
@@ -46,15 +46,15 @@ ones are in `when/`. Merge and deploy mechanics: CONTRIBUTING.md, steps 4 to 7 (
    `REVIEW VERDICT: APPROVE` and `Head: <new sha>`, followed by "Orchestrator note." and exactly
    what changed since the reviewed head and what was run. Anything beyond mechanical goes back to
    a re-check.
-9. **Ship.** `ops/ship.sh --plan --approved` shows the batch, the order and the gate;
-   `ops/ship.sh <prs in order>` (or `--approved`) runs the gate on the merged batch, merges,
-   deploys the checked tree and checks the Jetson. The last line is `SHIP: OK` or
-   `SHIP: FAIL <reason>`. Ship when few agents run tests (see Parallelism). No ssh anywhere in
+9. **Ship** (owner, 2026-12-08: merge, then the GitHub Actions deploy). `ops/ship.sh --plan <prs
+   in order>` shows the merges; `ops/ship.sh <prs in order>` merges each one at its approved head
+   with the no-reply author, dispatches `deploy.yml` on the last merge commit and reads its
+   `JOBAPP-VERIFY` line. The last line is `SHIP: OK` or `SHIP: FAIL <reason>`. No ssh anywhere in
    this (owner, 2026-10-15): see "Deploy from any machine" below.
 10. **After.** Follow ups from the review files become issues with cards; the merged branch's
     worktree is removed (`git worktree remove .claude/worktrees/<name>`), its scratch images
     removed by tag; [../STATUS.md](../STATUS.md) gets the new state; the reflector pass (below)
-    adds the batch's lessons.
+    adds the shipped pull requests' lessons.
 
 ## The board (issue #500)
 
@@ -71,8 +71,8 @@ own (the sync archives it); one that closes no issue keeps its card.
 | Building | an agent started it (`ops/card.sh <issue url> doing <module> now`), or its pull request is a draft |
 | In review | its pull request has no verdict yet |
 | Fix & re-check | the latest verdict asks for changes, or a commit came after the approval |
-| Approved | approved on its current head, waits for the gate |
-| Gating | in the batch `ops/ship.sh` is checking (`.local-check/ship.lock/batch`) |
+| Approved | approved on its current head, waits for the merge |
+| Gating | named by `--gating` of the sync (no script fills it since 2026-12-08) |
 | Merged | on main, not in the deployed commit yet |
 | Live | in the commit the Jetson runs (the `JOBAPP-VERIFY commit=` of the last deploy) |
 | Dropped | closed as not planned, or its pull request closed unmerged |
@@ -80,8 +80,7 @@ own (the sync archives it); one that closes no issue keeps its card.
 
 What moves a card: `ops/board-sync.py --apply`, which computes every column from GitHub facts
 only (labels, bodies, pull request states, `REVIEW VERDICT` reviews and their heads, the last
-deploy run), so it is safe to repeat. `ops/ship.sh` runs it at the start of the gate, after the
-merges and after the deploy; a failed sync prints one line and never fails the ship. Building is
+deploy run), so it is safe to repeat; run it after a ship. Building is
 the one fact GitHub does not hold, which is why agents run `ops/card.sh ... doing` when they
 start: the sync keeps Building until a pull request exists. The Module field comes from the title
 (`A5 ...` is apply, `O4 ...` opportunities), else the lane label. Every sync, dry or not, writes
@@ -93,10 +92,8 @@ options with the list of the script, once, when that list changes.
 
 - The orchestrator may run on any laptop with Docker and a gh account with write access and the
   scope `workflow` (the owner's or a collaborator's with write). Nothing needs ssh to the Jetson.
-- The gate is local: each machine gates its own batch, and its PASS record lives in
-  `.local-check/` of that checkout only. `ops/ship.sh` gates, merges and deploys in one go; a
-  laptop that did not run the gate cannot `ops/deploy-checked.sh` that tree until it runs
-  `ops/local-check.sh` on main itself.
+- Any machine with that access ships: `ops/ship.sh` merges and deploys in one go, and
+  `ops/deploy-checked.sh` deploys any commit of main; nothing is recorded on the machine.
 - The Jetson's state after a deploy is the run's `JOBAPP-VERIFY` line (`ops/jetson-verify.sh`, the
   last step of `deploy.yml`), which `ops/ship.sh` reads through `ops/deploy-checked.sh`. At any
   other time: `ops/remote.sh status`. A `SHIP: FAIL` that names figures is read from that line.
@@ -114,7 +111,7 @@ options with the list of the script, once, when that list changes.
 `.claude/settings.json` is versioned and has three tiers. **Allow** holds the read only and test
 commands, `worktree add .claude/worktrees/*`, and read only `gh api` GETs on
 this repository's pulls and issues (the review verdict reads). **Ask** holds what changes shared
-state: a merge, the gate, a deploy, `ssh jetson`, and the full `ops/dev-setup.sh` run (with `--jetson`
+state: a merge, a deploy, `ssh jetson`, and the full `ops/dev-setup.sh` run (with `--jetson`
 it calls `ssh jetson true`; only `--skip-jetson` is allowed). **Deny** wins over allow: force pushes, hook
 bypasses, `gh api` with a write method or body (`-X`, `--method`, `-f`, `-F`, `--field`,
 `--input`), and every way to read or change the secret files `.env`, `.env.jetson`, `.env.local`,
@@ -135,19 +132,15 @@ blocks legitimate work is fixed in this file by a pull request, never bypassed.
 - **Sonnet:** small work (review follow ups, flaky tests, docs and plan edits, S tickets), every
   re-check, and reviews of docs only pull requests.
 
-## Parallelism and the gate
+## Parallelism
 
 - Three to four agents at once, reviewers included (owner, 2026-10-13). More agents do not give
   more tickets a day: they reach the session limit sooner and then nothing runs.
 - At most two agents that run heavy test stacks or build images at the same time.
-- The gate (`ops/local-check.sh`, through `ops/ship.sh`) needs a quiet machine: start it when the
-  last pytest running agent hands back, and start the next re-checks after it, not before. Agents
-  that only read (reviews of docs, planners) are fine beside it. `ops/agent-test.sh` lowers what
-  agents run, but a gate beside two `pytest -n 4` runs still doubled in time and failed on load.
-- To see whether a gate runs, test for the folder `.local-check/lock` in the main checkout.
-  `ps` and `pgrep -f` gave agents wrong answers (a filtering shell proxy, the caller's own shell).
-- Before a gate, free disk must stay above 12 GiB for the whole run (it uses about 3): start
-  with 16 or more. Free your own leftovers first (merged worktrees, scratch image tags,
+  `ops/agent-test.sh` lowers what agents run, but two `pytest -n 4` runs side by side still
+  doubled in time and failed on load.
+- Keep free disk above 12 GiB while stacks and images build: start with 16 or more. Free your
+  own leftovers first (merged worktrees, scratch image tags,
   `uv cache prune`, `pnpm store prune`); clearing shared caches or anything not created by the
   build needs the owner's yes each time.
 
@@ -203,7 +196,7 @@ Read first: docs/agents/reviewer.md (follow it exactly) and docs/agents/review-c
 Spec: the section "<task id>" of tasks/<module>/todo.md and SPEC-<module>.md <sections>.
 Decisions: <headings of docs/decisions.md besides "Standing rules": the module's and the other
 modules' the pull request touches>.
-Known points: <files changed outside the owned ones, gate changes, what the author left open>.
+Known points: <files changed outside the owned ones, ship path changes, what the author left open>.
 Post the verdict as a review comment in the format of reviewer.md. Hand back as reviewer.md says.
 ```
 
@@ -235,9 +228,9 @@ Post the verdict in the format of reviewer.md, with the Head line of the current
 ## Reflector pass after each ship
 
 The harness learns from its own reviews: harness2's harnessing level recursion, done by hand
-([lessons/INDEX.md](lessons/INDEX.md)). After each `SHIP: OK`, before the next batch starts:
+([lessons/INDEX.md](lessons/INDEX.md)). After each `SHIP: OK`, before the next ship:
 
-- Spawn one fresh agent (Sonnet; Opus when a pull request of the batch needed three or more
+- Spawn one fresh agent (Sonnet; Opus when a shipped pull request needed three or more
   rounds) with the merged pull request numbers and "Follow the reflector pass of
   docs/agents/lessons/INDEX.md". It reads only those pull requests' verdicts, Round commits and
   bodies, appends their rows to the ledger, files each blocking item under its family with an
@@ -245,27 +238,26 @@ The harness learns from its own reviews: harness2's harnessing level recursion, 
   keeping the always on files from growing (detail goes to a `when/` file with a trigger line;
   the figures of "Context per start" in lessons/INDEX.md are the budget).
 - It commits on a branch `claude/lessons-<date>` in its own worktree and hands back; the
-  orchestrator opens the docs pull request, reviewed on Sonnet, and ships it with the next batch.
-- A batch without a REQUEST CHANGES round only adds its ledger rows: fold it into the next pass.
+  orchestrator opens the docs pull request, reviewed on Sonnet, and ships it with the next ship.
+- A ship without a REQUEST CHANGES round only adds its ledger rows: fold it into the next pass.
 - Cost: one session of about 20 to 30 turns over 40 to 70k tokens of context (a pull request
   brings about 14k characters of verdicts and body; then the touched family files and the
   checklist), about 1 to 2 M tokens in the units of Token economy: the low end of one fresh
   reviewer, well under one implementer run, plus the Sonnet review of a docs pull request. No
-  Docker and no tests, so it may run beside the gate.
+  Docker and no tests, so it may run beside any other agent.
 - Every 10 to 15 shipped pull requests, compare the ledger with the baseline of
   lessons/INDEX.md (blocking items per first review, fix rounds per pull request, rounds per
   family), measure "Context per start" again, and write both comparisons there.
 
 ## Lessons learned
 
-- **Load flakes.** A gate run beside agents running pytest took twice as long and failed on load
-  only tests (pool timeouts, hook time limits). The gate retries a failed batch once
-  (`ops/ship.sh` names the first failure flaky when the rerun passes), and flaky tests are made
-  deterministic rather than retried forever (issue #293). Before blaming load, check `uptime`
-  for leftover processes: orphaned CPU loops of one reviewer once broke two gates.
+- **Load flakes.** A test run beside agents running pytest took twice as long and failed on load
+  only tests (pool timeouts, hook time limits). Flaky tests are made deterministic rather than
+  retried forever (issue #293). Before blaming load, check `uptime` for leftover processes:
+  orphaned CPU loops of one reviewer once broke two full test runs.
 - **A journey that has never run hides most of its bugs.** The lesson, with the one on Docker
   address pools, moved to [when/journeys.md](when/journeys.md) on 2026-10-29: read it before you
-  gate a batch with journeys or change the stack code of the gate.
+  run or change a journey or its stack.
 - **Run the whole module, not your own files.** With no CI per pull request, an approved change
   broke older tests and journeys that still stated the previous behaviour. Every brief demands
   the whole test folder of the module and a grep for assertions of the changed behaviour.
@@ -281,17 +273,14 @@ The harness learns from its own reviews: harness2's harnessing level recursion, 
   image with `python -X faulthandler`.
 - **bash 3.2 (macOS `/bin/bash`)** and **Docker address pools**: moved on 2026-10-29 to
   [when/shell-scripts.md](when/shell-scripts.md) (read it before you change a shell script) and
-  [when/journeys.md](when/journeys.md) (read it before you gate a batch with journeys or change
-  the stack code of the gate).
+  [when/journeys.md](when/journeys.md) (read it before you run or change a journey or its
+  stack).
 - **The session limit cuts every running agent at once.** Their worktrees survive. After the
   reset, check each worktree for uncommitted or unpushed work, then start fresh agents from the
   pushed state (never resume). Briefs demand a work in progress push within the first hour.
 - **A reviewer's push can be refused** by the session's permission classifier. The reviewer then
   lists the exact edit under "Fixups for the fix agent", and the fix agent or the orchestrator
   (as an orchestrator note) applies it.
-- **A change of the gate runs with its own script.** `ops/local-check.sh` from the main checkout
-  is main's version, so a pull request that changes it is gated with its own copy from a detached
-  worktree; `ops/ship.sh` does this by itself and ships such a pull request first in its batch.
 - **Never merge while a real run is in progress on the Jetson:** the deploy restarts the worker.
 - **Shared files:** an agent once deleted the orchestrator's board helper. Agents work only in
   their own worktree and files; the helpers now live in the repository (`ops/card.sh`).

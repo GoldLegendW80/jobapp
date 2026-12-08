@@ -20,8 +20,8 @@ config main gained, #302), no secrets in the diff, no real personal data in fixt
 3. **Merge `origin/main` last, then rerun the typecheck and the whole module on the merged tree.**
    (MERGE) `when/every-pull-request.md`.
 4. **Walk every unhappy path to the state it leaves.** (FAIL) `when/state-and-approval.md`.
-5. **Gate and ops tools: bound every external call, widen when unsure, survive a kill.** (OPS)
-   `when/gate-and-ship.md` and `when/shell-scripts.md`.
+5. **Ops tools: bound every external call, widen when unsure, survive a kill.** (OPS)
+   `when/ship-and-deploy.md` and `when/shell-scripts.md`.
 6. **Bound every untrusted input, and let one bad item fail alone.** (HOST)
    `when/untrusted-input.md`.
 7. **Read addresses, HTML and CSS the way their consumer does.** (DIFF) `when/untrusted-input.md`.

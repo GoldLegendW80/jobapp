@@ -12,7 +12,7 @@ The runbooks are in `docs/runbooks/`, one file per topic. Pick the file by the l
 | [deploy-from-any-machine.md](docs/runbooks/deploy-from-any-machine.md) | Deploying and operating the Jetson through GitHub Actions, no ssh | Before any deploy or remote operation |
 | [development-on-the-mac.md](docs/runbooks/development-on-the-mac.md) | Running the stack on an Apple silicon Mac, `OPENSSL_armcap=0` | Running the app locally on the Mac |
 | [deploy-to-the-jetson.md](docs/runbooks/deploy-to-the-jetson.md) | `./deploy.sh` on the Jetson and its commands | Deploying or operating the Jetson by hand |
-| [continuous-delivery.md](docs/runbooks/continuous-delivery.md) | The batch check, deploy on demand, migrations, rollback, Docker socket security | Changing the gate, the workflows or a migration |
+| [continuous-delivery.md](docs/runbooks/continuous-delivery.md) | Merge then deploy on demand, migrations, rollback, Docker socket security | Changing the ship path, the workflows or a migration |
 | [ci-run.md](docs/runbooks/ci-run.md) | The three jobs of a `ci.yml` run, timings, the plan, the secret scan | Changing `ci.yml` or `ci_plan.py`, or reading a CI run |
 | [ci-runners-mac.md](docs/runbooks/ci-runners-mac.md) | The optional CI runners on the Mac (`ops/ci-runners.sh`) | Starting, updating or debugging the runners |
 | [public-url.md](docs/runbooks/public-url.md) | Tailscale Funnel, headers, request limits, the quick tunnel fallback | Anything about the public URL, Caddy or request limits |
@@ -33,7 +33,7 @@ The runbooks are in `docs/runbooks/`, one file per topic. Pick the file by the l
 - [CLAUDE.md](CLAUDE.md): the entry point for Claude Code and for anyone picking up the build; it links [docs/STATUS.md](docs/STATUS.md), [docs/decisions.md](docs/decisions.md) and the agents' rules in `docs/agents/`.
 - [CAPABILITY-MAP.md](CAPABILITY-MAP.md): the modules, their dependencies and the build order.
 - [SPEC-platform.md](SPEC-platform.md): the platform module (Compose stack, deploy, public URL through Tailscale Funnel), built first.
-- [CONTRIBUTING.md](CONTRIBUTING.md): branches, pull requests, review, the batch check on the Mac and the deploy of a checked tree, started by hand.
+- [CONTRIBUTING.md](CONTRIBUTING.md): branches, pull requests, review, the merge and the deploy of a merged commit, started by hand.
 - [tasks/plan.md](tasks/plan.md) and [tasks/todo.md](tasks/todo.md): the implementation plan and task list of the current module.
 
 ## Setup
