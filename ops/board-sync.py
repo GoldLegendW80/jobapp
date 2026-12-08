@@ -429,8 +429,8 @@ def running(pid: int) -> bool:
 
 
 def read_batch(path: str) -> set[int]:
-    """The pull request numbers of the batch file ops/ship.sh writes (none when it is absent, or
-    when the pid file next to it names no running process: the lock of a killed ship)."""
+    """The pull request numbers of a batch file, which no script writes since 2026-12-08 (none
+    when it is absent, or when the pid file next to it names no running process)."""
     try:
         with open(os.path.join(os.path.dirname(path), "pid")) as f:
             pid = int(f.read().strip())

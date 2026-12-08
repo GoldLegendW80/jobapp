@@ -3,10 +3,11 @@ description: Ship approved pull requests to production with ops/ship.sh (plan fi
 argument-hint: <pr numbers in order>
 ---
 
-Ship $ARGUMENTS, as CONTRIBUTING.md (Merging) describes: merge, then the GitHub Actions deploy.
+Ship $ARGUMENTS, as CONTRIBUTING.md (steps 6 and 7) describes: merge, then the GitHub Actions deploy.
 
-1. Each pull request has `REVIEW VERDICT: APPROVE` on its current head, and its dependencies are
-   merged or named before it.
+1. Each pull request has `REVIEW VERDICT: APPROVE` on its current head, by an account with write
+   access (a verdict by any other account is ignored), and its dependencies are merged or named
+   before it.
 2. `ops/ship.sh --plan <prs>`: show the merges, their order, the pinned heads and the author.
 3. `ops/ship.sh <prs>` from the main checkout: it merges each one with
    `gh pr merge --merge --match-head-commit <head> --author-email <no-reply>`, then runs

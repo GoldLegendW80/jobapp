@@ -346,7 +346,7 @@ def test_a_connection_that_ends_on_another_machine_is_refused_before_any_stateme
         ({}, False),
         ({"MEASURE_LIVE": "1"}, True),
         ({"MEASURE_LIVE": "1", "CI": ""}, True),
-        ({"MEASURE_LIVE": "1", "CI": "true"}, False),  # the gate exports CI=true
+        ({"MEASURE_LIVE": "1", "CI": "true"}, False),  # CI exports CI=true
         ({"MEASURE_LIVE": "1", "CI": "false"}, False),  # any value of CI: fail closed
         ({"MEASURE_LIVE": "0"}, False),
         ({"MEASURE_LIVE": "true"}, False),

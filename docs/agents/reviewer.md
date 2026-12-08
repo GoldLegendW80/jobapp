@@ -80,7 +80,7 @@ Head: <full 40 character sha>      <- the head AFTER your own fixup commits
    or what the secret scan goes by (a `.gitleaks.toml` or `.gitleaksignore` when one is added, a
    new `gitleaks:allow`, `.github/scripts/secret_scan.sh`, the gitleaks block of
    `.pre-commit-config.yaml`) changes how code reaches production: read it as such
-   (CONTRIBUTING.md, Merging).
+   (CONTRIBUTING.md, steps 6 and 7).
 
 ## Hand back
 
