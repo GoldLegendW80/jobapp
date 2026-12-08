@@ -33,5 +33,5 @@ def pytest_configure(config: pytest.Config) -> None:
     if asked > MAX_JOBS:
         raise pytest.UsageError(
             f"ops/agent-test.sh: {asked} pytest workers asked for, "
-            f"at most -n {MAX_JOBS} beside the merge gate"
+            f"at most -n {MAX_JOBS} beside other agents"
         )

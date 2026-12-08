@@ -1427,7 +1427,7 @@ jobs:
 
 
 class JourneysTest(unittest.TestCase):
-    """`ci_plan.py journeys`: the journey groups of the batch check that a set of changed files
+    """`ci_plan.py journeys`: the journey groups that a set of changed files
     touches (issue #552), on made-up trees and on this repository."""
 
     GROUPS = (

@@ -27,7 +27,7 @@ const shots = makeShots("jobs-j3", "jobs");
  *
  * Two data modes:
  * - default: the job folder of E2E_JOBS_DATA (default ../data next to the app folder, Harald's;
- *   the gate gives the folder .github/scripts/synthetic_jobs.py writes) is converted on the Mac
+ *   CI gives the folder .github/scripts/synthetic_jobs.py writes) is converted on the Mac
  *   and imported with the CLI in the api container, as `./deploy.sh jobs import` does.
  *   E2E_JOBS_FILE skips the conversion and imports an already converted document. On a scratch
  *   Compose project:

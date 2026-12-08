@@ -59,7 +59,7 @@ Built and merged, by module (task ids of `tasks/<module>/todo.md`):
 
 The MVP (one click apply, see [decisions.md](decisions.md)) is code complete: its full journey
 (documents, fill on fake Greenhouse and Ashby, the person answers, approve, gate, submit) passes
-in the gate. It goes live for real postings once the browser runs on the Jetson.
+in its journeys. It goes live for real postings once the browser runs on the Jetson.
 
 ## The owner's pending action
 

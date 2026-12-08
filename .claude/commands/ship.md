@@ -8,7 +8,7 @@ Ship $ARGUMENTS, as CONTRIBUTING.md (Merging) describes: merge, then the GitHub 
 1. Each pull request has `REVIEW VERDICT: APPROVE` on its current head, and its dependencies are
    merged or named before it.
 2. `ops/ship.sh --plan <prs>`: show the merges, their order, the pinned heads and the author.
-3. `ops/ship.sh <prs>` from a clean checkout of `main`: it merges each one with
+3. `ops/ship.sh <prs>` from the main checkout: it merges each one with
    `gh pr merge --merge --match-head-commit <head> --author-email <no-reply>`, then runs
    `ops/deploy-checked.sh <merge commit>`, which dispatches `deploy.yml` and prints its
    `JOBAPP-VERIFY` line. Run it once, in the foreground.

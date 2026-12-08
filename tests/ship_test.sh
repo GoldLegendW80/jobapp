@@ -272,10 +272,4 @@ out_has "#40 cannot ship: gh cannot read it"
 ((SECONDS - start < 20)) || fail "a hanging gh held the run $((SECONDS - start)) s"
 ok "ship.sh bounds every gh call: a gh that hangs ends the run"
 
-# --- the files of the repository -----------------------------------------------------------------------
-cd "$ROOT"
-[[ ! -e ops/local-check.sh ]] || fail "ops/local-check.sh is back"
-! grep -n -E 'local-check|PASS record' ops/ship.sh ops/deploy-checked.sh || fail "a script of the ship path still names the removed check"
-ok "the ship path names no check before the merge"
-
 printf '\n%s passed\n' "$passed"

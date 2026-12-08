@@ -27,8 +27,8 @@
 #             its own
 # The run is green when the three are: no job has a condition or waits for another, so none can
 # be skipped, and a failed one fails the run. There is no fourth job to sum them up: a job
-# created when the three end queues behind every job other runs queued meanwhile (the gate of
-# run 38078877905 waited 8 minutes for a runner to do 7 seconds of work).
+# created when the three end queues behind every job other runs queued meanwhile (the summary job
+# of run 38078877905 waited 8 minutes for a runner to do 7 seconds of work).
 # Why three: a job costs about 25 s before its first test (set up, checkout, tools, install) and
 # GitHub starts queued jobs in no particular order, so eleven jobs on three runners paid that
 # cost eleven times and let short jobs start before long ones (run 38072303967: 22.8 minutes of
