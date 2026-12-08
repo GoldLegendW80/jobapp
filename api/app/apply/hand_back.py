@@ -62,6 +62,7 @@ FIELD_ROLES = frozenset(
 )
 UNSENT_ENDS = frozenset({State.failed, State.blocked, State.posting_closed})
 _REF = re.compile(r"\[ref=[a-z0-9]+\]")
+_QUOTED = re.compile(r"^(?P<indent>\s*)- '(?P<body>(?:[^']|'')*)'")
 
 
 def fields(page: str) -> set[tuple[str, str]]:
@@ -70,6 +71,9 @@ def fields(page: str) -> set[tuple[str, str]]:
 
     found: set[tuple[str, str]] = set()
     for line in page.splitlines():
+        if quoted := _QUOTED.match(line):
+            # A name holding ": " is written as a YAML string: `- 'textbox "A: b" [ref=e5]'`.
+            line = quoted["indent"] + "- " + quoted["body"].replace("''", "'")
         hit = _LINE.match(line)
         if hit is None or hit["role"] not in FIELD_ROLES or "[disabled" in line:
             continue
@@ -157,7 +161,8 @@ def give(
     if not why and done >= HAND_BACKS_MAX:
         why = "bound"
     if why:
-        run._event(db, application, NO_STEP, now, why=why, hand_backs=done)
+        if why != "confirmation":
+            run._event(db, application, NO_STEP, now, why=why, hand_backs=done)
         return "kept"
     states.move(application, State.filling, now, gate_step=True)
     application.needs = None
