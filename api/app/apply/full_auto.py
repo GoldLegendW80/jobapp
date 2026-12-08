@@ -353,8 +353,16 @@ def _moved_back(db: Session, application: Application) -> Authorisation | None:
 
 def before_gate(db: Session, application: Application, now: datetime) -> str | None:
     """The refusals `decide` makes before the gate's own: the Like decided once already, too old,
-    or Full auto off since before it. The check by model reads them too, to spare its call."""
-    if _decided(db, application) and _moved_back(db, application) is None:
+    or Full auto off since before it. The check by model reads them too, to spare its call. A
+    Like decided once more for each click of the gate handed back to the agent (A41,
+    `hand_back.decides_again`): that click led to a further step, the form is not sent yet."""
+    from app.apply import hand_back
+
+    if (
+        _decided(db, application)
+        and _moved_back(db, application) is None
+        and not hand_back.decides_again(db, application)
+    ):
         return "authorisation_used"
     if now >= application.created_at + LIKE_VALID:
         return "authorisation_expired"

@@ -500,8 +500,10 @@ def decide(
     ).scalar_one()
 
     def refused(code: str) -> Decision:
-        if code not in KEEP:
-            to = State.posting_closed if code == "posting_closed" else State.blocked
+        from app.apply import hand_back
+
+        to = State.posting_closed if code == "posting_closed" else State.blocked
+        if code not in KEEP and hand_back.kept_unknown(db, application, to, code, now) is None:
             states.move(application, to, now)
             application.error_code = code
         elif (
