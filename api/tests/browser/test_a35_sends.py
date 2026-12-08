@@ -298,8 +298,11 @@ def test_another_lease_is_never_watched() -> None:
 # The review lease's step button: a name with a word of another script, a symbol or a hidden mark
 # is not a step, whatever the fold makes of it (the third review of #954).
 def facts(name: str, typed: bool = True) -> dict[str, Any]:
+    # A39: on a middle step's page (a later step in its indicator), so the names alone decide.
+    wizard = {"later_step": True, "fields": 1, "required_boxes": 0, "send_after": False,
+              "cut": False}  # fmt: skip
     return {"tag": "button", "type": "submit" if typed else "", "typed": typed, "role": "",
-            "names": [name]}  # fmt: skip
+            "names": [name], "wizard": wizard}  # fmt: skip
 
 
 @pytest.mark.parametrize(
