@@ -1018,15 +1018,16 @@ def make_handler(stub: Stub) -> type[BaseHTTPRequestHandler]:
         def _board(self, ats: str, org: str, job: str, variant: str) -> None:
             """A job board's listing of a catalogue posting (board/listing.html): its Apply link
             names the posting's fake form (`link`), or its Apply button has no address and opens
-            the form by script only (`button`)."""
+            the form by script only (`button`). The form is the plain variant: what any
+            profile with its documents answers, so one click Apply can send it."""
             found = POSTINGS.get(ats, {}).get(org, {}).get(job)
             if found is None or variant not in ("link", "button"):
                 return self._html(404, page("Not found", "<h1>Not found</h1>"))
             company, title, location = found
             form = (
-                f"/ashby/{org}/{job}/application"
+                f"/ashby/{org}/{job}--plain/application"
                 if ats == "ashby"
-                else f"/greenhouse/{org}/jobs/{job}"
+                else f"/greenhouse/{org}/jobs/{job}--plain"
             )
             apply = (
                 f'<a href="{esc(form)}">Apply now</a>'

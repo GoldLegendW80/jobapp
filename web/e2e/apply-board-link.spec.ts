@@ -144,7 +144,7 @@ test("a listing's Apply link leads to the employer's form, sent exactly once", a
   // The first fill reads the listing and queues the employer's form; the next fills and sends.
   await expect
     .poll(async () => (await latest(job)).form_url, { timeout: FILL_MS })
-    .toBe(`${STACK_FORMS}/greenhouse/northwind-labs/jobs/${JOB}`);
+    .toBe(`${STACK_FORMS}/greenhouse/northwind-labs/jobs/${JOB}--plain`);
   await expect(
     section.getByRole("status").filter({ hasText: /^Sent\./ }),
   ).toBeVisible({ timeout: FILL_MS + SEND_MS });
