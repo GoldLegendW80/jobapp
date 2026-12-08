@@ -445,6 +445,73 @@ export const ConfirmWhatTheAppCouldNotSee: Story = {
   },
 };
 
+/** What did not go through lately: two failed, one a guardrail stopped, one the person cancelled, beside one sent. */
+const failedLately = () => [
+  application(11, "failed", 0, {
+    mode: "direct",
+    error_code: "agent_failed",
+    updated_at: "2026-12-06T10:20:00Z",
+  }),
+  application(12, "failed", 1, {
+    mode: "direct",
+    error_code: "anthropic_busy",
+    updated_at: "2026-12-06T09:02:00Z",
+  }),
+  application(13, "blocked", 2, {
+    error_code: "documents_not_written",
+    updated_at: "2026-12-05T17:45:00Z",
+  }),
+  application(14, "cancelled", 3, {
+    error_code: "cancelled_by_person",
+    updated_at: "2026-12-05T08:30:00Z",
+  }),
+  application(15, "submitted", 4, { submitted_at: "2026-12-04T15:00:00Z" }),
+];
+const mayHaveBeenSent = () =>
+  application(16, "submit_unknown", 5, { mode: "direct" });
+
+/** As a job seeker, I want to see only what failed and select it all at once, so that relaunching a bad morning takes one click. */
+export const SelectWhatFailedToRelaunch: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const unknown = mayHaveBeenSent();
+    fakeQueue([unknown]);
+    fakeRecent([unknown, ...failedLately()]);
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(await page.findByRole("radio", { name: /Failed/ }));
+    await userEvent.click(
+      await page.findByRole("button", { name: /Select all/ }),
+    );
+  },
+};
+
+/** As a job seeker, I want one confirmation that lists every application I relaunch, how its end reads and how the new ones apply, so that nothing starts that I did not see. */
+export const ConfirmARelaunchOfMixedStates: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const unknown = mayHaveBeenSent();
+    fakeQueue([unknown]);
+    fakeRecent([unknown, ...failedLately()]);
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(
+      await page.findByRole("button", { name: /Select all/ }),
+    );
+    await userEvent.click(
+      await page.findByRole("checkbox", {
+        name: /to relaunch/,
+        checked: false,
+      }),
+    );
+    await userEvent.click(
+      await page.findByRole("button", { name: /Relaunch 5 applications/ }),
+    );
+  },
+};
+
 /** As a job seeker, I want to know why the site refused a form and what I can do, so that I can fix it and try again. */
 export const FixWhatTheSiteRefused: Story = {
   beforeEach: () => {

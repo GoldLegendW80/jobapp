@@ -9,10 +9,10 @@ sélectionner toutes les applications passées (surtout celles qui ont fail) pou
   - `failed`, `blocked`, `cancelled` (nothing was sent): a NEW application on the same posting
     through the Apply button's own path (`likes.on_apply`: the documents it lacks asked,
     `service.start`'s refusals, the same company sentences of A28, `agent_review` as the button
-    passes it), so every guard of a person's own Apply holds, and those the gate checks later
-    (company caps, the safety ceiling of a `direct` item) hold the same way. The old row stays
-    as history. Before the loop the postings' addresses are read side by side, as Apply to the
-    selected postings does (`liveness_check.check_all`): a closed one refuses `posting_closed`.
+    passes it), so the application is the one the person's own Apply would start, and meets
+    every later check of that mode as such an application does. The old row stays as history.
+    Before the loop the postings' addresses are read side by side, as Apply to the selected
+    postings does (`liveness_check.check_all`): a closed one refuses `posting_closed`.
   - `submit_unknown` (may have been sent): its own Try again, `gate.retry` (the assistant looks
     on the site for the earlier send first; a Full auto one becomes Review first), never a new
     application beside it; the chosen mode does not apply to it.
