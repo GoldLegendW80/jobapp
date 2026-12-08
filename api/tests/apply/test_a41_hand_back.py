@@ -15,15 +15,18 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.apply import applier, confirm, full_auto, gate, hand_back, run
+from app.apply import applier, confirm, full_auto, gate, hand_back, run, submit
 from app.apply.models import Application, Authorisation, AuthorisationKind, State
 from app.browser.client import BrowserError
 from tests.apply import test_a19_applier as a19
 from tests.apply import test_a32_full_auto_assistant as a32
 from tests.apply.conftest import AT, Person
 from tests.apply.test_a5_run import application, events
+from tests.apply.test_a6_gate import ON
 from tests.apply.test_a13_full_auto import turn_on
 from tests.apply.test_a20_review_first import confirm_now, ticked
+from tests.apply.test_a41_hand_back_rule import browserd_credentials
+from tests.apply.test_start import rules
 
 POSTING = a19.POSTING
 WIZARD = "https://jobs.example.org/apply/42/wizard"
@@ -80,7 +83,7 @@ class Wizard:
             return {"ok": True}
         if name == "browser_snapshot":
             return {"ok": True, "url": self.page, "title": "Example", "snapshot": self.text(),
-                    "cut": False, "credentials": {}}  # fmt: skip
+                    "cut": False, "credentials": browserd_credentials(self.text())}  # fmt: skip
         if name == "browser_navigate":
             self.page = POSTING
             return {"ok": True, "url": self.page}
@@ -418,3 +421,89 @@ def test_full_auto_decides_once_more_per_click_handed_back(db: Session, person_a
     assert full_auto.before_gate(db, found, AT) is None
     like()
     assert full_auto.before_gate(db, found, AT) == "authorisation_used"
+
+
+def test_a_list_after_a_hand_back_never_hashes_as_the_one_before(
+    db: Session, person_a: Person
+) -> None:
+    """The same list and the same control after a hand back: a Confirm of the first list never
+    matches the second."""
+    found = application(db, ticked(db, person_a))
+    session = applier.ApplySession(tools=None, capability=None, stop=None, arm=None, review=True)  # type: ignore[arg-type]
+    session.filled = [{"step": "About you", "label": "Email", "kind": "text", "value": "x"}]
+    session.ready = {"label": "Next"}
+    found.state = State.filling
+    confirm.write_ready(db, found, session, AT)
+    first = bytes(found.answers_hash)
+    found.state = State.filling
+    run._event(db, found, hand_back.GATE_STEP, AT, n=1)
+    confirm.write_ready(db, found, session, AT)
+    db.commit()
+    found = application(db, found.id)
+    assert bytes(found.answers_hash) != first
+    assert confirm.list_hash(db, found) == bytes(found.answers_hash)
+
+
+# --- a decision or a stop after a hand back -----------------------------------------------------
+
+
+def full_auto_item(db: Session, person: Person, state: State, *, handed: bool) -> Application:
+    """A Full auto Like in `state`; `handed`: decided once, its gate's click handed back."""
+    turn_on(db, person, done=0)
+    found = application(db, a32.first_like(db, person))
+    found.state = state
+    if handed:
+        db.add(Authorisation(id=uuid.uuid4(), user_id=found.user_id, application_id=found.id,
+                             kind=AuthorisationKind.full_auto_like, answers_hash=b"x",
+                             created_at=AT, expires_at=AT + full_auto.LIKE_VALID))  # fmt: skip
+        run._event(db, found, "gate_submit", AT)
+        run._event(db, found, hand_back.GATE_STEP, AT, n=1)
+    db.commit()
+    return application(db, found.id)
+
+
+def decided(db: Session, person: Person, found: Application) -> Application:
+    """Full auto's decision once a never apply rule names the posting's title: refused with a
+    code outside KEEP."""
+    rules(db, person.user_id, "No AI roles: applied")
+    assert full_auto.decide(db, found.id, AT, ON) == "never_apply_role"
+    db.commit()
+    [*_, decision] = [e for e in events(db, found.id) if e.kind == "decision"]
+    assert decision.data["outcome"] == "refused"
+    assert decision.data["code"] == "never_apply_role"
+    return application(db, found.id)
+
+
+def test_a_decision_refused_after_a_hand_back_is_maybe_sent(db: Session, person_a: Person) -> None:
+    assert "never_apply_role" not in gate.KEEP
+    found = decided(db, person_a, full_auto_item(db, person_a, State.ready, handed=True))
+    assert (found.state, found.error_code) == (State.submit_unknown, "never_apply_role")
+    assert "sent_to_review" not in kinds(db, found.id)
+
+
+def test_a_decision_refused_with_no_hand_back_is_blocked(db: Session, person_a: Person) -> None:
+    found = decided(db, person_a, full_auto_item(db, person_a, State.ready, handed=False))
+    assert (found.state, found.error_code) == (State.blocked, "never_apply_role")
+
+
+def test_a_stop_before_the_click_after_a_hand_back_is_maybe_sent(
+    db: Session, person_a: Person
+) -> None:
+    found = full_auto_item(db, person_a, State.held, handed=True)
+    submit._stop(db, found, submit.Stop(State.blocked, "never_apply"), AT)
+    db.commit()
+    found = application(db, found.id)
+    assert (found.state, found.error_code) == (State.submit_unknown, "never_apply")
+    assert "submit_stopped" not in kinds(db, found.id)
+
+
+def test_a_stop_before_the_click_with_no_hand_back_is_blocked(
+    db: Session, person_a: Person
+) -> None:
+    found = full_auto_item(db, person_a, State.held, handed=False)
+    submit._stop(db, found, submit.Stop(State.blocked, "never_apply"), AT)
+    db.commit()
+    found = application(db, found.id)
+    assert (found.state, found.error_code) == (State.blocked, "never_apply")
+    [stopped] = [e for e in events(db, found.id) if e.kind == "submit_stopped"]
+    assert stopped.data == {"state": "blocked", "code": "never_apply"}
