@@ -41,9 +41,7 @@ in the job folder that holds this repository (it is not part of the repository).
    name alone (`web/e2e/ingestion-all.config.ts` runs them all). A module adds a journey group of
    its own by adding `web/e2e/<group>-all.config.ts` (a `SPEC_PREFIX` or a `SPECS` array) whose
    header says how to start the group's stack, with no list to edit (issue #279); the group runs
-   with `ops/agent-test.sh --playwright -c e2e/<group>-all.config.ts`. `ci_plan.py journeys`
-   names the groups a change touches (issue #552; its rules are in the comments of
-   `.github/scripts/ci_plan.py`).
+   with `ops/agent-test.sh --playwright -c e2e/<group>-all.config.ts`.
 
    Every step of `ci.yml`
    has an `id` and is listed in `.github/scripts/ci_plan.py`: a new check under its unit in
@@ -67,13 +65,14 @@ in the job folder that holds this repository (it is not part of the repository).
 6. The orchestrator merges with a **merge commit** (`gh pr merge --merge --delete-branch`): the
    branch's commits, one per step of the agent's work, stay readable in the history, and the
    merge commit names the pull request. Squash is not used. **A pull request is mergeable
-   when** the latest review verdict on its CURRENT head commit is APPROVE. After any push, a
-   reviewer confirms the new head: a verdict about an older commit does not count. To read the
-   two facts:
+   when** the latest review verdict on its CURRENT head commit is APPROVE, posted by an account
+   with write access (association OWNER, MEMBER or COLLABORATOR: the repository is public, and
+   anyone signed in can post a review). After any push, a reviewer confirms the new head: a
+   verdict about an older commit does not count. To read the two facts:
 
    ```bash
    gh pr view <n> --json headRefOid                                                  # the head commit
-   gh api repos/GoldLegendW80/jobapp/pulls/<n>/reviews --jq '.[-1] | .commit_id, (.body | split("\n")[0])'   # the latest verdict and the commit it is about
+   gh api repos/GoldLegendW80/jobapp/pulls/<n>/reviews --jq '[.[] | select((.body // "") | startswith("REVIEW VERDICT:")) | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))] | .[-1] | .commit_id, (.body | split("\n")[0])'   # the latest REVIEW VERDICT: review by an account with write access, and the commit it is about
    ```
 
    **The ship is the merge, then the GitHub Actions deploy** (the owner's decision of
@@ -97,13 +96,16 @@ in the job folder that holds this repository (it is not part of the repository).
    ```
 
    Each pull request must be open, not a draft, MERGEABLE and approved on its current head (the
-   latest `REVIEW VERDICT:` review reads APPROVE on line 1 and `Head: <that sha>` on line 2), and
+   latest `REVIEW VERDICT:` review by an account with write access reads APPROVE on line 1 and
+   `Head: <that sha>` on line 2; it names the verdicts of other accounts it ignores), and
    each `Depends on #N` of its body merged already or named before it; one that is not stops the
    run before any merge. It merges them one by one, pinned to the approved heads, with the
    no-reply author, and reads each again before its merge (a head that moved stops the run and
    names what merged). Then it runs `ops/deploy-checked.sh` on the last merge commit and fails
-   unless the run's `JOBAPP-VERIFY` line says `result=ok`. The last line is `SHIP: OK`,
-   `SHIP: PLAN` or `SHIP: FAIL <reason>` (exit 1).
+   unless the run's `JOBAPP-VERIFY` line says `result=ok`. Every gh and git call has a time
+   limit, and so has the deploy with all it starts (`SHIP_DEPLOY_SECONDS`, an hour): nothing
+   holds a ship forever. The last line is `SHIP: OK`, `SHIP: PLAN` or `SHIP: FAIL <reason>`
+   (exit 1).
 7. A commit of `main` is deployed through `ops/deploy-checked.sh`. It refuses a commit that is not
    on `origin/main` (`--allow-branch` takes the tip of a `hotfix/<name>` branch). Then it starts
    `.github/workflows/deploy.yml` on the Jetson's own runner for the full sha

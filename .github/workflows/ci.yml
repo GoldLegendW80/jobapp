@@ -3,7 +3,7 @@
 # MANUAL ONLY since 2026-10-13 (issue #116, the owner's decision): no run per pull request and none
 # per push to main any more. A run took about ten minutes on the Mac runners and runs queued
 # behind each other. What a merge waits for now is the review verdict on the pull request's head
-# (CONTRIBUTING.md, Merging; owner decision of 2026-12-08), and the deploy is started by
+# (CONTRIBUTING.md, steps 6 and 7; owner decision of 2026-12-08), and the deploy is started by
 # ops/ship.sh after the merge. This file stays as the definition of the checks, run by hand.
 # To run it by hand, on a branch or on main, with a runner started (ops/ci-runners.sh start, or
 # CI_RUNS_ON set to GitHub's machines, below):

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The CI runners on the Mac (issue #83; docs/runbooks/ci-runners-mac.md). Run on the Mac, no sudo.
 # Optional and stopped by default since issue #116: what a merge waits for is the review verdict
-# (CONTRIBUTING.md, Merging), which needs no runner. The runners serve a run of ci.yml started by hand
-# (gh workflow run ci.yml --ref <branch>): start them for it, stop them after.
+# (CONTRIBUTING.md, steps 6 and 7), which needs no runner. The runners serve a run of ci.yml
+# started by hand (gh workflow run ci.yml --ref <branch>): start them for it, stop them after.
 #
 #   ops/ci-runners.sh install [count]   build the image, register and start `count` runners
 #                                       (default: as many as exist, 3 on a Mac that has none;

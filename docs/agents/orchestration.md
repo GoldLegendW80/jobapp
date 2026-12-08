@@ -13,7 +13,7 @@ Subagents: `.claude/agents/implementer.md` and `.claude/agents/reviewer.md`. Sla
 
 Rules for the subagents: [implementer.md](implementer.md), [reviewer.md](reviewer.md),
 [shared-rules.md](shared-rules.md), [review-checklist.md](review-checklist.md); the situational
-ones are in `when/`. Merge and deploy mechanics: CONTRIBUTING.md, Merging (and
+ones are in `when/`. Merge and deploy mechanics: CONTRIBUTING.md, steps 6 and 7 (and
 [when/ship-and-deploy.md](when/ship-and-deploy.md)). Owner decisions: [../decisions.md](../decisions.md).
 
 ## Task lifecycle

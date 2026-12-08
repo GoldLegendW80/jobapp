@@ -16,7 +16,7 @@ ops/deploy-checked.sh --dry-run                # what it would start
 
 `ops/ship.sh` runs `gh pr merge <n> --merge --delete-branch --match-head-commit <approved head>
 --author-email <no-reply address>` for each pull request, then `ops/deploy-checked.sh` on the
-last merge commit (CONTRIBUTING.md, Merging). `ops/deploy-checked.sh` refuses a commit that is
+last merge commit (CONTRIBUTING.md, steps 6 and 7). `ops/deploy-checked.sh` refuses a commit that is
 not on `origin/main`; then it runs `gh workflow run deploy.yml -f ref=<full sha>`, waits for the
 run on the Jetson's runner, prints its conclusion and its `JOBAPP-VERIFY` line, and asks
 `https://jobapp.taild83d16.ts.net/api/health`. `tests/compose_smoke.sh`, `tests/migrate_test.sh`
