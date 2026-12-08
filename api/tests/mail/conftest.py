@@ -200,7 +200,7 @@ def account_b(fake: FakeGoogle) -> Connected:
 
 @pytest.fixture(scope="session")
 def redis_url() -> Iterator[str]:
-    # The gate (and CI) give a Redis in REDIS_URL; elsewhere a throwaway container.
+    # ops/agent-test.sh and CI give a Redis in REDIS_URL; elsewhere a throwaway container.
     external = os.environ.get("TEST_REDIS_URL") or os.environ.get("REDIS_URL")
     if external:
         yield external

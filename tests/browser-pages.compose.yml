@@ -1,4 +1,4 @@
-# Scratch stacks of the browser journeys only (web/e2e/browser-all.config.ts, the local check's
+# Scratch stacks of the browser journeys only (web/e2e/browser-all.config.ts, the journey
 # group `browser`): the static pages of tests/browser_pages/ as the public side of the stack's own
 # browser, so no journey ever opens a real site.
 #   COMPOSE_PROFILES=browser HTTP_PORT=8097 docker compose -p jobapp-b7 -f compose.yml \

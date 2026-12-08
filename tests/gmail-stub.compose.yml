@@ -9,7 +9,7 @@
 # - The api and the worker call it by its service name (GOOGLE_TOKEN_BASE_URL,
 #   GOOGLE_API_BASE_URL). The browser of a journey is sent to its consent page, so that one
 #   address is on the host: GOOGLE_AUTH_URL names the loopback port the service is published on
-#   (GMAIL_STUB_PORT, 8098 when unset; the local check claims a free one).
+#   (GMAIL_STUB_PORT, 8098 when unset; a stack may name a free one).
 # - The OAuth client is the fake's own, never the real one: that one lives on the Jetson only.
 # The api refuses the three GOOGLE_*_URL variables when APP_ENV is production (app/config.py),
 # and app/mail/google.py refuses a real Google address when APP_ENV is test.
