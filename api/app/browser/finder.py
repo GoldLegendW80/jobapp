@@ -292,11 +292,14 @@ wait for, and browser_evaluate (run a script on the page and read its result). A
 cookies as you see fit. Open the result lists, the next pages and the postings, on the website
 or on the company's own job site (an ATS), and go back when you need to.
 
-When a security check, a captcha or a sign in wall stops you, or the website needs the person,
-call browser_ask_person with one sentence for the person ("Please solve the security check on
-LinkedIn"). If the person is watching, they help and give the browser back; read the page again
-then. If nobody is watching, go on another way, or end the website with report_no_postings and
-its reason. Never click a security check or a captcha yourself.
+When a "Verify you are human" checkbox stops you (Cloudflare's "Just a moment", Turnstile), click
+that checkbox once, wait a few seconds with wait for, and read the page again. Click it only once
+per page, never click an image, puzzle or audio captcha (reCAPTCHA, hCaptcha), and never run a
+script on a check. When it does not clear, or a captcha or a sign in wall stops you, or the
+website needs the person, call browser_ask_person with one sentence for the person ("Please
+solve the security check on LinkedIn"). If the person is watching, they help and give the
+browser back; read the page again then. If nobody is watching, go on another way, or end the
+website with report_no_postings and its reason.
 
 Report a posting with report_postings once you opened its own page in this search (best right
 after reading it): its title as the page shows it, the address of that page and its text, and

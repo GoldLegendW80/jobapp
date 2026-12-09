@@ -237,7 +237,7 @@ Job page: an **Apply** section (one primary **Apply** button, with one line unde
 ## Boundaries
 
 - **Always:** the gate before any click by the app; screenshots before and after; the person can watch, take over, cancel and pause.
-- **Ask first:** a new ATS in Full auto; raising a cap's default or the safety ceiling's default; any captcha service.
+- **Ask first:** a new ATS in Full auto; raising a cap's default or the safety ceiling's default.
 - **Never:** a model clicking Submit in Review first or Full auto, or a site profile's Save; the app choosing a password or creating an account; an invented answer or an invented profile entry; a ticked arbitration or marketing box; a payment; a second submission after `submit_unknown` by the app itself (in One click Apply only the person's Try again runs the agent again, which looks on the site first); a submission to a never apply role by the AI.
 
 ## Success criteria
