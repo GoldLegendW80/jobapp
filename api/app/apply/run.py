@@ -562,7 +562,13 @@ def _end(db: Session, application: Application, to: State, code: str, now: datet
     """The application ends `to` with `code`, and the state it ended in: `failed` after the
     person's Try again on a possible send (`submitted_at` kept) ends `submit_unknown` instead
     with the same code (issue #871, `states.STILL_UNKNOWN`): the earlier click may have sent it,
-    so it never reads as a plain failure."""
+    so it never reads as a plain failure. After a click of the gate handed back to the apply
+    agent (A41), an end that says nothing was sent is `submit_unknown` too
+    (`hand_back.kept_unknown`)."""
+    from app.apply import hand_back
+
+    if (kept := hand_back.kept_unknown(db, application, to, code, now)) is not None:
+        return kept
     if to is State.failed and application.submitted_at is not None:
         states.move(application, State.submit_unknown, now, still_unknown=True)
         application.error_code = code

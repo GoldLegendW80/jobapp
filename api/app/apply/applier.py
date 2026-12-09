@@ -95,6 +95,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
 
@@ -404,7 +405,13 @@ apply_ready.
 When your first message has gate_clicked, the app's gate has just clicked the control that sends
 the application you filled: read the page with browser_snapshot (browser_wait_for first while it
 loads), then call apply_done submitted with `confirmation_url` when the page shows the site's
-confirmation, else failed with what the page shows. Click and type nothing.
+confirmation, else failed with what the page shows (a further step of the form to fill
+included: the app reads that page itself). Click and type nothing.
+
+When your first message has gate_step, the gate's click led to a further step of the same form,
+in the browser as it is now: do not open the posting again. Read the page with browser_snapshot,
+fill this step as above, and on the last step call apply_ready again; the person or the app's
+checks decide once more before the gate clicks.
 
 When your first message says earlier_send, an earlier run stopped after a control that may have
 sent this application: before you fill anything, look on the site whether it was received
@@ -651,6 +658,7 @@ class ApplySession:
     question: dict[str, str] | None = None
     url: str = ""
     page: str = field(default="", repr=False)  # the last snapshot's text, as the agent read it
+    page_cut: bool = True  # browserd cut that snapshot, or did not say (A41 reads it)
     read: set[str] = field(default_factory=set)  # the addresses of pages read in this run
     # Those read since the last act on a submit element: a confirmation is one of them.
     read_since_submit: set[str] = field(default_factory=set)
@@ -719,6 +727,7 @@ class ApplySession:
         self.read.add(self.url)
         self.read_since_submit.add(self.url)
         self.page = text[:SNAPSHOT_MAX]
+        self.page_cut = shot.get("cut") is not False
         self.title = plain(shot.get("title"), 300)
         self.must_read = False
         view = {"url": self.url, "title": self.title, "snapshot": self.page}
@@ -1213,9 +1222,17 @@ class ApplySession:
             return "Refused: fill the application first.", True
         self.take_chosen(chosen)
         self.ready = {"ref": submit_ref, "role": role, "label": label, "page": self.page,
-                      "url": self.url}  # fmt: skip
+                      "url": self.url, "cut": self.page_cut}  # fmt: skip
         self.stopped = "ready"
         return self._ended()
+
+    def go_on(self, until: float) -> None:
+        """A41: the gate's click led to a new step of the form (`hand_back.give`): the same
+        session fills it, to a new `apply_ready`. What it filled and every trace of a possible
+        send stay (`filled`, `step_sent`, `armed`)."""
+        self.phase, self.ready, self.done, self.stopped = "fill", None, None, ""
+        self.sent, self.clicked, self.question, self.lost = "", False, None, ""
+        self.run_until = until
 
     def finish(
         self,
@@ -1950,8 +1967,10 @@ def _finish_review(
         confirm.write_ready(db, application, session, now)
         return State.ready.value
     said = outcome in ("failed", "posting_closed") and session.sent in SAID_SENT
+    from app.apply import hand_back
+
     traced = session.step_sent or stepped(db, application)
-    if traced and before_a_wall(session, outcome):
+    if traced and before_a_wall(session, outcome) and not hand_back.handed(db, application):
         traced = False
     if outcome == "submitted" or traced or said:
         if outcome == "submitted" or said:
@@ -2061,8 +2080,12 @@ def on_review_lease(db: Session, application: Application) -> bool:
 
 
 def stepped(db: Session, application: Application) -> bool:
-    """A step act browserd traced in this run (since the person's last Try again)."""
-    traced = _last(db, application, STEP_SENT)
+    """A step act browserd traced in this run (since the person's last Try again), or a click
+    of the gate handed back to the agent (A41, `hand_back.GATE_STEP`): either may have sent it."""
+    from app.apply import hand_back
+
+    marks = [_last(db, application, kind) for kind in (STEP_SENT, hand_back.GATE_STEP)]
+    traced = max((m for m in marks if m is not None), default=None)
     if traced is None:
         return False
     retried = _last(db, application, "retry")
@@ -3051,31 +3074,81 @@ async def _wanted(leases: Any, user: str, own: frozenset[str]) -> bool:
 
 async def _confirmed(held: Held) -> str:
     """Review first after apply_ready (A20): the held session waits for the person; after the
-    gate's click the agent reads the page only and reports, recorded as A19's recording does."""
-    from app.apply import confirm, run
+    gate's click the agent reads the page only and reports, recorded as A19's recording does.
+    A41: when that page proves a new step of the form (`hand_back.new_step`), the same session
+    fills it to a new apply_ready and waits again for a new decision, HAND_BACKS_MAX at most."""
+    from app.apply import confirm, hand_back, run
 
     services, session, brief = held.services, held.session, held.brief
-    application_id, capability, ran = held.application_id, held.capability, held.ran
+    application_id, capability, total = held.application_id, held.capability, held.ran
     fill = services.fill
     user = str(brief.user_id)
 
     def db[T](step: Callable[[Session], T]) -> Awaitable[T]:
         return asyncio.to_thread(run._in_db, fill.sessions, step)
 
-    held_state = await confirm.hold(
-        session, application_id, capability, db, fill.clock, services.stop,
-        lambda own: _wanted(fill.leases, user, own),
-    )  # fmt: skip
-    if held_state != "clicked":
-        return held_state
-    read = Ran(stopped="no_agent")
-    if services.agent is not None and session.clicked:
-        message = {"gate_clicked": True, "review_first": True, "posting": brief.posting}
-        read = await services.agent(session, json.dumps(message, ensure_ascii=False))
-    total = Ran(
-        ran.input_tokens + read.input_tokens, ran.output_tokens + read.output_tokens, read.stopped
+    while True:
+        held_state = await confirm.hold(
+            session, application_id, capability, db, fill.clock, services.stop,
+            lambda own: _wanted(fill.leases, user, own),
+        )  # fmt: skip
+        if held_state != "clicked":
+            return held_state
+        read = Ran(stopped="no_agent")
+        if services.agent is not None and session.clicked:
+            message = {"gate_clicked": True, "review_first": True, "posting": brief.posting}
+            read = await services.agent(session, json.dumps(message, ensure_ascii=False))
+        total = _added(total, read)
+        why = await _step_after(session, read)
+        went = await db(partial(hand_back.give, application_id=application_id, session=session,
+                                ran=total, why=why, now=fill.clock()))  # fmt: skip
+        if went != State.filling.value or services.agent is None:
+            return await db(partial(finish, application_id=application_id, session=session,
+                                    ran=total, now=fill.clock()))  # fmt: skip
+        session.go_on(services.monotonic() + WALL_TIME_S)
+        more = await services.agent(session, _next_step_message(brief.first_message))
+        total = _added(total, more)
+        with contextlib.suppress(BrowserError):  # a code the person gave ends with the run
+            await session.tools.erase_code()
+            session.code_waits = False
+        written = await db(partial(finish, application_id=application_id, session=session,
+                                   ran=total, now=fill.clock()))  # fmt: skip
+        if written != State.ready.value:
+            return written
+
+
+def _added(one: Ran, other: Ran) -> Ran:
+    """The tokens of both runs, the later one's stop."""
+    return Ran(
+        one.input_tokens + other.input_tokens,
+        one.output_tokens + other.output_tokens,
+        other.stopped,
     )
-    return await db(lambda s: finish(s, application_id, session, total, fill.clock()))
+
+
+async def _step_after(session: ApplySession, read: Ran) -> str:
+    """A41: "" when the page the gate's click led to proves a new step (`hand_back.new_step`),
+    read again by the gate itself once the agent reported no confirmation; else why not."""
+    from app.apply import hand_back
+
+    if not session.clicked or read.stopped or session.stopped:
+        return "no_read"
+    if session.done is None or session.done[0] != "failed" or session.ready is None:
+        return "confirmation" if confirmed(session) else "no_report"
+    try:
+        after = await session.tools.call("browser_snapshot", {})
+    except BrowserError:
+        return "unread"
+    return hand_back.new_step(session.ready, after)
+
+
+def _next_step_message(first: str) -> str:
+    """The run's first message again, for the new step: the posting is open already, and an
+    earlier send was looked for before the first step."""
+    message = json.loads(first)
+    message.pop("earlier_send", None)
+    message["gate_step"] = True
+    return json.dumps(message, ensure_ascii=False)
 
 
 # --- the agent on the runtime ------------------------------------------------------------------

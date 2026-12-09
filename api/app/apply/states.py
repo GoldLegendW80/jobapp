@@ -31,6 +31,10 @@ Tightened by apply A6 (issue #296):
   The other: One click Apply's arm whose lease sent nothing since, by browserd's watch and the
   agent's own report (A35, `move(..., sent_nothing=True)`, AGENT_SENT_NOTHING), back to
   `filling`, then the end of a run that never armed.
+  The third: the gate's click on the control Review first's agent named, whose page after
+  proves a new step of the form (A41, `hand_back.give`, `move(..., gate_step=True)`), back to
+  `filling` for the agent to go on; from then on an end that would say nothing was sent records
+  `submit_unknown` through `submitting` (`hand_back.kept_unknown`, GATE_STEP_MOVES).
 - A rehearsal (`dry_run`) never reaches `submitting`: the gate records `rehearsed` from
   `approved` after the refill and the read back, before the click. `ready` has no move to
   `rehearsed`: a rehearsal always passes the gate first.
@@ -129,6 +133,14 @@ STILL_UNKNOWN = {
 # watch of every request and form): the run ends as one that never armed.
 AGENT_SENT_NOTHING = {S.submitting: frozenset({S.filling})}
 
+# A41: the gate's click led to a new step of the form (`hand_back.give`): the agent goes on
+# filling; after it, an end that would say nothing was sent is `submit_unknown` instead
+# (`hand_back.kept_unknown`), through `submitting`.
+GATE_STEP_MOVES = {
+    S.submitting: frozenset({S.filling}),
+    **{s: frozenset({S.submitting}) for s in (S.filling, S.ready, S.approved, S.held)},
+}
+
 # Where a `submitting` with no click goes (`move(..., click_refused=True)`): back to `ready`, or
 # the end `recheck` gives the same refusal before the arm (never apply, a closed posting).
 NO_CLICK_TO = frozenset({S.ready, S.blocked, S.posting_closed})
@@ -160,6 +172,7 @@ def move(
     confirmed_before_cancel: bool = False,
     sent_nothing: bool = False,
     still_unknown: bool = False,
+    gate_step: bool = False,
 ) -> None:
     """Move `application` to `to`, or raise TransitionError. The caller holds its row lock and
     commits. `submitted_at` is set when the move records the click, and kept after it. Only the
@@ -203,9 +216,16 @@ def move(
         and application.submitted_at is not None
         and to in STILL_UNKNOWN.get(current, ())
     )
+    stepped_on = (
+        gate_step
+        and application.mode in (Mode.review, Mode.full_auto)
+        and not application.dry_run
+        and to in GATE_STEP_MOVES.get(current, ())
+    )
     if not (
         sent_by_person
         or kept_unknown
+        or stepped_on
         or no_click
         or agent_click
         or person_retry

@@ -224,6 +224,10 @@ def _stop(
     *,
     click_refused: bool = False,
 ) -> None:
+    from app.apply import hand_back
+
+    if hand_back.kept_unknown(db, application, stop.state, stop.code, now) is not None:
+        return  # A41: after a click of the gate handed back, never an end that says unsent
     states.move(application, stop.state, now, click_refused=click_refused)
     # LinkedIn's checkpoint pause keeps its code: the person sees why the item waits (A16).
     keep = stop.state is not State.needs_person or stop.code == "linkedin_paused"

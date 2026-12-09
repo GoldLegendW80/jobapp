@@ -137,6 +137,8 @@ def full_auto_agent(db: Session, application: Application) -> bool:
 
 def list_hash(db: Session, application: Application) -> bytes | None:
     """The hash of the list the agent wrote, as `write_ready` stored it, or None."""
+    from app.apply import hand_back
+
     value = fields_of(db, application)
     if value is None:
         return None
@@ -145,6 +147,7 @@ def list_hash(db: Session, application: Application) -> bytes | None:
         fields if isinstance(fields, list) else [],
         str(value.get("submit") or ""),
         application.document_versions,
+        hand_back.count(db, application),
     )
 
 
@@ -153,8 +156,12 @@ def bare(page: str) -> str:
     return _REF.sub("", page)
 
 
-def fields_hash(fields: list[dict[str, Any]], submit: str, versions: dict[str, Any]) -> bytes:
-    body = {"fields": fields, "submit": submit, "documents": versions}
+def fields_hash(
+    fields: list[dict[str, Any]], submit: str, versions: dict[str, Any], hand_backs: int = 0
+) -> bytes:
+    body: dict[str, Any] = {"fields": fields, "submit": submit, "documents": versions}
+    if hand_backs:  # each list after a hand back hashes apart; none keeps the hashes of before
+        body["hand_backs"] = hand_backs
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).digest()
 
 
@@ -167,7 +174,7 @@ def fields_of(db: Session, application: Application) -> dict[str, Any] | None:
 
 def write_ready(db: Session, application: Application, session: ApplySession, now: datetime):
     """`filling` to `ready` with the list of what the agent filled (the caller commits)."""
-    from app.apply import run
+    from app.apply import hand_back, run
     from app.apply.applier import CHOSEN_STEP
 
     ready = session.ready or {}
@@ -194,7 +201,9 @@ def write_ready(db: Session, application: Application, session: ApplySession, no
         )
         db.add(row)
     row.value = {"fields": fields, "submit": submit}
-    application.answers_hash = fields_hash(fields, submit, application.document_versions)
+    application.answers_hash = fields_hash(
+        fields, submit, application.document_versions, hand_back.count(db, application)
+    )
     states.move(application, State.ready, now)
     application.needs = None
     run._event(db, application, "agent_ready", now, fields=len(fields))
