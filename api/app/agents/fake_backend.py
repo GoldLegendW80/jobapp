@@ -51,7 +51,8 @@ and `tests/agents/test_g6_real_cli.py` (opt-in) runs the CLI itself.
    replayed as the CLI behaves: the gate is asked about the run's own tools only, and any other
    call is answered at once with the CLI's error.
 3. **A result the replay makes up reports no usage** (interrupt, turn limit, hook stop, a
-   stream without its own result step). The real CLI's result is cumulative over the run.
+   stream without its own result step). Like the CLI's, its `num_turns` counts its own query's
+   turns and its `total_cost_usd` is the session's total so far (the last result's cost).
 
 Partial messages (issue #33; facts and the recording in tasks/agents/todo.md). When the options
 ask for them (`include_partial_messages`), the replay also yields the `stream_event` messages
@@ -65,6 +66,13 @@ the CLI prints, in the order recorded from the pinned CLI (2.1.286) against a st
                         stream_event content_block_stop
     user message with the tool results (when the message called tools)
     stream_event message_delta, stream_event message_stop
+
+Follow ups (jobs J27). After a result (a `result` step, or the one made at the end), the replay
+asks the request's `follow_up`, as the real backend does before its next query: a message
+continues the same session, and the steps after that result are its turn (none left: the turn
+ends at once with a result of its own). `seen_follow_ups` lists the messages. Measured in the
+pinned CLI (2.1.286): each result's `usage` and `num_turns` are its own query's, its
+`total_cost_usd` the session's total so far; a stream's recorded results say the same.
 
 A stream that holds `stream_event` steps itself (`partial_recorded`, the recording) is replayed
 as it is. For every other stream they are built from each assistant message: its blocks one by
@@ -99,6 +107,15 @@ PARTIAL_CHARS = 24
 PARTIAL_SLEEP_S = 0.02
 # How the pinned CLI answers, by itself, a call to a tool it does not offer.
 NO_SUCH_TOOL = "<tool_use_error>Error: No such tool available: {name}</tool_use_error>"
+# Claude Code's web search (browser B28), stubbed: a stream's top level `"web_search"` lists the
+# results every search answers ({"title", "url"}), as Claude Code gives them: titles and
+# addresses, no page text. Never a real search engine.
+WEB_SEARCH = "WebSearch"
+
+
+def web_search_stub(args: dict[str, Any], results: list[dict[str, str]]) -> str:
+    query = str(args.get("query", ""))
+    return f"Web search results for query: {json.dumps(query)}\n\nLinks: {json.dumps(results)}"
 
 
 class UnknownScriptError(LookupError):
@@ -114,10 +131,18 @@ def load(name: str) -> dict[str, Any]:
     return script
 
 
-def kept(step: dict[str, Any], prompt: str) -> bool:
-    """Whether `step` is replayed for a run of this prompt (`if_prompt`, `unless_prompt`)."""
+def kept(step: dict[str, Any], prompt: str, attempt: int = 1) -> bool:
+    """Whether `step` is replayed for a run of this prompt (`if_prompt`, `unless_prompt`) on its
+    try number `attempt` (`before_try`, `from_try`: agents A13, a run Anthropic refused as busy
+    is started again, and the stream answers busy on its first tries only)."""
     has, lacks = step.get("if_prompt"), step.get("unless_prompt")
-    return (has is None or str(has) in prompt) and (lacks is None or str(lacks) not in prompt)
+    below, since = step.get("before_try"), step.get("from_try")
+    return (
+        (has is None or str(has) in prompt)
+        and (lacks is None or str(lacks) not in prompt)
+        and (below is None or attempt < int(below))
+        and (since is None or attempt >= int(since))
+    )
 
 
 def load_script(name: str) -> list[dict[str, Any]]:
@@ -151,6 +176,27 @@ def _fill(value: Any, variables: dict[str, str]) -> Any:
     return value
 
 
+def expanded(steps: list[dict[str, Any]], variables: dict[str, str]) -> list[dict[str, Any]]:
+    """The steps with each `{"each": <variable>, "step": {...}}` replaced by one copy of its
+    step per item of the variable (a JSON list of strings; none when it is missing, empty or
+    not such a list), `{item}` and `{index}` (two digits, from 00) filled in the copy (jobs J25:
+    the web stream searches each query of the plan)."""
+    out: list[dict[str, Any]] = []
+    for step in steps:
+        if "each" not in step:
+            out.append(step)
+            continue
+        try:
+            items = json.loads(variables.get(str(step["each"]), "[]"))
+        except ValueError:
+            items = []
+        if not isinstance(items, list):
+            items = []
+        for index, item in enumerate(i for i in items if isinstance(i, str)):
+            out.append(_fill(step["step"], {"item": item, "index": f"{index:02d}"}))
+    return out
+
+
 class FakeBackend:
     def __init__(self, speed: float = 1.0) -> None:
         self.speed = speed
@@ -166,6 +212,12 @@ class FakeBackend:
         # Whether the gate is asked about every tool name (the default) or, as the CLI does,
         # about the run's own tools only (`"gate": "offered"` in the stream).
         self._gate_all = True
+        self._web_results: list[dict[str, str]] = []
+        self._web_error: str | None = None
+        # Jobs J27: the follow up messages the runner continued the session with.
+        self.seen_follow_ups: list[str] = []
+        # The session's cost so far: the last recorded result's (the CLI's is cumulative).
+        self._session_cost = 0.0
 
     async def interrupt(self) -> None:
         self._interrupted.set()
@@ -190,19 +242,26 @@ class FakeBackend:
             **request.variables,
         }
         script = load(request.script or DEFAULT_SCRIPT)
-        steps: list[dict[str, Any]] = script["steps"]
+        attempt = int(variables.get("try") or 1)
+        steps: list[dict[str, Any]] = expanded(script["steps"], variables)
         asked = script.get("gate", "all")
         if asked not in ("all", "offered"):
             raise ValueError(f'a stream\'s "gate" is "all" or "offered", not {asked!r}')
         self._gate_all = asked == "all"
+        self._web_results = script.get("web_search") or []
+        # Jobs J23: a stream's top level `"web_search_error"` answers every search with that
+        # error instead (Claude Code's WebSearch failing).
+        error = script.get("web_search_error")
+        self._web_error = error if isinstance(error, str) and error else None
         partial = bool(getattr(options, "include_partial_messages", False))
         recorded = any(_is_stream_event(step) for step in steps)
         pacing = script.get("partial") or {}
         started = time.monotonic()
-        turns = 0
+        turns = 0  # of the current query: a follow up starts a new count, as in the CLI
+        self._session_cost = 0.0
         replayed: set[int] = set()  # recorded steps already yielded ahead of their turn
         for position, step in enumerate(steps):
-            if position in replayed or not kept(step, request.prompt or ""):
+            if position in replayed or not kept(step, request.prompt or "", attempt):
                 continue
             if self._interrupted.is_set():
                 yield self._result(variables, started, turns, "error_during_execution", True)
@@ -243,7 +302,13 @@ class FakeBackend:
                     continue
                 yield message
             if raw.get("type") == "result":
-                return
+                cost = raw.get("total_cost_usd")
+                if isinstance(cost, int | float) and not isinstance(cost, bool):
+                    self._session_cost = float(cost)
+                if not await self._follow(request):
+                    return
+                turns = 0
+                continue  # J27: the steps after a result are the follow up's turn
             calls = [
                 block
                 for block in raw.get("message", {}).get("content", [])
@@ -287,6 +352,20 @@ class FakeBackend:
             for event in self._closing(variables, raw) if built else ():
                 yield event
         yield self._result(variables, started, turns, "success", False)
+        # J27: past the stream's last step, the model ends each follow up's turn at once.
+        while await self._follow(request):
+            yield self._result(variables, started, 0, "success", False)
+
+    async def _follow(self, request: BackendRequest) -> bool:
+        """Jobs J27: after a result, whether the runner continues the session with a follow up
+        message (kept in `seen_follow_ups`): the stream's next steps are then that turn."""
+        if request.follow_up is None or self._interrupted.is_set():
+            return False
+        text = await request.follow_up()
+        if text is None:
+            return False
+        self.seen_follow_ups.append(text)
+        return True
 
     def _event(self, variables: dict[str, str], event: dict[str, Any]) -> Any:
         return parse_message(
@@ -371,7 +450,8 @@ class FakeBackend:
 
     async def _call(self, request: BackendRequest, block: dict[str, Any]) -> dict[str, Any]:
         name, args, call_id = block["name"], block.get("input") or {}, block["id"]
-        if not self._gate_all and name not in request.tools.by_name:
+        offered = set(request.tools.by_name) | set(getattr(request.options, "tools", None) or [])
+        if not self._gate_all and name not in offered:
             # As the CLI: a tool it does not offer is answered by itself, no hook is asked.
             return {
                 "type": "tool_result",
@@ -412,6 +492,15 @@ class FakeBackend:
                 "is_error": True,
             }
         handler = request.tools.by_name.get(name)
+        if handler is None and name == WEB_SEARCH and name in offered:
+            # Browser B28: Claude Code's web search, stubbed (no search engine in a test).
+            failed = self._web_error is not None
+            return {
+                "type": "tool_result",
+                "tool_use_id": call_id,
+                "content": self._web_error or web_search_stub(args, self._web_results),
+                "is_error": failed,
+            }
         if handler is None:
             text = f"Error: No such tool available: {name}"
             return {
@@ -453,7 +542,7 @@ class FakeBackend:
             "duration_api_ms": 0,
             "num_turns": turns + 1,
             "session_id": variables["session_id"],
-            "total_cost_usd": 0.0,
+            "total_cost_usd": self._session_cost,
             "usage": {"input_tokens": 0, "output_tokens": 0},
             "terminal_reason": "aborted_streaming"
             if subtype == "error_during_execution"

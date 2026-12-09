@@ -127,7 +127,6 @@ function EditForm({
     profile.data?.sections,
     document.scope === "base" ? draft : (base.data?.draft ?? {}),
   );
-  const approved = versions.data?.find((one) => one.approved_at !== null);
   const general = notes.get("") ?? [];
   const noun = letter ? "letter" : "CV";
 
@@ -191,13 +190,6 @@ function EditForm({
               while you type, you choose which text to keep.
             </p>
           ) : null}
-          {approved === undefined ? null : (
-            <p className="text-sm text-muted-foreground">
-              Version {approved.number} is approved. What you change here makes
-              a new version, which you approve under Versions once its page is
-              drawn.
-            </p>
-          )}
           {general.length === 0 ? null : (
             <ul className="text-sm text-warning">
               {general.map((note, index) => (

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { Brand } from "@/components/blocks/brand";
 import { Page } from "@/components/blocks/page";
+import { PanelFrame } from "@/components/blocks/panel-frame";
 import { PillNav, PillNavLink } from "@/components/blocks/pill-nav";
 import { useTitle } from "@/hooks/use-title";
 
@@ -15,8 +16,8 @@ const links = [
 ] as const;
 
 /**
- * Frame of the public pages (home, privacy, terms): the app name and one navigation that links
- * all of them and the sign in page, as wide as the signed in shell, then one readable column. It
+ * Frame of the public pages (home, privacy, terms), in the panel of the new look: the app name
+ * and one navigation that links all of them and the sign in page, then one readable column. It
  * reads no session and calls no api, so the pages answer with the api down, and it asks search
  * engines not to index them.
  */
@@ -31,10 +32,10 @@ export function PublicLayout({
   useTitle(title);
   useNoindex();
   return (
-    <div className="flex min-h-dvh flex-col">
+    <PanelFrame>
       <header>
-        <div className="mx-auto flex min-h-16 max-w-360 flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-2.5 sm:px-6 lg:px-8">
-          <Brand to="/" />
+        <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-2.5 sm:px-5 sm:pt-4 lg:px-7">
+          <Brand to="/" className="bg-transparent pl-0" />
           <PillNav label="Public pages">
             {links.map((link) => (
               <PillNavLink key={link.to} to={link.to} end={link.end}>
@@ -44,14 +45,14 @@ export function PublicLayout({
           </PillNav>
         </div>
       </header>
-      <main className="flex-1 px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+      <main className="flex-1 px-4 py-6 sm:px-5 sm:pb-10 lg:px-7">
         <Page>
           <div className="flex w-full max-w-2xl flex-col gap-6 sm:gap-8">
             {children}
           </div>
         </Page>
       </main>
-    </div>
+    </PanelFrame>
   );
 }
 

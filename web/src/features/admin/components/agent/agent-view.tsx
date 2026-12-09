@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/blocks/page-header";
 import type { AgentPage } from "../../api/agents-api";
 import { useAgentDraft } from "@/features/admin/api/use-agent-draft";
 import { AGENT_TRAIL } from "@/features/admin/helpers/agent-labels";
+import { AgentSummary } from "./agent-summary";
 import { ClaudeCodeSection } from "./claude-code-section";
 import { CodeChangedNotice } from "./code-changed-notice";
 import { FirstMessageSection } from "./first-message-section";
@@ -17,7 +18,10 @@ import { SystemPromptSection } from "./system-prompt-section";
 import { ToolsSection } from "./tools-section";
 import { VersionHistorySection } from "./version-history-section";
 
-/** One agent: everything that makes it, its editable parts as a draft, and their save. */
+/**
+ * One agent: what the code changed, then how it runs at a glance; its editable parts as a draft
+ * and their save; then what is read only (its runs, its input, how Claude Code runs it, versions).
+ */
 export function AgentView({ page }: { page: AgentPage }) {
   const agent = useAgentDraft(page);
   const fields = {
@@ -42,15 +46,16 @@ export function AgentView({ page }: { page: AgentPage }) {
             busy={agent.saving}
           />
         ) : null}
+        <AgentSummary page={page} />
         <IdentitySection {...fields} />
-        <ParametersSection page={page} />
         <SystemPromptSection {...fields} />
         <FirstMessageSection {...fields} />
         <ToolsSection {...fields} />
         <ModelSection {...fields} />
         <SaveSection page={page} agent={agent} />
-        <ClaudeCodeSection page={page} />
         <RecentRunsSection page={page} />
+        <ParametersSection page={page} />
+        <ClaudeCodeSection page={page} />
         <VersionHistorySection page={page} />
       </PageBody>
 

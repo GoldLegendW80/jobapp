@@ -12,23 +12,26 @@ import base64
 import binascii
 import enum
 import json
+import re
+import unicodedata
 import uuid
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, SessionTransaction, undefer
 
 from app.agents.models import Proposal, ProposalDecider, ProposalStatus
-from app.jobs import scoring, signals
+from app.jobs import criteria_badge, scoring, searches, signals
 from app.jobs import slug as slugs
 from app.jobs import undo as undo_tokens
 from app.jobs.models import (
+    VISIBLE_COLUMNS,
     ContractType,
     FileOrigin,
     Job,
@@ -36,12 +39,19 @@ from app.jobs.models import (
     JobEventKind,
     JobFile,
     JobStatus,
+    PayPeriod,
+    SavedSearch,
     Sweep,
     SweepStatus,
     SweepTrigger,
+    WorkMode,
+    as_stored,
 )
+from app.jobs.never_apply import NeverApplyRule
 from app.jobs.schemas import ImportFile, ImportJob
 from app.jobs.scoring import ScoreResult
+from app.jobs.visible_text import visible
+from app.profile import matching
 from app.profile.models import Profile
 from app.profile.schemas import SearchSection, SkillsSection
 
@@ -74,6 +84,312 @@ def get_job_by_slug(db: Session, user_id: uuid.UUID, slug: str) -> Job | None:
     return db.execute(jobs_of(user_id).where(Job.slug == slug)).scalar_one_or_none()
 
 
+class WorkModeChoice(enum.StrEnum):
+    """The work mode filter: a mode the posting states, or none stated."""
+
+    remote = "remote"
+    hybrid = "hybrid"
+    office = "office"
+    not_stated = "not_stated"
+
+
+class PayChoice(enum.StrEnum):
+    stated = "stated"
+    not_stated = "not_stated"
+
+
+class ListingChoice(enum.StrEnum):
+    """The listing filter (jobs J31): every posting, only those seen in a list (their own page
+    not read), or those whose page was read."""
+
+    all = "all"
+    only = "only"
+    without = "without"
+
+
+# Jobs J31: what Write now and Apply answer for a posting seen only in a list.
+LISTED_WAITS = (
+    "This posting was seen only in a list: its text is needed first. It is ready once a search "
+    "reads its own page."
+)
+
+
+def listed_refusal(db: Session, user_id: uuid.UUID, job_id: uuid.UUID) -> str | None:
+    """Jobs J31: the sentence of the 409 of Write now and Apply on a posting seen only in a list
+    (its own page not read), else None (another person's posting, or none, too)."""
+    listed = db.execute(
+        sa.select(Job.list_url).where(Job.id == job_id, Job.user_id == user_id)
+    ).scalar_one_or_none()
+    return LISTED_WAITS if listed is not None else None
+
+
+DESCRIPTION_CHARS = 300  # sweep.DESCRIPTION_CHARS
+# Jobs J31b: reader.CUT_MIN_CHARS, under which a piece of a page is no posting's text.
+TEXT_MIN_CHARS = 300
+TEXT_SHORT = (
+    "This text is too short to be the posting's: paste its whole text, from its title to how to "
+    "apply."
+)
+PAGE_READ_ALREADY = "Its own page was read meanwhile: the posting already has its text."
+
+
+# Jobs J36: a failed reading of the page of a posting seen only in a list, a `sweep` event of
+# the posting holding this key, written once a day (Europe/Paris); after PAGE_TRIES_DAYS such
+# days the app no longer opens its page.
+PAGE_UNREAD = "page_unread"
+PAGE_TRIES_DAYS = 3
+PAGE_TRIES_TZ = "Europe/Paris"  # sweep.SWEEP_TZ
+
+
+def unread_day() -> Any:
+    """The day, in PAGE_TRIES_TZ, of a job event (J36)."""
+    return sa.func.date(sa.func.timezone(PAGE_TRIES_TZ, JobEvent.at))
+
+
+def given_up(user_id: uuid.UUID) -> sa.Select[tuple[uuid.UUID]]:
+    """Jobs J36: the person's postings whose page the app failed to read on PAGE_TRIES_DAYS
+    different days: no longer tried, their mention says so."""
+    return (
+        sa.select(JobEvent.job_id)
+        .where(
+            JobEvent.user_id == user_id,
+            JobEvent.kind == JobEventKind.sweep,
+            JobEvent.data.has_key(PAGE_UNREAD),
+        )
+        .group_by(JobEvent.job_id)
+        .having(sa.func.count(sa.distinct(unread_day())) >= PAGE_TRIES_DAYS)
+    )
+
+
+def pages_given_up(
+    db: Session, user_id: uuid.UUID, ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """Which of these postings the app no longer tries to read (J36, `given_up`), each with the
+    reason of its latest failed reading (`walled`: its page asked to sign in, to pass a check
+    or to slow down; else "")."""
+    wanted = list(ids)
+    if not wanted:
+        return {}
+    gone = given_up(user_id).where(JobEvent.job_id.in_(wanted))
+    rows = db.execute(
+        sa.select(JobEvent.job_id, JobEvent.data[PAGE_UNREAD]["reason"].astext)
+        .where(
+            JobEvent.user_id == user_id,
+            JobEvent.kind == JobEventKind.sweep,
+            JobEvent.data.has_key(PAGE_UNREAD),
+            JobEvent.job_id.in_(gone),
+        )
+        .order_by(JobEvent.at.desc(), JobEvent.id.desc())
+    )
+    latest: dict[uuid.UUID, str] = {}
+    for job_id, reason in rows:
+        latest.setdefault(job_id, reason or "")
+    return latest
+
+
+def page_elsewhere(url: str | None, source: str | None) -> bool:
+    """Jobs J36: whether no website's reading opens the page of this posting seen in a list:
+    its address is on the own hosts (`finder.on_lease_hosts`) of none of the websites that
+    found it (an employer's application system, another board, the web source)."""
+    from urllib.parse import urlsplit
+
+    from app.browser import finder
+
+    try:
+        parts = urlsplit(url or "")
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:
+        return True
+    hosts = [name for name in (source or "").split(SOURCES_SEP) if name]
+    return not any(
+        finder.on_lease_hosts(url or "", f"{parts.scheme}://{host}{port}/") for host in hosts
+    )
+
+
+class TextRefusedError(Exception):
+    """Jobs J31b: a text the person pasted that the posting does not take, with its code, its
+    sentence and its status."""
+
+    def __init__(self, code: str, detail: str, status: int) -> None:
+        super().__init__(code)
+        self.code, self.detail, self.status = code, detail, status
+
+
+class SearchUnreadableError(Exception):
+    """The stored search a posting's exclusions read no longer validates or compiles."""
+
+
+def page_text(
+    db: Session,
+    job: Job,
+    text: str,
+    event: tuple[JobEventKind, dict[str, Any]],
+    now: datetime,
+    *,
+    rule: NeverApplyRule | None,
+    excluded: str,
+    skills: SkillsSection | None,
+    search: SearchSection | None,
+    via: str,
+    published: date | None = None,
+    stated: ContractType | None = None,
+) -> bool:
+    """Jobs J31: the text of the own page of a posting kept from a card of a list replaces the
+    card's (`job`, locked, its text loaded), as a later search's read (`sweep._page_read`) and
+    the person's paste (`set_listed_text`) do: the never apply `rule` its title and company
+    met, else the person's unwanted title or place it met (`excluded`), skips a posting still
+    `found` with it as its note (a status the person set stays); the mention goes, the posting
+    reader reads it again, its date and its stated contract are taken when it had none, and it
+    is scored again (a fit the person set stays), the fit event `via` the text's source. Writes
+    `event` first, then the others; the caller sets `updated_at` and flushes. Returns whether
+    `rule` skipped it."""
+    text = visible(text)
+    events = [event]
+    note, why = (rule.text, "never_apply") if rule is not None else (excluded, "unwanted")
+    skipped = False
+    if note and job.status is JobStatus.found:
+        events.append((JobEventKind.status, {"from": "found", "to": "skipped", "via": why}))
+        job.status = JobStatus.skipped
+        skipped = rule is not None
+        if not job.notes:
+            events.append((JobEventKind.note, {"from": "", "to": note, "via": why}))
+            job.notes = note
+    job.list_url = None
+    job.posting_text = text or None
+    job.description = text[:DESCRIPTION_CHARS] or None
+    for name, value in signals.stored(text).items():
+        setattr(job, name, value)
+    job.published_on = job.published_on or published
+    if stated is not None and not job.contract_stated:  # a contract the person set is stated
+        job.contract_type = stated
+        job.contract_stated = True
+    job.read_at = None
+    job.read_attempts = 0
+    score = (
+        scoring.score(text, skills, title=job.title, search=search)
+        if skills is not None and text.strip()
+        else None
+    )
+    if score is not None and not job.fit_overridden:
+        if job.fit != score.fit:
+            events.append(
+                (JobEventKind.fit, {"from": job.fit, "to": score.fit, "manual": False, "via": via})
+            )
+        job.fit, job.competencies, job.gaps = score.fit, list(score.competencies), list(score.gaps)
+    for kind, payload in events:
+        add_event(db, job, kind, payload, now)
+    return skipped
+
+
+def posting_search(
+    db: Session, user_id: uuid.UUID, search_id: uuid.UUID | None
+) -> SearchSection | None:
+    """Jobs J31b: the search a posting's exclusions and fit read, the one its badge reads
+    (`criteria_badge.criteria_for`): its saved search's criteria over the person's settings
+    (`searches.merged`), else the main search; None when the person has none. Raises
+    SearchUnreadableError when the stored one no longer validates."""
+    sections = db.execute(
+        sa.select(Profile.sections).where(Profile.user_id == user_id)
+    ).scalar_one_or_none()
+    raw = (sections or {}).get("search")
+    if search_id is not None:
+        saved = db.execute(
+            sa.select(SavedSearch.criteria).where(
+                SavedSearch.user_id == user_id, SavedSearch.id == search_id
+            )
+        ).scalar_one_or_none()
+        if isinstance(saved, Mapping):
+            raw = searches.merged(raw if isinstance(raw, dict) else None, saved)
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return SearchSection.model_validate(raw)
+    except ValueError:
+        raise SearchUnreadableError from None
+
+
+def unwanted_of(search: SearchSection | None, title: str, location: str) -> str:
+    """The person's unwanted title or place a posting meets, as the note a search writes for it
+    ("Unwanted title: Stage", `_Site._excluded` of the browser's sources), else "". Raises
+    SearchUnreadableError when a stored term list no longer compiles."""
+    if search is None:
+        return ""
+    for name, terms, text in (
+        ("title", search.title_exclude, title),
+        ("place", search.location_exclude, location),
+    ):
+        try:
+            pattern = matching.compile_terms(list(terms.terms), terms.advanced_regex)
+        except re.error:
+            raise SearchUnreadableError from None
+        if pattern is not None and (met := pattern.search(text)):
+            return f"Unwanted {name}: {met.group(0)}"
+    return ""
+
+
+def set_listed_text(
+    db: Session, user_id: uuid.UUID, job_id: uuid.UUID, text: str, now: datetime
+) -> Job | None:
+    """Jobs J31b: the text the person pasted for a posting seen only in a list replaces its
+    card's (`page_text`), with an `edit` event naming the list; the never apply rules and the
+    unwanted titles and places of the posting's search (`posting_search`) read its title,
+    company and place as a search's read of its page does. None when the posting is not the
+    person's. Raises TextRefusedError for a text too short to be a posting's (422,
+    `text_too_short`) or a posting no longer seen in a list (409, `page_read`: a search read
+    its page meanwhile), SearchUnreadableError when its search no longer reads; nothing is
+    written then."""
+    text = visible(text).strip()
+    if len(" ".join(text.split())) < TEXT_MIN_CHARS:
+        raise TextRefusedError("text_too_short", TEXT_SHORT, 422)
+    job = lock_job(db, user_id, job_id)
+    if job is None:
+        return None
+    if job.list_url is None:
+        raise TextRefusedError("page_read", PAGE_READ_ALREADY, 409)
+    search = posting_search(db, user_id, job.criteria_search_id)
+    rules = [NeverApplyRule.parse(one) for one in search.never_apply] if search else []
+    rule = next((r for r in rules if r.matches(job.company, job.title)), None)
+    page_text(
+        db,
+        job,
+        text,
+        (JobEventKind.edit, {"text_pasted": {"list_url": job.list_url}}),
+        now,
+        rule=rule,
+        excluded=unwanted_of(search, job.title, job.location),
+        skills=user_skills(db, user_id),
+        search=search,
+        via="pasted",
+    )
+    touch(job, now)
+    db.flush()
+    return job
+
+
+class CriteriaChoice(enum.StrEnum):
+    """The criteria filter (jobs J30): every posting, those within the criteria of the search
+    that found them (no badge, a row never computed included), or those outside (a badge)."""
+
+    all = "all"
+    within = "within"
+    outside = "outside"
+
+
+class ApplicationChoice(enum.StrEnum):
+    """The application filter: what the posting's newest application says. How each state reads
+    is apply's (`app/apply/list_filter.py`), which registers it."""
+
+    none = "none"
+    under_way = "under_way"
+    waiting = "waiting"
+    sent = "sent"
+    failed = "failed"
+
+
+# searches.MAIN: the main search is the profile's own section, with no row of its own.
+MainSearch = Literal["main"]
+
+
 @dataclass(frozen=True)
 class JobFilters:
     """The list filters of GET /api/jobs. Empty means no filter on that field."""
@@ -86,15 +402,105 @@ class JobFilters:
     fit_max: int | None = None
     found_from: date | None = None
     found_to: date | None = None  # inclusive
+    places: Sequence[str] = ()  # the location holds one as whole words, case and accents aside
+    work_modes: Sequence[WorkModeChoice] = ()
+    sources: Sequence[str] = ()  # one of the source's names, or the part of one before ":"
+    published_from: date | None = None  # inclusive
+    published_undated: bool = False  # with published_from, the postings without a date stay
+    pay: PayChoice | None = None
+    pay_min: int | None = None  # with pay_period: the top of the posting's range reaches it
+    pay_period: PayPeriod | None = None
+    applications: Sequence[ApplicationChoice] = ()
+    sweep: uuid.UUID | None = None  # the postings this sweep added
+    search: uuid.UUID | MainSearch | None = None  # the postings this search's sweeps added
+    criteria: CriteriaChoice = CriteriaChoice.all
+    listing: ListingChoice = ListingChoice.all
 
 
 def _like_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+# The location's words for the place filter: what gazetteer.fold does (combining marks dropped
+# after NFD, lower case), then every run of spaces and ASCII punctuation one space, padded.
+_MARKS = "[\u0300-\u036f]"
+_SEPARATORS = "[[:space:]!-/:-@[-`{-~]+"
+
+
+def place_words(text: Any) -> Any:
+    """`text` (a column or a value) as " word word ", folded as the place filter compares it."""
+    folded = sa.func.lower(
+        sa.func.regexp_replace(sa.func.normalize(text, sa.literal_column("NFD")), _MARKS, "", "g")
+    )
+    words = sa.func.btrim(sa.func.regexp_replace(folded, _SEPARATORS, " ", "g"))
+    return sa.literal(" ") + words + sa.literal(" ")
+
+
+# A job's `source` names every source that found it joined by this (sweep.SOURCES_SEP, which
+# imports this module).
+SOURCES_SEP = ", "
+
+
+def source_condition(names: Sequence[str]) -> sa.ColumnElement[bool]:
+    """A job one of whose source names is in `names`, or whose part before ":" is."""
+    name = sa.func.unnest(sa.func.string_to_array(Job.source, SOURCES_SEP)).column_valued("name")
+    wanted = list(names)
+    return (
+        sa.select(sa.literal(1))
+        .where(sa.or_(name.in_(wanted), sa.func.split_part(name, ":", 1).in_(wanted)))
+        .exists()
+    )
+
+
+def added_by(user_id: uuid.UUID, sweep_id: uuid.UUID) -> sa.ScalarSelect[uuid.UUID]:
+    """The ids of the jobs a sweep added, by their `sweep` event."""
+    return _added(user_id, JobEvent.data["sweep_id"].astext == str(sweep_id))
+
+
+def added_by_search(
+    user_id: uuid.UUID, search: uuid.UUID | MainSearch
+) -> sa.ScalarSelect[uuid.UUID]:
+    """The ids of the jobs the person's sweeps of one search added (jobs J32): `main`, the sweeps
+    that froze no saved search, as sweep_router.search_ran reads them (a deleted search's sweep
+    keeps its frozen name, so it is never the main search's); else those of the saved search."""
+    ran = sa.select(sa.cast(Sweep.id, sa.Text)).where(Sweep.user_id == user_id)
+    if search == "main":
+        frozen = sa.func.jsonb_typeof(Sweep.stats[("search_scope", "saved_search", "name")])
+        ran = ran.where(Sweep.saved_search_id.is_(None), sa.func.coalesce(frozen, "") != "string")
+    else:
+        ran = ran.where(Sweep.saved_search_id == search)
+    return _added(user_id, JobEvent.data["sweep_id"].astext.in_(ran))
+
+
+def _added(user_id: uuid.UUID, of_sweep: sa.ColumnElement[bool]) -> sa.ScalarSelect[uuid.UUID]:
+    return (
+        sa.select(JobEvent.job_id)
+        .where(JobEvent.user_id == user_id, JobEvent.kind == JobEventKind.sweep, of_sweep)
+        .scalar_subquery()
+    )
+
+
+# The application filter's condition, registered by apply (which depends on jobs): the jobs
+# whose newest application reads as one of the choices.
+ApplicationCondition = Callable[[Sequence[ApplicationChoice]], sa.ColumnElement[bool]]
+_application_condition: list[ApplicationCondition] = []
+
+
+def register_application_condition(condition: ApplicationCondition) -> None:
+    _application_condition[:] = [condition]
+
+
+def _work_mode_condition(choices: Sequence[WorkModeChoice]) -> sa.ColumnElement[bool]:
+    stated = [WorkMode(c.value) for c in choices if c is not WorkModeChoice.not_stated]
+    clauses: list[sa.ColumnElement[bool]] = [Job.work_mode.in_(stated)] if stated else []
+    if WorkModeChoice.not_stated in choices:
+        clauses.append(Job.work_mode.is_(None))
+    return sa.or_(*clauses)
+
+
 def filtered(user_id: uuid.UUID, filters: JobFilters) -> sa.Select[tuple[Job]]:
     """The user's jobs matching every filter given. A fit range leaves out unscored jobs."""
-    query = jobs_of(user_id)
+    query = _more_filters(jobs_of(user_id), user_id, filters)
     if filters.statuses:
         query = query.where(Job.status.in_(list(filters.statuses)))
     if filters.contract_types:
@@ -116,6 +522,112 @@ def filtered(user_id: uuid.UUID, filters: JobFilters) -> sa.Select[tuple[Job]]:
     if filters.found_to is not None:
         query = query.where(Job.found_on <= filters.found_to)
     return query
+
+
+def _more_filters(
+    query: sa.Select[tuple[Job]], user_id: uuid.UUID, filters: JobFilters
+) -> sa.Select[tuple[Job]]:
+    """The filters of jobs J29: place, work mode, website, published, pay, application, sweep;
+    the search of jobs J32; the criteria of jobs J30."""
+    if filters.places:
+        words = place_words(Job.location)
+        query = query.where(
+            sa.or_(*(sa.func.strpos(words, place_words(p)) > 0 for p in filters.places))
+        )
+    if filters.work_modes:
+        query = query.where(_work_mode_condition(filters.work_modes))
+    if filters.sources:
+        query = query.where(source_condition(filters.sources))
+    if filters.published_from is not None:
+        dated = Job.published_on >= filters.published_from
+        query = query.where(
+            sa.or_(dated, Job.published_on.is_(None)) if filters.published_undated else dated
+        )
+    if filters.pay is not None:
+        stated = Job.pay_max.is_not(None)
+        query = query.where(stated if filters.pay is PayChoice.stated else ~stated)
+    if filters.pay_min is not None and filters.pay_period is not None:
+        query = query.where(Job.pay_period == filters.pay_period, Job.pay_max >= filters.pay_min)
+    if filters.applications:
+        if not _application_condition:
+            raise RuntimeError("no application condition registered (apply registers it)")
+        query = query.where(_application_condition[0](filters.applications))
+    if filters.sweep is not None:
+        query = query.where(Job.id.in_(added_by(user_id, filters.sweep)))
+    if filters.search is not None:
+        query = query.where(Job.id.in_(added_by_search(user_id, filters.search)))
+    if filters.criteria is not CriteriaChoice.all:
+        badged = sa.func.coalesce(sa.func.cardinality(Job.outside_criteria), 0) > 0
+        query = query.where(badged if filters.criteria is CriteriaChoice.outside else ~badged)
+    if filters.listing is not ListingChoice.all:
+        listed = Job.list_url.is_not(None)
+        query = query.where(listed if filters.listing is ListingChoice.only else ~listed)
+    return query
+
+
+FACETS_MAX = 50
+# A location's places for the pickers: its parts between commas, semicolons, slashes, bars,
+# brackets and spaced dashes.
+_PLACE_PARTS = re.compile(r"[,;/|()\[\]\u00b7]|\s[-\u2013\u2014]\s")
+_FACET_SEPARATORS = re.compile(r"[\s!-/:-@\[-`{-~]+")
+PLACE_CHARS = 100
+
+
+@dataclass(frozen=True)
+class Facet:
+    value: str
+    count: int
+
+
+def _place_key(part: str) -> str:
+    """A place as the place filter compares it (place_words), for grouping spellings."""
+    folded = unicodedata.normalize("NFD", part)
+    folded = "".join(c for c in folded if not "\u0300" <= c <= "\u036f").lower()
+    return _FACET_SEPARATORS.sub(" ", folded).strip()
+
+
+def _places_of(location: str) -> dict[str, str]:
+    parts = (part.strip() for part in _PLACE_PARTS.split(location))
+    return {
+        _place_key(part): part
+        for part in parts
+        if 0 < len(part) <= PLACE_CHARS and any(c.isalnum() for c in part)
+    }
+
+
+def _websites_of(source: str) -> dict[str, str]:
+    names = (name.split(":", 1)[0].strip() for name in source.split(SOURCES_SEP))
+    return {name: name for name in names if name}
+
+
+def _ranked(rows: Iterable[Any], parts: Callable[[str], dict[str, str]]) -> list[Facet]:
+    """The values `parts` reads in each text, by the jobs holding them (a job counts once per
+    value), most first, each in its most frequent spelling, FACETS_MAX at most."""
+    counts: dict[str, int] = defaultdict(int)
+    spellings: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for text, count in rows:
+        for key, spelling in parts(text or "").items():
+            counts[key] += count
+            spellings[key][spelling] += count
+    ranked = sorted(counts, key=lambda key: (-counts[key], key))[:FACETS_MAX]
+    return [
+        Facet(max(spellings[key], key=lambda s: (spellings[key][s], s)), counts[key])
+        for key in ranked
+    ]
+
+
+def facets(db: Session, user_id: uuid.UUID, filters: JobFilters) -> tuple[list[Facet], list[Facet]]:
+    """The places and the websites of the jobs matching `filters` but their own filter, with
+    the number of jobs of each."""
+
+    def grouped(column: Any, without: JobFilters) -> list[Any]:
+        base = filtered(user_id, without).with_only_columns(column.label("text")).subquery()
+        query = sa.select(base.c.text, sa.func.count()).group_by(base.c.text)
+        return list(db.execute(query).all())
+
+    places = _ranked(grouped(Job.location, replace(filters, places=())), _places_of)
+    websites = _ranked(grouped(Job.source, replace(filters, sources=())), _websites_of)
+    return places, websites
 
 
 def list_events(db: Session, user_id: uuid.UUID, job_id: uuid.UUID) -> list[JobEvent]:
@@ -226,6 +738,12 @@ class NewJob:
     published_on: date | None = None
     notes: str = ""
     legacy: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # Jobs J39: what create_job and its callers derive (the slug, the duplicate, the signals,
+        # the fit) reads the texts as they are stored.
+        for name in VISIBLE_COLUMNS:
+            setattr(self, name, as_stored(name, getattr(self, name)))
 
 
 def create_job(db: Session, user_id: uuid.UUID, new: NewJob, now: datetime) -> Job:
@@ -455,6 +973,9 @@ class JobSort(enum.StrEnum):
     company = "company"  # company A to Z (case-insensitive), then title
     status = "status"  # pipeline order (found ... skipped), then best fit
     updated = "updated"  # last changed first
+    published = "published"  # newest published first, undated last, then newest found
+    # yearly pays first, then monthly, daily, hourly, each highest first; unstated last
+    pay = "pay"
 
 
 @dataclass(frozen=True)
@@ -469,6 +990,21 @@ class _SortKey:
 _FIT = _SortKey(sa.func.coalesce(Job.fit, -1), True, int, lambda j: -1 if j.fit is None else j.fit)
 _FOUND = _SortKey(Job.found_on, True, date.fromisoformat, lambda j: j.found_on.isoformat())
 _ID = _SortKey(Job.id, False, lambda v: uuid.UUID(str(v)), lambda j: str(j.id))
+_UNDATED = date(1, 1, 1)
+_PUBLISHED = _SortKey(
+    sa.func.coalesce(Job.published_on, _UNDATED),
+    True,
+    date.fromisoformat,
+    lambda j: (j.published_on or _UNDATED).isoformat(),
+)
+_PERIODS = {PayPeriod.year: 0, PayPeriod.month: 1, PayPeriod.day: 2, PayPeriod.hour: 3}
+_PERIOD = _SortKey(
+    sa.case(*((Job.pay_period == p, rank) for p, rank in _PERIODS.items()), else_=len(_PERIODS)),
+    False,
+    int,
+    lambda j: _PERIODS.get(j.pay_period, len(_PERIODS)),
+)
+_PAY = _SortKey(sa.func.coalesce(Job.pay_max, 0), True, int, lambda j: j.pay_max or 0)
 SORT_KEYS: dict[JobSort, tuple[_SortKey, ...]] = {
     JobSort.found_on: (_FOUND, _FIT, _ID),
     JobSort.fit: (_FIT, _FOUND, _ID),
@@ -482,6 +1018,8 @@ SORT_KEYS: dict[JobSort, tuple[_SortKey, ...]] = {
         _SortKey(Job.updated_at, True, datetime.fromisoformat, lambda j: j.updated_at.isoformat()),
         _ID,
     ),
+    JobSort.published: (_PUBLISHED, _FOUND, _ID),
+    JobSort.pay: (_PERIOD, _PAY, _FOUND, _ID),
 }
 
 
@@ -820,6 +1358,17 @@ def _update_imported(
     summary.files_replaced += len(replaced)
 
 
+def _visible_item(item: ImportJob) -> ImportJob:
+    """Jobs J39: the row's texts as they are stored, so its match, its fit and its changes read
+    them; a row with nothing to drop is the same object."""
+    changed = {
+        name: stored
+        for name in VISIBLE_COLUMNS
+        if (stored := as_stored(name, value := getattr(item, name))) != value
+    }
+    return item.model_copy(update=changed) if changed else item
+
+
 def import_jobs(
     db: Session, user_id: uuid.UUID, items: Sequence[ImportJob], now: datetime
 ) -> ImportSummary:
@@ -844,7 +1393,7 @@ def import_jobs(
     index = _Index(db, user_id)
     skills = user_skills(db, user_id)
     summary.fits_checked = skills is not None
-    for item in items:
+    for item in map(_visible_item, items):
         job = index.match(item)
         owner = index.by_url.get(item.url) if item.url else None
         if owner is not None and owner is not job:
@@ -1258,6 +1807,8 @@ def edit_job(
             setattr(job, name, changes.fields[name])
         if "url" in edits:
             job.liveness = sa.null()  # SQL NULL: the last check read the old address
+        if edits.keys() & {"contract_type", "work_mode"}:
+            _badge_again(db, job, "contract_type" in edits)
         add_event(db, job, JobEventKind.edit, {"changes": edits}, now)
         touch(job, now)
         db.flush()
@@ -1272,6 +1823,16 @@ def edit_job(
         else:
             changed = set_manual_fit(db, job, changes.fit, now) or changed
     return changed
+
+
+def _badge_again(db: Session, job: Job, contract_set: bool) -> None:
+    """Jobs J30: the person's own contract is a stated one, and the badge follows what the person
+    set, against the current criteria of the posting's search (unreadable criteria keep it)."""
+    if contract_set:
+        job.contract_stated = True
+    criteria = criteria_badge.criteria_for(db, job.user_id, job.criteria_search_id)
+    if criteria is not None:
+        job.outside_criteria = criteria_badge.codes(criteria_badge.facts_of(job), criteria)
 
 
 # --- bulk ---------------------------------------------------------------------------------------

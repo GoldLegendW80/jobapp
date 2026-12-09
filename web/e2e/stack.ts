@@ -234,6 +234,22 @@ async function screenshotReady(page: Page): Promise<void> {
 }
 
 /**
+ * A wide screen scrolls the page inside the frame's panel, which a full page capture cannot see:
+ * while `on`, the frame grows with the page and the window scrolls it, as on a phone.
+ */
+async function panelInFlow(page: Page, on: boolean): Promise<void> {
+  await page.evaluate((on) => {
+    document.getElementById("e2e-panel-in-flow")?.remove();
+    if (!on) return;
+    const style = document.createElement("style");
+    style.id = "e2e-panel-in-flow";
+    style.textContent =
+      ":has(> [data-scroll-panel]) { height: auto !important; min-height: 100dvh; } [data-scroll-panel] { overflow: visible !important; }";
+    document.head.append(style);
+  }, on);
+}
+
+/**
  * One screenshot per viewport and colour scheme into tasks/evidence/<E2E_EVIDENCE or the
  * default>, each checked for horizontal overflow, then back to desktop light. Files are named
  * <E2E_SHOT_PREFIX><name>-<viewport>-<scheme>.png, with {spec} in the prefix replaced by `spec`,
@@ -256,21 +272,29 @@ export function makeShots(defaultEvidence: string, spec = ""): Shots {
       for (const scheme of SCHEMES) {
         await page.emulateMedia({ colorScheme: scheme });
         await screenshotReady(page);
-        const overflow = await page.evaluate(
-          () =>
+        const overflow = await page.evaluate(() => {
+          const panel = document.querySelector("[data-scroll-panel]");
+          return Math.max(
             document.documentElement.scrollWidth -
-            document.documentElement.clientWidth,
-        );
+              document.documentElement.clientWidth,
+            panel ? panel.scrollWidth - panel.clientWidth : 0,
+          );
+        });
         expect(overflow, `${name} ${viewport.name} ${scheme}`).toBe(0);
         await prepare?.();
-        await page.screenshot({
-          path: path.join(
-            evidence,
-            `${prefix}${name}-${viewport.name}-${scheme}.png`,
-          ),
-          fullPage,
-          animations: "disabled",
-        });
+        if (fullPage) await panelInFlow(page, true);
+        try {
+          await page.screenshot({
+            path: path.join(
+              evidence,
+              `${prefix}${name}-${viewport.name}-${scheme}.png`,
+            ),
+            fullPage,
+            animations: "disabled",
+          });
+        } finally {
+          if (fullPage) await panelInFlow(page, false);
+        }
       }
     }
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -285,22 +309,34 @@ export async function setPassword(page: Page, password: string, name?: string) {
   await page
     .getByRole("button", { name: /Create account|Save password/ })
     .click();
-  await skipWelcome(page);
-  await expect(page).toHaveURL(/\/jobs$/);
+  await finishWelcome(page);
+  await expect(page).toHaveURL(/\/overview$/);
+  // The Overview is the home; the journeys go on from Jobs, the home before it.
+  await page.goto("/jobs");
 }
 
 /**
- * A new member with an empty profile is sent to the first login wizard (opportunities O5): wait
- * for the app's decision (`data-onboarding` on the root element) and, when it opened /welcome,
- * press "Skip for now" so the journey goes on from the home page as before.
+ * A new member with an empty profile must finish the first login wizard before any other page
+ * opens (owner, 2026-11-30): wait for the app's decision (`data-onboarding` on the root element,
+ * "welcome" while the wizard holds the person) and, when it holds this one, finish the wizard
+ * through its own route (Start, on an empty profile: no website, so no search starts), then open
+ * the home page, so the journey goes on from there as before.
  */
-export async function skipWelcome(page: Page) {
+export async function finishWelcome(page: Page) {
   const root = page.locator("html[data-onboarding]");
   await expect(root).toHaveCount(1);
   if ((await root.getAttribute("data-onboarding")) !== "welcome") return;
   await expect(page).toHaveURL(/\/welcome$/);
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await expect(page).toHaveURL(/\/jobs$/);
+  const done = await page.request.post(
+    "/api/opportunities/onboarding/complete",
+    {
+      headers: { "X-Requested-With": "jobapp" },
+    },
+  );
+  expect(done.status(), await done.text()).toBe(200);
+  expect(((await done.json()) as { sweep: string }).sweep).toBe("no_websites");
+  await page.goto("/overview");
+  await expect(root).toHaveAttribute("data-onboarding", "stay");
 }
 
 export async function signIn(page: Page, email: string, password: string) {

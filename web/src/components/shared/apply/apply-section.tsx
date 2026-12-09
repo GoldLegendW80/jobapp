@@ -9,13 +9,30 @@ import type { JobDetail } from "@/features/jobs/api/jobs-api";
 import { useApplication } from "@/features/apply/api/use-application";
 import { useApplicationActions } from "@/features/apply/api/use-application-actions";
 import {
-  canCancelApplication,
+  assistantWorks,
+  isAsk,
+  resumeLine,
+  showsAsk,
+  wallStopOf,
+} from "@/features/apply/helpers/agent-wait";
+import {
+  askRetryOf,
+  cancelKindOf,
+  resumeKindOf,
   retryKindOf,
 } from "@/features/apply/helpers/apply-section-rules";
 import { hasForm } from "@/features/apply/helpers/apply-state";
 import { DECISIONS } from "@/features/apply/helpers/decisions";
+import { offersAssistant } from "@/features/apply/helpers/let-assistant";
+import {
+  nothingSent,
+  sawLine,
+  STILL_ASKS,
+  waitedAtWall,
+} from "@/features/apply/helpers/send-case";
 import { AgentFields, ChosenAnswers } from "./agent-fields";
 import { AgentQuestion } from "./agent-question";
+import { AgentWait } from "./agent-wait";
 import { ApplicationLiveViews } from "./apply-section/application-live-views";
 import { ApplicationStatus } from "./apply-section/application-status";
 import { ApplyModeLine } from "./apply-section/apply-mode-line";
@@ -29,6 +46,7 @@ import { EmailApplication } from "./email-application";
 import { ManualPanel } from "./manual-panel";
 import { NeedsPerson } from "./needs-person";
 import { RunReport } from "./run-report";
+import { SameCompany } from "./same-company";
 
 /**
  * "Your application" on the job page (SPEC-apply.md, "Frontend"; issue #738): one Apply button.
@@ -45,7 +63,26 @@ export function ApplySection({ job }: { job: JobDetail }) {
   const read = useApplication(job);
   const { application, phase, id, manual, approval, approvalQuery, detail } =
     read;
-  const act = useApplicationActions(job.id, id);
+  // A30: the case the api read from the run (the detail's), for the application shown; its one
+  // click names that run.
+  const unsure =
+    application?.state === "submit_unknown" &&
+    detail.data?.id === application.id
+      ? detail.data
+      : null;
+  const first = nothingSent(unsure);
+  const act = useApplicationActions(job.id, id, unsure?.send_case_arm);
+  // A25: the apply agent waits for the person, or stopped waiting: its ask, the chat, the browser.
+  const asking = application !== null && !manual && showsAsk(application);
+  // A25: while the apply agent works on it, a box to write to it, with the chat.
+  const works = assistantWorks(application, detail.data?.review_agent === true);
+  const ask = isAsk(detail.data?.question) ? detail.data?.question : null;
+  // A36: nobody came to a sign in or an account page: the sentence naming the site, and Resume.
+  const stop =
+    detail.data?.id === application?.id
+      ? wallStopOf(application, ask, detail.data?.chat)
+      : null;
+  const askRetry = askRetryOf(application, ask);
 
   return (
     <Section title="Your application">
@@ -75,8 +112,20 @@ export function ApplySection({ job }: { job: JobDetail }) {
                   refreshFailed={read.latest.isError || approvalQuery.isError}
                   notice={act.notice}
                   reviewAgent={detail.data?.review_agent === true}
+                  line={
+                    sawLine(unsure, unsure?.summary) ??
+                    (stop ? resumeLine(stop) : null)
+                  }
                 />
+                {/* What the click's answer said, while its application is the one shown. */}
+                {act.sameCompany &&
+                application?.id === act.sameCompany.applicationId ? (
+                  <SameCompany sentences={act.sameCompany.sentences} />
+                ) : null}
 
+                {application && (asking || works) ? (
+                  <AgentWait application={application} works={works} />
+                ) : null}
                 {application?.ats === "email" && id ? (
                   <EmailApplication applicationId={id} />
                 ) : null}
@@ -131,6 +180,7 @@ export function ApplySection({ job }: { job: JobDetail }) {
                 {/* The apply agent's list (AgentFields) replaces the filled form, which is never read. */}
                 {application &&
                 application.needs !== "signin" &&
+                !asking &&
                 hasForm(application) &&
                 !detail.data?.review_agent ? (
                   <FilledForm
@@ -151,6 +201,7 @@ export function ApplySection({ job }: { job: JobDetail }) {
                   />
                 ) : null}
 
+                {first ? <p className="text-sm">{STILL_ASKS}</p> : null}
                 <div className="flex flex-col gap-2 @sm:flex-row @sm:flex-wrap">
                   {phase === "idle" ? (
                     <StartButtons
@@ -161,6 +212,7 @@ export function ApplySection({ job }: { job: JobDetail }) {
                       }
                       linkedinBlocked={read.linkedinBlocked}
                       linkedinPosting={read.linkedinPosting}
+                      listed={job.list_url !== null}
                       onStart={act.start.mutate}
                     />
                   ) : null}
@@ -183,12 +235,26 @@ export function ApplySection({ job }: { job: JobDetail }) {
                     busy={act.busy}
                     questionAfterSend={read.afterSend !== null}
                     retryKind={retryKindOf(detail.data)}
-                    cancellable={
-                      canCancelApplication(application) &&
-                      !manual &&
-                      !read.holdUntil
+                    askRetry={
+                      askRetry && stop ? resumeKindOf(askRetry) : askRetry
+                    }
+                    nothingSent={first}
+                    offersAssistant={offersAssistant(
+                      detail.data?.id === application?.id ? detail.data : null,
+                    )}
+                    resume={stop !== null}
+                    atWall={waitedAtWall(unsure)}
+                    cancelKind={
+                      // A held item's countdown and the assistant's list have their own Cancel.
+                      read.holdUntil ||
+                      (detail.data?.review_agent &&
+                        application?.state === "ready" &&
+                        detail.data.filled?.fields_hash)
+                        ? null
+                        : cancelKindOf(application, ask?.after_send === true)
                     }
                     onAsk={act.setAsking}
+                    onDecide={act.decision.mutate}
                   />
                 </div>
                 {phase === "idle" && !read.linkedinBlocked ? (

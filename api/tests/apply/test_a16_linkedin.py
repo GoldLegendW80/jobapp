@@ -348,13 +348,13 @@ def test_full_auto_sends_once_after_hold(db, factory, person_a, stub):
     assert len(form.gate_clicks) == 1
 
 
-def test_first_three_likes_rehearse_before_full_auto_goes_live(db, factory, person_a, stub):
-    from app.apply import full_auto, likes
+def test_the_first_likes_go_live_with_no_rehearsal(db, factory, person_a, stub):
+    from app.apply import likes
     from tests.apply.conftest import add_posting
 
     switch(factory, person_a)
     turn_on(db, person_a, done=0)
-    for number in range(3):
+    for number in range(2):
         posting, _ = add_posting(
             db, person_a.user_id, f"https://www.linkedin.com/jobs/view/{4100000201 + number}/"
         )
@@ -370,12 +370,10 @@ def test_first_three_likes_rehearse_before_full_auto_goes_live(db, factory, pers
         form = LinkedInForm()
         assert fill(services(factory, form, stub_base=stub), app_id) == "ready"
         submitted = LinkedInForm()
-        assert job(factory, stub, app_id, AT, form=submitted)[0] == "held"
-        assert job(factory, stub, app_id, AT, form=submitted)[0] == "rehearsed"
-        assert submitted.gate_clicks == []
-        full_auto.confirm_rehearsal(db, person_a.user_id, app_id, AT)
-        db.commit()
-        assert caps.settings_of(db, person_a.user_id).rehearsals_done == number + 1
+        when = AT + number * timedelta(hours=1)
+        assert job(factory, stub, app_id, when, form=submitted)[0] == "held"
+        assert job(factory, stub, app_id, when, form=submitted)[0] == "submitted"
+        assert len(submitted.gate_clicks) == 1
 
 
 def test_second_person_waits_for_shared_linkedin_host_interval(

@@ -41,10 +41,16 @@ import { describeError } from "@/lib/api";
 import { FitBadge, StatusBadge } from "@/components/shared/jobs/badges";
 import { formatDateTime } from "@/features/jobs/helpers/format";
 import { isJobFeed } from "@/features/jobs/helpers/job-feeds";
+import {
+  countedCards,
+  listedReadSentence,
+} from "@/features/jobs/helpers/listed-words";
+import { keptParts } from "@/features/jobs/helpers/reported-words";
 import { plural } from "@/features/jobs/helpers/selection";
 import { ScheduleDialog } from "./schedule-dialog";
 import { sourceLabel, sourceName } from "@/features/jobs/helpers/labels";
 import { SweepBrowsers } from "./sweep-browsers";
+import { SweepAssistantWords } from "./sweep-assistant-words";
 import { SweepSources } from "./sweep-sources";
 import { SearchSetup } from "./search-setup/search-setup";
 import { type Sweep } from "@/features/jobs/api/sweeps-api";
@@ -54,7 +60,7 @@ import type { SweepRunner } from "@/features/jobs/api/use-sweep-runner";
 import { useFetchSweep, useSweeps } from "@/features/jobs/api/use-sweeps";
 
 /** A button that opens the page's Find jobs setup (use-find-jobs.ts); it says when a search
- * runs. */
+ * runs, and stays usable then, so another search can wait in the line (jobs J33). */
 export function FindJobsButton({ finder }: { finder: FindJobs }) {
   const busy = finder.runner.starting || finder.runner.running !== null;
   return (
@@ -63,7 +69,7 @@ export function FindJobsButton({ finder }: { finder: FindJobs }) {
       onClick={(event) => {
         finder.show(event.currentTarget);
       }}
-      disabled={busy}
+      disabled={finder.runner.starting}
     >
       {busy ? (
         <Spinner aria-hidden="true" role={undefined} />
@@ -81,6 +87,7 @@ export function FindJobsSetup({ finder }: { finder: FindJobs }) {
   return (
     <SearchSetup
       runner={finder.runner}
+      initial={finder.screen}
       onClose={finder.close}
       onReturnFocus={finder.returnFocus}
     />
@@ -208,8 +215,38 @@ function boardsRead(sweep: Sweep): string[] {
     : [];
 }
 
+/** What the sources of a sweep reported and the search did with it (jobs J30), added up: set
+ * aside by the person's exclusions, refused by the app's check, opened by the app itself. */
+function reportedTotals(sweep: Sweep): string[] {
+  const sum = (count: (source: Sweep["sources"][number]) => number) =>
+    sweep.sources.reduce((total, source) => total + count(source), 0);
+  const unwanted = sum((source) => source.unwanted ?? 0);
+  const refused = sum((source) =>
+    Object.values(source.refused ?? {}).reduce((total, n) => total + n, 0),
+  );
+  const opened = sum((source) => source.opened_by_app ?? 0);
+  const listedRead = sum((source) => source.listed_read ?? 0);
+  const cards = sum((source) => countedCards(source.cards_refused));
+  return [
+    unwanted
+      ? `${plural(unwanted, "posting")} set aside by your unwanted titles and places.`
+      : "",
+    refused
+      ? `${plural(refused, "posting")} refused by the app's check: each source below says why.`
+      : "",
+    opened ? `The app opened ${plural(opened, "posting")} itself.` : "",
+    listedReadSentence(listedRead),
+    cards
+      ? `${plural(cards, "card")} of a list refused by the app's check: each source below says why.`
+      : "",
+  ].filter((part) => part !== "");
+}
+
+/** The summary's sentences: what the sweep searched, then what it kept and why the rest was not
+ * (jobs J30, in place of the postings "seen" and "matched", which counted only what was kept, for
+ * every sweep, older ones included). */
 function summaryLine(sweep: Sweep): string {
-  const parts = [
+  const searched = [
     // A sweep that read no board (every sweep since the owner's decision of 2026-10-28, which
     // searches the ticked websites alone) counts the websites it searched instead.
     sweep.boards_total > 0
@@ -217,12 +254,24 @@ function summaryLine(sweep: Sweep): string {
       : `${plural(sweep.sources.filter(isWebsite).length, "website")} searched`,
     ...feedsRead(sweep),
     ...boardsRead(sweep),
-    `${plural(sweep.seen, "posting")} seen`,
-    `${sweep.matched.toLocaleString("en-GB")} matched your search`,
-    plural(sweep.new, "new posting"),
   ];
-  return `${parts.join(", ")}.`;
+  // Jobs J31: the sweep serves no total of the postings kept from a list; its sources do.
+  const listed = sweep.sources.reduce(
+    (total, source) => total + (source.listed ?? 0),
+    0,
+  );
+  const kept = keptParts({ ...sweep, listed });
+  return [
+    `${searched.join(", ")}.`,
+    kept.length ? `${capitalised(kept.join("; "))}.` : "No new posting kept.",
+    ...reportedTotals(sweep),
+  ]
+    .filter((part) => part !== "")
+    .join(" ");
 }
+
+const capitalised = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
 
 export function SweepSummaryDialog({ runner }: { runner: SweepRunner }) {
   const sweep = runner.summary;
@@ -246,10 +295,8 @@ export function SweepSummaryDialog({ runner }: { runner: SweepRunner }) {
                 : "No new posting"}
           </DialogTitle>
           <DialogDescription>
+            {sweep.search ? `${sweep.search.name}: ` : ""}
             {summaryLine(sweep)}
-            {sweep.duplicates
-              ? ` ${plural(sweep.duplicates, "match", "matches")} already in your list.`
-              : ""}
           </DialogDescription>
         </DialogHeader>
         {sweep.error ? (
@@ -304,13 +351,23 @@ export function SweepSummaryDialog({ runner }: { runner: SweepRunner }) {
             </ul>
             {sweep.new > sweep.new_jobs.length ? (
               <p className="text-xs text-muted-foreground">
-                The first {sweep.new_jobs.length} by fit. Every one is in the
-                list with the status Found.
+                The first {sweep.new_jobs.length} by fit. See them all in the
+                list.
               </p>
             ) : null}
           </section>
         ) : null}
         <SweepSources sources={sweep.sources} />
+        {sweep.sources.some(
+          (source) => source.mode === "llm_browser" || source.mode === "web",
+        ) ? (
+          <SweepAssistantWords
+            sweepId={sweep.id}
+            onLeave={() => {
+              runner.showSummary(null);
+            }}
+          />
+        ) : null}
         {sweep.boards_failed.length ? (
           <section aria-label="Failed boards" className="flex flex-col gap-1">
             <h3 className="flex items-center gap-1.5 text-sm font-medium">
@@ -333,6 +390,18 @@ export function SweepSummaryDialog({ runner }: { runner: SweepRunner }) {
           </section>
         ) : null}
         <DialogFooter>
+          {sweep.new ? (
+            <Button variant="outline" asChild>
+              <Link
+                to={`/jobs?sweep=${encodeURIComponent(sweep.id)}`}
+                onClick={() => {
+                  runner.showSummary(null);
+                }}
+              >
+                See them all in the list
+              </Link>
+            </Button>
+          ) : null}
           <Button
             onClick={() => {
               runner.showSummary(null);
@@ -446,7 +515,8 @@ export function PastSearchesDialog({
                         {formatDateTime(sweep.started_at)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {sweep.trigger === "schedule" ? "Automatic" : "By hand"}
+                        {sweep.search?.name ?? "Main search"},{" "}
+                        {sweep.trigger === "schedule" ? "automatic" : "by hand"}
                         , {STATUS_TEXT[sweep.status] ?? sweep.status}
                         {sweep.boards_failed.length
                           ? `, ${plural(sweep.boards_failed.length, "board")} failed`

@@ -4,8 +4,8 @@ The optional self-hosted runners on the Mac (`ops/ci-runners.sh`): shape, budget
 
 Topics: Shape; Where things live; Budget; Disk budget; When the Mac is off, asleep or Docker Desktop is closed; When a runner is recreated; After a reboot; Back to GitHub's machines; Updating; Security; Apple silicon.
 
-Optional and stopped by default since issue #116: the batch check (`ops/local-check.sh`) runs
-natively and needs no runner. The runners serve a run of `ci.yml` started by hand, and are
+Optional and stopped by default since issue #116: a merge waits for the review verdict alone
+(CONTRIBUTING.md, steps 6 and 7) and needs no runner. The runners serve a run of `ci.yml` started by hand, and are
 started for it with `ops/ci-runners.sh start`. What follows describes them when they are up.
 
 CI ran on self-hosted runners on the Mac (issue #83), `mac-ci-1` to `mac-ci-3`, labels

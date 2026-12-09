@@ -25,6 +25,30 @@ beforeEach(() => {
 });
 
 describe("Your search in numbers", () => {
+  it("leads with the four key figures, the rates among them and too few to say in words", async () => {
+    fakeInsights(INSIGHTS);
+    renderApp("/jobs/insights");
+    const figures = await screen.findByRole(
+      "region",
+      { name: "Where your search stands" },
+      WAIT,
+    );
+    expect(figures).toHaveTextContent(/^Postings found412Applications74/);
+    expect(within(figures).getByText("42%")).toBeInTheDocument();
+    expect(
+      within(figures).getByText("38 waiting for an answer"),
+    ).toBeInTheDocument();
+    const funnel = await screen.findByRole("heading", {
+      name: "From found to interview",
+    });
+    expect(
+      Boolean(
+        figures.compareDocumentPosition(funnel) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+  });
+
   it("shows the funnel, the rates, the dated benchmarks and the groups", async () => {
     fakeInsights(INSIGHTS);
     renderApp("/jobs/insights");
@@ -67,6 +91,15 @@ describe("Your search in numbers", () => {
     expect(within(bySource).getByText("Remote OK")).toBeInTheDocument();
     expect(screen.getByText("Pay too low")).toBeInTheDocument();
     expect(screen.getByText("9 days")).toBeInTheDocument();
+    const closedByApp = screen.getByRole("region", {
+      name: "Closed by the app",
+    });
+    expect(closedByApp).toHaveTextContent("Page gone or closed23");
+    expect(closedByApp).toHaveTextContent("Closed in the last 7 days6");
+    expect(closedByApp).toHaveTextContent("May be closed: their page4");
+    expect(closedByApp).toHaveTextContent(
+      "May be closed: closing date passed9",
+    );
   });
 
   it("says too few to say, with no benchmark, under 20 applications", async () => {

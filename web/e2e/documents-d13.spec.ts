@@ -96,13 +96,6 @@ test("an invented person has a base CV, and the tick writes nothing for a postin
     data: { kind: "anthropic_api_key", secret: KEY },
   });
   expect(saved.status()).toBe(200);
-  const asked = await page.request.get("/api/documents/consent");
-  const { version } = (await asked.json()) as { version: number };
-  const accepted = await page.request.post("/api/documents/consent", {
-    headers: CSRF,
-    data: { version },
-  });
-  expect(accepted.status()).toBe(200);
   const built = await page.request.post("/api/documents/base-cvs", {
     headers: CSRF,
     data: { from: "profile", script: "documents_base_journey" },
@@ -162,6 +155,7 @@ test("the writing rules are saved at once and read back after a reload", async (
     banned_phrases: ["passionate about"],
     starter_phrases: false,
     starter_list: expect.any(Array),
+    letter_words: 350,
   });
   expect(errors).toEqual([]);
 });

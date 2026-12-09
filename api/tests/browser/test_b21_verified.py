@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.browser import finder, sources
+from tests.browser.posting_pages import dressed
 from tests.browser.test_b13_runtime import BASE, InteractiveTools, session
 
 JOB = BASE + "offres/246286"
@@ -22,7 +23,12 @@ def page(*lines: str) -> str:
     return "\n".join(lines)
 
 
-OFFER = page(  # the VIE site's offer page: two h1, the title in an h2, an offer number
+def posting_page(*lines: str) -> str:
+    """A posting's page as a website serves it: a header, similar postings, a footer."""
+    return dressed(page(*lines))
+
+
+OFFER = posting_page(  # the VIE site's offer page: two h1, the title in an h2, an offer number
     "- banner:",
     '  - heading "Mon Volontariat International" [level=1]',
     "- main:",
@@ -62,7 +68,7 @@ def reported(one: finder.FinderSession, **item) -> dict:
 def test_a_posting_opened_three_pages_earlier_is_accepted():
     one, batches = opened(
         (JOB, OFFER),
-        (BASE + "offres/246285", page('- heading "Data Engineer" [level=1]')),
+        (BASE + "offres/246285", posting_page('- heading "Data Engineer" [level=1]')),
         (BASE + "offres/recherche?q=genai", page("- paragraph: 9 offres")),
         (BASE + "offres/recherche?q=genai&page=2", page("- paragraph: 3 offres")),
     )
@@ -76,7 +82,7 @@ def test_a_posting_opened_three_pages_earlier_is_accepted():
 
 def test_a_page_with_two_h1_accepts_the_title_found_in_its_text():
     one, batches = opened(
-        (JOB, page(
+        (JOB, posting_page(
             '- heading "Offres VIE" [level=1]',
             '- heading "Offre n° 246286" [level=1]',
             "- generic: AI Engineer Consultant (H/F)",
@@ -89,7 +95,9 @@ def test_a_page_with_two_h1_accepts_the_title_found_in_its_text():
         "AI Engineer Consultant (H/F)",
         "page_text",
     )
-    assert finding.text.endswith("Missions GenAI.")  # no single detail: the visible lines
+    # No single detail: the visible lines, the similar postings' too (declared open point 5).
+    assert "AI Engineer Consultant (H/F)\nMissions GenAI.\nSimilar jobs" in finding.text
+    assert "Sign in" not in finding.text  # links and buttons are no visible line
 
 
 @pytest.mark.parametrize(
@@ -114,7 +122,7 @@ def test_a_title_with_other_case_accents_marker_or_spaces_is_accepted(title):
 
 def test_accents_are_aside_too():
     one, batches = opened(
-        (JOB, page('- heading "Ingénieur Données" [level=1]', "- paragraph: Paris")),
+        (JOB, posting_page('- heading "Ingénieur Données" [level=1]', "- paragraph: Paris")),
     )
     assert reported(one, title="ingenieur donnees")["kept"] == 1
     assert batches[0].findings[0].title == "Ingénieur Données"  # the heading as shown
@@ -122,7 +130,7 @@ def test_accents_are_aside_too():
 
 def test_a_title_not_on_the_page_stores_the_page_s_one_heading():
     one, batches = opened(
-        (JOB, page('- heading "Data Engineer" [level=1]', "- paragraph: Build pipelines.")),
+        (JOB, posting_page('- heading "Data Engineer" [level=1]', "- paragraph: Build pipelines.")),
     )
     assert reported(one, title="GenAI Forward Deployed Engineer")["kept"] == 1
     [finding] = batches[0].findings
@@ -131,7 +139,12 @@ def test_a_title_not_on_the_page_stores_the_page_s_one_heading():
 
 def test_a_title_not_on_a_page_with_no_clear_heading_is_refused_with_what_to_do():
     one, batches = opened(
-        (JOB, page('- heading "One" [level=1]', '- heading "Two" [level=1]', "- paragraph: x")),
+        (
+            JOB,
+            posting_page(
+                '- heading "One" [level=1]', '- heading "Two" [level=1]', "- paragraph: x"
+            ),
+        ),
     )
     answer = reported(one, title="GenAI Engineer")
     assert answer["kept"] == 0
@@ -145,15 +158,12 @@ def test_a_title_not_on_a_page_with_no_clear_heading_is_refused_with_what_to_do(
     ("url", "reason"),
     [
         ("/offres/999999", "not_seen"),  # never seen, never opened: an invented posting
-        ("/offres/246285", "detail_not_opened"),  # a link of a page read, never opened
+        ("/offres/246287", "detail_not_opened"),  # a link of a page read, never opened
         ("https://elsewhere.example.test/offres/1", "not_seen"),
     ],
 )
 def test_an_address_never_opened_is_refused_and_told_to_open_it(url, reason):
-    one, batches = opened(
-        (BASE + "offres/recherche", page('- link "Data Engineer"', "  - /url: /offres/246285")),
-        (JOB, OFFER),
-    )
+    one, batches = opened((BASE + "offres/recherche", RESULTS), (JOB, OFFER))
     answer = reported(one, title="Data Engineer", url=url)
     assert answer["kept"] == 0
     assert answer["refused"] == [
@@ -161,6 +171,24 @@ def test_an_address_never_opened_is_refused_and_told_to_open_it(url, reason):
     ]
     assert "open the posting's page" in finder.OPEN_THEN_REPORT.lower()
     assert not batches
+
+
+# Jobs J31: a link whose own text is the posting's title is its card; "Voir l'offre" is none.
+RESULTS = page(
+    '- link "Data Engineer"', "  - /url: /offres/246285", "- link \"Voir l'offre\"",
+    "  - /url: /offres/246287",
+)  # fmt: skip
+
+
+def test_a_card_of_a_page_read_stands_in_for_an_address_never_opened():
+    """B21 refused every address never opened; J31 (owner, 2026-11-26) keeps, for a card of a
+    list only, the posting the session saw as its link with its title, with the mention."""
+    one, batches = opened((BASE + "offres/recherche", RESULTS), (JOB, OFFER))
+    answer = reported(one, title="Data Engineer", url="/offres/246285")
+    assert (answer["kept"], answer["refused"]) == (1, [])
+    assert [f.list_url for f in batches[0].findings] == [
+        finder.canonical(BASE + "offres/recherche")
+    ]
 
 
 def test_a_company_claim_not_on_the_page_is_dropped_not_refusing():
@@ -183,7 +211,7 @@ def test_a_company_claim_not_on_the_page_is_dropped_not_refusing():
 
 def test_a_labelled_field_wins_over_the_claim():
     one, batches = opened(
-        (JOB, page(
+        (JOB, posting_page(
             '- heading "Robot Engineer" [level=1]',
             "- paragraph: Entreprise: Example Robotics",
             "- paragraph: Lieu: Lyon",
@@ -218,7 +246,7 @@ def test_a_labelled_field_wins_over_the_claim():
     ],
 )
 def test_empty_titles_texts_and_field_limits_stay_refused(item, reason):
-    one, batches = opened((JOB, page('- heading "Robot Engineer" [level=1]')))
+    one, batches = opened((JOB, posting_page('- heading "Robot Engineer" [level=1]')))
     answer, _ = asyncio.run(one.report_verified([{"url": JOB, **item}]))
     assert json.loads(answer)["refused"][0]["reason"] == reason
     assert not batches
@@ -234,7 +262,7 @@ def test_a_duplicate_stays_refused():
 def test_the_record_of_opened_pages_is_bounded_oldest_first():
     one, batches = opened((JOB, OFFER))
     for index in range(finder.OPENED_MAX):
-        one._read(BASE + f"offres/{index}", page(f'- heading "Role {index}" [level=1]'))
+        one._read(BASE + f"offres/{index}", posting_page(f'- heading "Role {index}" [level=1]'))
     assert len(one.pages_read) == finder.OPENED_MAX
     assert JOB not in one.pages_read  # the oldest went first
     assert reported(one, title="AI Engineer Consultant")["refused"][0]["reason"] in {
@@ -467,6 +495,58 @@ def test_a_page_read_holds_no_link_or_button_text():
             "AI Engineer",
             None,
         ),
+        # A heading split by a highlighted term, as Playwright's AI snapshot writes
+        # <h1>Senior <mark>Data Engineer</mark> (Stage)</h1>: 1.64 leaves its name out, 1.55
+        # names it and lists its pieces too; the heading whole, never a piece of it.
+        (
+            [
+                "- main:",
+                "  - heading [level=1] [ref=e37]:",
+                "    - text: Senior",
+                "    - mark [ref=e38]: Data Engineer",
+                "    - text: (Stage)",
+                "  - paragraph: Build invented pipelines.",
+            ],
+            "Data Engineer",
+            ("Senior Data Engineer (Stage)", "heading"),
+        ),
+        (
+            [
+                "- main:",
+                '  - heading "Senior Data Engineer (Stage)" [level=1] [ref=e39]:',
+                "    - text: Senior",
+                "    - mark [ref=e40]: Data Engineer",
+                "    - text: (Stage)",
+                "  - paragraph: Build invented pipelines.",
+            ],
+            "Data Engineer",
+            ("Senior Data Engineer (Stage)", "heading"),
+        ),
+        (  # <h1>Senior <a href>Data Engineer</a> (Stage)</h1>, 1.64: a link in its text
+            [
+                "- main:",
+                "  - heading [level=1] [ref=e9]:",
+                "    - text: Senior",
+                '    - link "Data Engineer" [ref=e10]:',
+                "      - /url: /jobs/1",
+                "    - text: (Stage)",
+                "  - paragraph: Build invented pipelines.",
+            ],
+            "Data Engineer",
+            ("Senior Data Engineer (Stage)", "heading"),
+        ),
+        (  # its pieces are no lines of their own: a title not in the heading is refused
+            [
+                "- heading [level=1]:",
+                "  - text: Senior",
+                "  - mark: Data Engineer",
+                "  - text: (Stage)",
+                "- heading [level=1]:",
+                "  - text: Lead",
+            ],
+            "Data Engineer Lead",
+            None,
+        ),
     ],
 )
 def test_a_shortened_title_stores_what_the_page_shows(lines, title, stored):
@@ -478,7 +558,7 @@ def test_a_shortened_title_reaches_the_persons_never_apply_rule_with_the_page_s_
 
     rule = NeverApplyRule.parse("No cybersecurity roles: cyber, security, pentest, threat")
     one, batches = opened(
-        (JOB, page('- heading "Cybersecurity: AI Engineer" [level=1]', "- paragraph: x")),
+        (JOB, posting_page('- heading "Cybersecurity: AI Engineer" [level=1]', "- paragraph: x")),
     )
     assert reported(one, title="AI Engineer")["kept"] == 1
     [finding] = batches[0].findings
@@ -521,7 +601,7 @@ def test_a_hostile_page_of_the_largest_size_costs_a_report_what_a_plain_page_doe
     from collections import Counter
 
     hostile = page(*[f'- heading "{HOSTILE}" [level=2]'] * 128)
-    assert finder.SNAPSHOT_MAX - 2000 < len(hostile) <= finder.SNAPSHOT_MAX
+    assert 38_000 < len(hostile) <= 40_000  # the snapshot's size before B26 kept pages whole
     plain = page('- heading "Data Engineer" [level=2]', '- heading "Offres" [level=2]')
     titles = [f"Invented Role {index} (H/F)" for index in range(finder.POSTINGS_MAX)]
     items = [{"title": title, "url": JOB, "text": "x"} for title in titles]
@@ -590,29 +670,17 @@ ADVICE = finder.REPORT_ADVICE["missing_field"]
         {"url": JOB + "\x00"},
     ],
 )
-@pytest.mark.parametrize("careers", [False, True])
-def test_the_path_without_commits_refuses_controls_too(item, careers):
-    """`report` (`_keep`): on a job website, and on a careers page, where the agent's own
-    text and location are kept when its posting's page was not opened."""
-    if careers:
-        from tests.browser.test_finder_session import posting_of, session_on, site_pages
-
-        one, _ = session_on(site_pages("AI Engineer Consultant"))
-        posting = posting_of("AI Engineer Consultant") | item
-        if "url" in item:
-            posting["url"] = posting_of("AI Engineer Consultant")["url"] + "\x00"
-    else:
-        one, _ = opened((JOB, OFFER))
-        one.on_verified = None
-        posting = {"title": "AI Engineer Consultant", "url": JOB, "text": "x", **item}
+def test_the_path_without_commits_refuses_controls_too(item):
+    """`report` (`_keep`), the path of a website's search without the sweep's commits."""
+    one, _ = opened((JOB, OFFER))
+    one.on_verified = None
+    posting = {"title": "AI Engineer Consultant", "url": JOB, "text": "x", **item}
     clean = {
         k: v.replace("\x00", "").replace("\ud800", "").replace("\x1b", "")
         for k, v in posting.items()
     }
     answer, _ = asyncio.run(one.report_verified([posting, clean]))
-    assert json.loads(answer)["refused"] == [
-        {"index": 0, "reason": "missing_field", **({} if careers else {"do": ADVICE})}
-    ]
+    assert json.loads(answer)["refused"] == [{"index": 0, "reason": "missing_field", "do": ADVICE}]
     assert json.loads(answer)["kept"] == 1  # the clean one: one bad item fails alone
 
 
@@ -624,7 +692,7 @@ ERROR_PAGE = page(
     "- paragraph: Error code: 404",
     "- paragraph: Message: File not found.",
 )
-ROBOT_PAGE = page('- heading "Robot Engineer" [level=1]', "- paragraph: Build robots.")
+ROBOT_PAGE = posting_page('- heading "Robot Engineer" [level=1]', "- paragraph: Build robots.")
 
 
 class StatusTools(InteractiveTools):

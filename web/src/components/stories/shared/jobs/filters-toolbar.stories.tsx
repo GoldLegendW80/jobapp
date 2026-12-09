@@ -3,18 +3,28 @@ import { userEvent, within } from "storybook/test";
 
 import { FiltersToolbar } from "@/components/shared/jobs/filters/filters-toolbar";
 import {
+  fakeFacets,
   FILTERS_SUMMARY,
   SOME_FILTERS,
 } from "@/design-system/fixtures/job-filters";
 import { WithFilters } from "@/design-system/fixtures/job-harnesses";
+import { withApp } from "@/design-system/with-app";
 import {
   EMPTY_FILTERS,
   type JobFilters,
 } from "@/features/jobs/helpers/filters";
 
+import { REMOTE_SEARCH } from "@/design-system/fixtures/saved-searches";
+import { phoneScreen } from "@/design-system/fixtures/phone-screen";
+import { fakeSearches } from "@/test/searches";
+
 const meta = {
   title: "Shared/Jobs/Filters toolbar",
   tags: ["autodocs"],
+  decorators: [withApp],
+  beforeEach: () => {
+    fakeFacets();
+  },
   parameters: {
     docs: {
       description: {
@@ -62,7 +72,9 @@ export const FiltersSet: Story = {
   render: () => <Toolbar initial={SOME_FILTERS} />,
 };
 
-/** Filters opens its panel: every change applies at once, its last button closes it. */
+/** Filters opens its panel, in the order a person narrows a list: two presets, place, work
+ * mode, contract, website, published, pay, fit, application, status, found, company, then the
+ * sort. Every change applies at once, its last button closes it. */
 export const OpenTheFilters: Story = {
   name: "Open the filters",
   render: () => (
@@ -95,4 +107,17 @@ export const OnAPhone: Story = {
       <Toolbar initial={{ ...EMPTY_FILTERS, statuses: ["shortlisted"] }} />
     </div>
   ),
+};
+
+/** With a saved search, the panel offers Search after the presets: on a phone too, its field on
+ * the edge of the others (jobs J33b). */
+export const BySearchOnAPhone: Story = {
+  name: "Search entry on a phone",
+  beforeEach: () => {
+    fakeFacets();
+    fakeSearches({ saved: [REMOTE_SEARCH] });
+    return phoneScreen();
+  },
+  render: () => <Toolbar initial={{ ...EMPTY_FILTERS, search: "main" }} />,
+  play: OpenTheFilters.play,
 };

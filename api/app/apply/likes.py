@@ -12,22 +12,21 @@ plans. A Like is the application itself:
    with the same title (A2's `company_key` and `title_key`) has an application under way, not
    clicked yet (a clicked one is A2's `same_role`, over 180 days).
 2. The documents the posting lacks are asked of the documents module, as its "Write now" click
-   asks them (trigger `click`: never held by the fit threshold or the daily ceiling, held by the
-   consent and a credential; the documents tick starts it): the CV and its letter, or the letter
+   asks them (trigger `click`: never held by the fit threshold or the daily ceiling, held by a
+   credential; the documents tick starts it): the CV and its letter, or the letter
    alone once a CV is there. An automatic write not started gives way, whatever it waits for
    (`generate.give_way`, as to the click), so the asked one is never held by the daily ceiling,
-   even once a consent or a base CV it waited for comes. A document already there, being
+   even once a credential or a base CV it waited for comes. A document already there, being
    rendered, or written by a running generation or a click, is not asked again: all of it is
    read under the locks of the posting's documents, so no run settles between the read and
    the ask.
-3. `service.start` with the mode in force (`full_auto.mode_of_like`: Full auto when it is on,
-   unless a never apply term is in the posting's text alone, which makes a Review first item
-   with that reason; a Full auto item is a rehearsal while fewer than `APPLY_REHEARSALS` were
-   answered Yes): its refusals (no address, duplicates) roll
-   the ask back with them; else the application is created `queued` and committed with the ask
-   in one transaction, so the fill (A5's tick) never reads the application before its documents
-   were asked. The fill waits for them with their reason (`needs` = `documents:<reason>`) and
-   ends `blocked` with `no_documents` when none come.
+3. `service.start` with the mode in force (`full_auto.mode_of_like`: Full auto when it is on, unless
+   a never apply term is in the posting's text alone, which makes a Review first item with that
+   reason; never a rehearsal since the owner's answers of 2026-11-30): its refusals (no address,
+   duplicates) roll the ask back with them; else the application is created `queued` and committed
+   with the ask in one transaction, so the fill (A5's tick) never reads the application before its
+   documents were asked. The fill waits for them with their reason (`needs` = `documents:<reason>`)
+   and ends `blocked` with `no_documents` when none come.
 4. A `liked` event (the mode in force, the kinds asked, and for a Full auto Like the settings in
    force, `full_auto.settings_in_force`), in a second transaction: the timeline's only, so a
    failure there leaves the Like as it is. The Like's time that Full auto reads is the
@@ -39,13 +38,15 @@ caller rolls back on an error. Logs carry ids and codes only.
 
 `on_apply` is the Apply button's start (owner, 2026-11-05: "Apply with no documents writes them
 and then sends"): under the same locks it asks the documents the posting lacks exactly as step
-2 does (the same writers, fact check, consent and credential waits; a click is never held by the
+2 does (the same writers, fact check and credential wait; a click is never held by the
 threshold or the daily ceiling), then `service.start` with the mode of the click and the kinds
 asked, which the application keeps (`documents_asked`), in the same transaction. The fill waits
 for them as for a Like; an asked document that ends without a version (its writer failed, or the
 person stopped it) ends the application `blocked` with `documents_not_written` before anything is
 filled (apply/run.py, `prepare`). The click stays the approval of a `direct` item (CLAUDE.md rule
-4), and a Review first item still waits for the person's Approve once filled.
+4), and a Review first item still waits for the person's Approve once filled. The click says the
+person's other applications to the same company and is never refused for it (apply A28,
+`same_company.py`).
 """
 
 import logging
@@ -217,8 +218,7 @@ def on_like(
     if other is not None:
         raise service.RefusedError(guardrails.Refusal("same_role_live", other))
     asked = ask_documents(db, user_id, posting.id, now)
-    rehearsal = mode is Mode.full_auto and full_auto.is_rehearsal(values)
-    started = service.start(db, user_id, posting.id, mode, rehearsal, now=now, stub_base=stub_base)
+    started = service.start(db, user_id, posting.id, mode, False, now=now, stub_base=stub_base)
     application = started.application
     extra = {"full_auto": full_auto.settings_in_force(values)} if mode is Mode.full_auto else {}
     try:
@@ -266,5 +266,5 @@ def on_apply(
     asked = ask_documents(db, user_id, posting.id, now)
     return service.start(
         db, user_id, posting.id, mode, dry_run, now=now, stub_base=stub_base, documents=asked,
-        agent_review=agent_review,
+        agent_review=agent_review, say_same_company=True,
     )  # fmt: skip

@@ -1,5 +1,5 @@
 # CI e2e and scratch stacks: the journey stack's fast start settings, the base overlay of every
-# journey stack (ops/local-check.sh, ci.yml, the e2e configs).
+# journey stack (ci.yml, the e2e configs).
 #   docker compose -p jobapp-ci -f compose.yml -f tests/ats-stub.compose.yml up -d --build --wait
 # It used to also run stubs of the ATS posting APIs and of the freelance feeds; those stubs were
 # deleted on 2026-10-28 with the board and feed engine (every search runs the job websites ticked

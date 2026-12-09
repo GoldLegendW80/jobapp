@@ -16,8 +16,24 @@ GET /api/jobs, query parameters (all optional, any combination):
 - fit_min, fit_max: 0 to 100, inclusive; either one leaves out unscored rows. fit_min above
   fit_max is a 422.
 - found_from, found_to: ISO dates, inclusive; from after to is a 422.
+- place (repeated, at most 20, each with a letter or a digit, 100 characters at most): the
+  location holds one of them as whole words, case and accents aside ("reunion" finds "Saint-Denis,
+  La Réunion", "Paris" does not find "Parisot").
+- work_mode (repeated): remote, hybrid, office, not_stated (no stated work mode).
+- source (repeated, at most 20): one of the names the posting's source holds, or the part of one
+  before ":" ("linkedin" finds "linkedin:data/Paris"); a posting found on two websites has both.
+- published_within (days, 0 to 3650, from the app's today) and published_from (ISO date): the
+  posting's published date is on or after the later of the two; published_undated=true keeps
+  the postings without a date as well.
+- pay: stated or not_stated; pay_min with pay_period (year, month, day, hour), together or not
+  at all: the pay stated per that period whose top reaches pay_min (the currency is not compared).
+- application (repeated): none, under_way, waiting (for the person), sent, failed, as the
+  posting's newest application reads (app/apply/list_filter.py).
+- sweep: a sweep's id, the postings it added.
 - sort: found_on (default: newest found first), fit (best first, unscored last), company (A to
-  Z), status (pipeline order), updated (last changed first). Ties are broken by fit, then id.
+  Z), status (pipeline order), updated (last changed first), published (newest published first,
+  undated last), pay (yearly, monthly, daily then hourly pays, highest first, unstated last).
+  Ties are broken by fit or the found date, then id.
 - limit: 1 to 200 (default 50); cursor: the next_cursor of the previous page, with the same
   sort (a cursor of another sort, or a damaged one, is a 422).
 The answer holds the page, next_cursor, total (rows matching every filter), counts_by_status
@@ -25,6 +41,10 @@ The answer holds the page, next_cursor, total (rows matching every filter), coun
 
 GET /api/jobs/places: the same filters (not sort, limit, cursor); the filtered rows grouped by
 the places their location names, for the map, with the locations no place matches (places.py).
+
+GET /api/jobs/facets: the same filters; the places (the parts of the locations between commas and
+brackets) and the websites (the source names before ":") of the filtered rows, each over every
+filter but its own, with their counts, most first, FACETS_MAX of each.
 
 GET /api/jobs/{id}/files/{file_id}: the bytes with their stored type, `inline` for a PDF (the
 browser shows it) and `attachment` for anything else, `X-Content-Type-Options: nosniff`,
@@ -46,7 +66,7 @@ import re
 import secrets
 import time
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -60,11 +80,11 @@ from app.db import get_session, read_snapshot
 from app.identity import deps
 from app.identity.models import User
 from app.identity.schemas import ErrorOut
-from app.jobs import liveness_check, notices, places, service
+from app.jobs import languages, liveness_check, match, notices, places, scoring, service
 from app.jobs import rescore as auto_rescore
 from app.jobs import undo as undo_tokens
 from app.jobs.importer import kind
-from app.jobs.models import ContractType, Job, JobFile, JobStatus
+from app.jobs.models import PAY_MAX, ContractType, Job, JobFile, JobStatus, PayPeriod
 from app.jobs.schemas import (
     IMPORT_HTTP_MAX_BYTES,
     BulkIn,
@@ -73,6 +93,8 @@ from app.jobs.schemas import (
     DocumentError,
     DuplicateOut,
     EventOut,
+    FacetOut,
+    FacetsOut,
     FileOut,
     FitBucket,
     FitHistogram,
@@ -83,6 +105,8 @@ from app.jobs.schemas import (
     JobListPage,
     JobPatchIn,
     JobsImportDocument,
+    JobTextIn,
+    MatchOut,
     MissingOut,
     RescoreIn,
     RescoreOut,
@@ -93,13 +117,22 @@ from app.jobs.schemas import (
     UndoOut,
     parse_document,
 )
-from app.jobs.service import InvalidCursorError, JobFilters, JobSort
+from app.jobs.service import (
+    ApplicationChoice,
+    InvalidCursorError,
+    JobFilters,
+    JobSort,
+    PayChoice,
+    WorkModeChoice,
+)
 
 NO_STORE = {"Cache-Control": "no-store"}
 FILE_CACHE = "private, no-cache"
 LIST_LIMIT_MAX = 200
 EVENTS_IN_DETAIL = 50
 Q_MAX = 200
+VALUES_MAX = 20  # values of a repeated place or source
+PUBLISHED_WITHIN_MAX = 3650
 NOT_FOUND = "Job not found."
 FILE_NOT_FOUND = "File not found."
 TOO_LARGE = (
@@ -130,12 +163,53 @@ def _invalid(field: str, message: str) -> RequestValidationError:
     )
 
 
-def _item(job: Job, file_count: int) -> JobListItem:
-    data = {name: getattr(job, name) for name in JobListItem.model_fields if name != "file_count"}
-    return JobListItem(**data, file_count=file_count)
+# JobListItem's fields that are no Job column
+_COMPUTED = frozenset(
+    {
+        "file_count",
+        "languages_missing",
+        "page_given_up",
+        "page_walled",
+        "page_elsewhere",
+        "match_career",
+        "match_culture",
+        "blend",
+    }
+)
+
+
+def _item(
+    job: Job,
+    file_count: int,
+    spoken: tuple[languages.Spoken, ...],
+    given_up: dict[uuid.UUID, str] | None = None,
+) -> JobListItem:
+    data = {name: getattr(job, name) for name in JobListItem.model_fields if name not in _COMPUTED}
+    missing = languages.missing(job.languages, spoken)
+    reason = (given_up or {}).get(job.id)
+    read = match.reading(job.match)
+    career, culture = (read.career, read.culture) if read else (None, None)
+    return JobListItem(
+        **data,
+        match_career=career,
+        match_culture=culture,
+        blend=scoring.blend(job.fit, career, culture),
+        file_count=file_count,
+        languages_missing=missing,
+        page_given_up=reason is not None,
+        page_walled=reason == "walled",
+        page_elsewhere=job.list_url is not None and service.page_elsewhere(job.url, job.source),
+    )
+
+
+def _given_up(db: Session, user: User, jobs: list[Job]) -> dict[uuid.UUID, str]:
+    """Jobs J36: of these postings seen only in a list, those whose page the app no longer
+    tries to read, with the reason of the latest failed reading."""
+    return service.pages_given_up(db, user.id, [job.id for job in jobs if job.list_url])
 
 
 def _filters(
+    request: Request,
     status_: Annotated[list[JobStatus] | None, Query(alias="status")] = None,
     type_: Annotated[list[ContractType] | None, Query(alias="type")] = None,
     company: Annotated[str | None, Query(max_length=Q_MAX)] = None,
@@ -144,12 +218,38 @@ def _filters(
     fit_max: Annotated[int | None, Query(ge=0, le=100)] = None,
     found_from: date | None = None,
     found_to: date | None = None,
+    place: Annotated[list[str] | None, Query(max_length=VALUES_MAX)] = None,
+    work_mode: Annotated[list[WorkModeChoice] | None, Query()] = None,
+    source: Annotated[list[str] | None, Query(max_length=VALUES_MAX)] = None,
+    published_within: Annotated[int | None, Query(ge=0, le=PUBLISHED_WITHIN_MAX)] = None,
+    published_from: date | None = None,
+    published_undated: bool = False,
+    pay: PayChoice | None = None,
+    pay_min: Annotated[int | None, Query(ge=1, le=PAY_MAX)] = None,
+    pay_period: PayPeriod | None = None,
+    application: Annotated[list[ApplicationChoice] | None, Query()] = None,
+    sweep: uuid.UUID | None = None,
+    search: uuid.UUID | service.MainSearch | None = None,
+    criteria: service.CriteriaChoice = service.CriteriaChoice.all,
+    listing: service.ListingChoice = service.ListingChoice.all,
 ) -> JobFilters:
-    """The list filters of the query, shared by GET /api/jobs and GET /api/jobs/places."""
+    """The list filters of the query, shared by GET /api/jobs, /places and /facets."""
     if fit_min is not None and fit_max is not None and fit_min > fit_max:
         raise _invalid("fit_min", "fit_min must not be above fit_max")
     if found_from is not None and found_to is not None and found_from > found_to:
         raise _invalid("found_from", "found_from must not be after found_to")
+    for value in place or ():
+        if len(value) > service.PLACE_CHARS or not any(c.isalnum() for c in value):
+            raise _invalid("place", "a place needs a letter or a digit, 100 characters at most")
+    if any(len(value) > Q_MAX or not value.strip() for value in source or ()):
+        raise _invalid("source", "a source is 1 to 200 characters")
+    if (pay_min is None) != (pay_period is None):
+        raise _invalid("pay_min", "pay_min and pay_period go together")
+    if pay is PayChoice.not_stated and pay_min is not None:
+        raise _invalid("pay", "pay=not_stated cannot have a pay_min")
+    bounds = [b for b in (published_from,) if b is not None]
+    if published_within is not None:
+        bounds.append(_today(request) - timedelta(days=published_within))
     return JobFilters(
         statuses=tuple(dict.fromkeys(status_ or ())),
         contract_types=tuple(dict.fromkeys(type_ or ())),
@@ -159,6 +259,19 @@ def _filters(
         fit_max=fit_max,
         found_from=found_from,
         found_to=found_to,
+        places=tuple(dict.fromkeys(place or ())),
+        work_modes=tuple(dict.fromkeys(work_mode or ())),
+        sources=tuple(dict.fromkeys(source or ())),
+        published_from=max(bounds) if bounds else None,
+        published_undated=published_undated,
+        pay=pay,
+        pay_min=pay_min,
+        pay_period=pay_period,
+        applications=tuple(dict.fromkeys(application or ())),
+        sweep=sweep,
+        search=search,
+        criteria=criteria,
+        listing=listing,
     )
 
 
@@ -184,9 +297,11 @@ def list_jobs(
         raise _invalid("cursor", str(exc)) from None
     counts = service.status_counts(db, user.id, filters)
     buckets, unscored = service.fit_histogram(db, user.id, filters)
+    spoken = languages.spoken_of(db, user.id)
     selected = filters.statuses or tuple(JobStatus)
+    given_up = _given_up(db, user, [job for job, _ in page.rows])
     return JobListPage(
-        items=[_item(job, files) for job, files in page.rows],
+        items=[_item(job, files, spoken, given_up) for job, files in page.rows],
         next_cursor=page.next_cursor,
         total=sum(counts[s] for s in selected),
         counts_by_status=counts,
@@ -209,6 +324,22 @@ def list_jobs(
 def jobs_places(user: CurrentUser, db: Db, filters: Filters) -> places.PlacesOut:
     """The caller's jobs under the list filters, grouped by place for the map (see places.py)."""
     return places.places_map(db, user.id, filters)
+
+
+@router.get(
+    "/facets",
+    response_model=FacetsOut,
+    responses={**_401, **_422},
+    dependencies=[Depends(_no_store)],
+)
+def jobs_facets(user: CurrentUser, db: Db, filters: Filters) -> FacetsOut:
+    """The places and the websites of the caller's filtered jobs, for the Filters panel."""
+    read_snapshot(db)
+    found_places, websites = service.facets(db, user.id, filters)
+    return FacetsOut(
+        places=[FacetOut(value=f.value, count=f.count) for f in found_places],
+        sources=[FacetOut(value=f.value, count=f.count) for f in websites],
+    )
 
 
 async def _import_body(request: Request) -> bytes:
@@ -299,7 +430,7 @@ def _today(request: Request) -> date:
 def _detail(db: Session, user: User, job: Job, today: date) -> JobDetail:
     files = service.list_files(db, user.id, job.id)
     events, events_total = service.recent_events(db, user.id, job.id, EVENTS_IN_DETAIL)
-    item = _item(job, len(files))
+    item = _item(job, len(files), languages.spoken_of(db, user.id), _given_up(db, user, [job]))
     return JobDetail(
         **item.model_dump(),
         posting_text=job.posting_text,
@@ -308,7 +439,16 @@ def _detail(db: Session, user: User, job: Job, today: date) -> JobDetail:
         events=[EventOut.model_validate(e) for e in events],
         events_total=events_total,
         notices=notices.notices_of(db, user.id, [job], today)[job.id],
+        match=_match_of(job),
     )
+
+
+def _match_of(job: Job) -> MatchOut | None:
+    read = match.reading(job.match)
+    if read is None:
+        return None
+    current = match.is_current(read, job.posting_text)
+    return MatchOut(**read.model_dump(exclude={"text"}), current=current)
 
 
 @router.post(
@@ -524,6 +664,46 @@ def edit_job(job_id: str, body: JobPatchIn, user: CurrentUser, request: Request,
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE) from None
+    return _detail(db, user, job, _today(request))
+
+
+SEARCH_UNREADABLE = (
+    "Your search settings could not be read: open Settings, Search and save them again."
+)
+
+
+@router.put(
+    "/{job_id}/text",
+    response_model=JobDetail,
+    responses={
+        **_401,
+        **_404,
+        409: {"model": ErrorOut, "description": "Its page was read, or its search is unreadable"},
+        **_422,
+    },
+    dependencies=[Depends(_no_store)],
+)
+def set_text(job_id: str, body: JobTextIn, user: CurrentUser, request: Request, db: Db) -> Any:
+    """Jobs J31b: the text the person pasted for a posting seen only in a list replaces its
+    card's, as a later search's read of its page does (`service.set_listed_text`): scored again,
+    read again by the posting reader, the never apply rules and the unwanted titles and places
+    met, the mention removed. 409 with `code` `page_read` when it is no longer seen in a list,
+    `search_unreadable` when its search no longer reads; 422 `text_too_short` for a text too
+    short to be a posting's."""
+    target = _uuid_or_404(job_id, NOT_FOUND)
+    try:
+        job = service.set_listed_text(db, user.id, target, body.text, deps.clock(request))
+    except service.TextRefusedError as exc:
+        db.rollback()
+        content = {"detail": exc.detail, "code": exc.code}
+        return JSONResponse(status_code=exc.status, content=content, headers=NO_STORE)
+    except service.SearchUnreadableError:
+        db.rollback()
+        content = {"detail": SEARCH_UNREADABLE, "code": "search_unreadable"}
+        return JSONResponse(status_code=409, content=content, headers=NO_STORE)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
+    db.commit()
     return _detail(db, user, job, _today(request))
 
 

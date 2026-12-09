@@ -1,7 +1,7 @@
 /**
  * One document of the documents module (SPEC-documents.md, "API"): the vocabulary, its shapes, its
  * draft, its versions and its generations. The other resources have their own file beside this
- * one: base CVs, a posting's documents, the hiring panel, templates, consent, chat, settings. Shapes
+ * one: base CVs, a posting's documents, the hiring panel, templates, chat, settings. Shapes
  * mirror the response models of api/app/documents/router.py and base_router.py.
  *
  * Page images and PDFs are fetched by the browser with the session cookie, so they are
@@ -32,6 +32,7 @@ export const GENERATION_STATUSES = [
 export type GenerationStatus = (typeof GENERATION_STATUSES)[number];
 export const WAIT_REASONS = [
   "daily_ceiling",
+  // The database's value kept until a contract migration; nothing waits for it any more.
   "consent",
   "credential",
   "base_cv",
@@ -47,6 +48,7 @@ export const ORIGINS = [
   "template",
   "uploaded",
   "legacy",
+  "panel",
 ] as const;
 export type Origin = (typeof ORIGINS)[number];
 export type Channel = "content" | "design";
@@ -72,6 +74,13 @@ export const renderSchema = z.object({
 });
 export type Render = z.infer<typeof renderSchema>;
 
+/** One finding of the PDF's text check: a code of the api's fixed list, and its sentence. */
+export const pdfFindingSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+});
+export type PdfFinding = z.infer<typeof pdfFindingSchema>;
+
 export const versionSummarySchema = z.object({
   number: z.number(),
   origin: originSchema,
@@ -85,13 +94,17 @@ export const versionSummarySchema = z.object({
   has_pdf: z.boolean(),
   /** page1.png draws it: false for the command line's own PDF of an imported version. */
   has_preview: z.boolean(),
-  approved_at: z.string().nullable(),
   frozen_at: z.string().nullable(),
   frozen_reason: z
     .enum(["applied", "marked_sent", "apply", "legacy_applied"])
     .nullable(),
   corrections_count: z.number(),
   unprintable_count: z.number(),
+  /**
+   * What the check of the PDF's text layer found, each with what to do; empty when it passed,
+   * null when it never ran, absent from an api older than the check.
+   */
+  pdf_text: z.array(pdfFindingSchema).nullable().optional(),
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;
 
@@ -282,16 +295,6 @@ export const restoreVersion = (
     `${versionPath(documentId, number)}/restore`,
     "POST",
     documentSchema,
-  );
-
-export const approveVersion = (
-  documentId: string,
-  number: number,
-): Promise<VersionSummary> =>
-  sendJson(
-    `${versionPath(documentId, number)}/approve`,
-    "POST",
-    versionSummarySchema,
   );
 
 export const markSent = (

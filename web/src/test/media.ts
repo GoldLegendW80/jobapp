@@ -8,10 +8,15 @@ import { PHONE_QUERY } from "@/hooks/use-media-query";
  * The spy is restored after the test (vitest `restoreMocks`).
  */
 export function phoneScreen() {
+  screenMatching([PHONE_QUERY]);
+}
+
+/** Make `window.matchMedia` match `queries` alone (`(max-width: 1023px)`: a tablet, wider than a phone). */
+export function screenMatching(queries: string[]) {
   vi.spyOn(window, "matchMedia").mockImplementation(
     (query: string) =>
       ({
-        matches: query === PHONE_QUERY,
+        matches: queries.includes(query),
         media: query,
         onchange: null,
         addListener: () => {},

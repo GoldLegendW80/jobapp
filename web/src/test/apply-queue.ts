@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw";
 import type { Answer } from "@/features/apply/api/apply-api";
 import type { QueueItem, Summary } from "@/features/apply/api/queue-api";
 
+import { agentWaitRoutes, agentWaitState } from "./agent-wait";
 import { fakeApplication } from "./apply";
 import { server } from "./server";
 
@@ -39,7 +40,7 @@ type Refusal = { detail: string; code: string };
 
 /**
  * The queue routes and A6's approval routes as the api answers them, in memory: Reject, Cancel
- * and "It was submitted" take the item out of the queue, Approve moves it under way, "Try again"
+ * and "It was sent" take the item out of the queue, Approve moves it under way, "Try again"
  * brings it back `ready` for a new approval, an answer saved changes the hash. Every write is
  * recorded; `next` makes the next decision answer 409 with that refusal.
  */
@@ -59,8 +60,18 @@ export function fakeQueue(
     remembers: [] as { id: string; field_key: string; value: unknown }[],
     rejects: [] as { id: string; skip_posting: boolean }[],
     cancels: [] as string[],
-    /** "It was submitted" and "Try again", in order. */
-    decisions: [] as { id: string; action: "submitted" | "retry" }[],
+    /** The state a Reject answers with (`submit_unknown` after a traced step act). */
+    rejectedAs: "cancelled",
+    /** "It was sent", "It was not sent" and "Try again", in order. */
+    decisions: [] as {
+      id: string;
+      action:
+        "submitted" | "not-sent" | "retry" | "not-sent-retry" | "assistant";
+      /** The run the one click named (A30). */
+      arm?: unknown;
+    }[],
+    /** Each Cancel all, with the ids it named. */
+    cancelAlls: [] as string[][],
     next: null as Refusal | null,
     /** The next approve answers 409 stale with these answers. */
     stale: null as Answer[] | null,
@@ -74,12 +85,17 @@ export function fakeQueue(
       sent_to_review: [],
     } as Summary,
     rehearsals: [] as { id: string; answer: string }[],
+    /** What an item's detail adds (A25: the assistant's `question`, the `chat`, the `events`). */
+    details: {} as Record<string, Record<string, unknown>>,
+    /** A25: what the question and messages routes received, and their switches. */
+    agent: agentWaitState(),
     hash: (id: string) => `hash-${id}-${state.versions[id] ?? 1}`,
     waiting: () =>
       state.items.filter(
         (item) =>
           (WAITING.includes(item.state) &&
             !(item.state === "ready" && item.mode === "full_auto")) ||
+          (item.state === "submitting" && item.needs === "agent_waits") ||
           item.rehearsal,
       ).length,
     view: (id: string) => ({
@@ -111,7 +127,37 @@ export function fakeQueue(
     state.items = state.items.filter((one) => one.id !== id);
     return item;
   };
+  // As the api's Cancel (A24): after a send button the item stays, `submit_unknown`.
+  const stop = (id: string) => {
+    const item = state.items.find((one) => one.id === id);
+    if (item?.state === "submitting") {
+      state.items = state.items.map((one) =>
+        one.id === id
+          ? {
+              ...one,
+              state: "submit_unknown",
+              error_code: "cancelled_by_person",
+            }
+          : one,
+      );
+      return fakeApplication("submit_unknown", {
+        id,
+        error_code: "cancelled_by_person",
+      });
+    }
+    take(id);
+    return fakeApplication("cancelled", {
+      id,
+      error_code: "cancelled_by_person",
+    });
+  };
   server.use(
+    ...agentWaitRoutes((id) => {
+      const item = state.items.find((one) => one.id === id);
+      if (!item) return null;
+      state.details[id] ??= {};
+      return { application: item, detail: state.details[id] };
+    }, state.agent),
     http.get("*/api/apply/queue", () =>
       HttpResponse.json({
         items: state.items,
@@ -120,6 +166,21 @@ export function fakeQueue(
       }),
     ),
     http.get("*/api/apply/summary", () => HttpResponse.json(state.summary)),
+    http.get("*/api/applications/:id", ({ params }) => {
+      const id = String(params.id);
+      const item = state.items.find((one) => one.id === id);
+      if (!item)
+        return HttpResponse.json(
+          { detail: "No such application." },
+          { status: 404 },
+        );
+      return HttpResponse.json({
+        ...item,
+        events: [],
+        now: state.now ?? "2026-10-15T08:02:00Z",
+        ...state.details[id],
+      });
+    }),
     http.get("*/api/apply/settings", () =>
       HttpResponse.json({
         mode_after_like: state.mode,
@@ -128,13 +189,9 @@ export function fakeQueue(
         min_fit: 80,
         min_fit_chosen: true,
         safety_ceiling: 30,
-        hold_s: 900,
-        hold_min_s: 900,
         company_days: 30,
         show_postings_from: null,
         write_documents_from: null,
-        rehearsals: 3,
-        rehearsals_done: 3,
         full_auto_since: null,
         review_before_send: false,
       }),
@@ -172,7 +229,7 @@ export function fakeQueue(
       if (refusal) return refusal;
       const item = take(id);
       return HttpResponse.json({
-        application: { ...item, state: "cancelled" },
+        application: { ...item, state: state.rejectedAs },
         posting_status: body.skip_posting ? "skipped" : "found",
       });
     }),
@@ -305,6 +362,42 @@ export function fakeQueue(
       state.cancels.push(id);
       const refusal = refused();
       if (refusal) return refusal;
+      return HttpResponse.json(stop(id));
+    }),
+    http.post("*/api/apply/queue/cancel", async ({ request }) => {
+      const body = (await request.json()) as { application_ids: string[] };
+      state.cancelAlls.push(body.application_ids);
+      const results = body.application_ids.map((id) => {
+        if (!state.items.some((one) => one.id === id)) {
+          return {
+            application_id: id,
+            stopped: false,
+            state: null,
+            code: "not_cancellable",
+            detail: "This application can no longer be stopped or rejected.",
+          };
+        }
+        const stopped = stop(id);
+        return {
+          application_id: id,
+          stopped: true,
+          state: stopped.state,
+          code: null,
+          detail: null,
+        };
+      });
+      const count = results.filter((one) => one.stopped).length;
+      return HttpResponse.json({
+        results,
+        stopped: count,
+        left_out: results.length - count,
+      });
+    }),
+    http.post("*/api/applications/:id/not-sent", ({ params }) => {
+      const id = String(params.id);
+      state.decisions.push({ id, action: "not-sent" });
+      const refusal = refused();
+      if (refusal) return refusal;
       take(id);
       return HttpResponse.json(fakeApplication("cancelled", { id }));
     }),
@@ -315,6 +408,51 @@ export function fakeQueue(
       if (refusal) return refusal;
       take(id);
       return HttpResponse.json(fakeApplication("submitted", { id }));
+    }),
+    // A30: "It was not sent, try again", the item back under way for one more run.
+    http.post(
+      "*/api/applications/:id/not-sent-retry",
+      async ({ params, request }) => {
+        const id = String(params.id);
+        const sent = (await request.json()) as { send_case_arm?: unknown };
+        state.decisions.push({
+          id,
+          action: "not-sent-retry",
+          arm: sent.send_case_arm,
+        });
+        const refusal = refused();
+        if (refusal) return refusal;
+        state.items = state.items.map((item) =>
+          item.id === id
+            ? { ...item, state: "queued", send_case: null, send_case_arm: null }
+            : item,
+        );
+        return HttpResponse.json(
+          fakeApplication("queued", { id, mode: "direct" }),
+        );
+      },
+    ),
+    // A37: "Let the assistant apply", the item queued for the apply agent of Review first.
+    http.post("*/api/applications/:id/assistant", ({ params }) => {
+      const id = String(params.id);
+      state.decisions.push({ id, action: "assistant" });
+      const refusal = refused();
+      if (refusal) return refusal;
+      // As the route: an item that does not offer it answers 409 `not_stuck`.
+      if (!state.items.find((item) => item.id === id)?.offers_assistant) {
+        return HttpResponse.json(
+          { detail: "Not stuck.", code: "not_stuck", application_id: null },
+          { status: 409 },
+        );
+      }
+      state.items = state.items.map((item) =>
+        item.id === id
+          ? { ...item, state: "queued", needs: null, offers_assistant: false }
+          : item,
+      );
+      return HttpResponse.json(
+        fakeApplication("queued", { id, mode: "review" }),
+      );
     }),
     http.post("*/api/applications/:id/retry", ({ params }) => {
       const id = String(params.id);

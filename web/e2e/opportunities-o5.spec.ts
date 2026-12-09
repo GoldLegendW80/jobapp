@@ -43,9 +43,11 @@ import {
  * which warns that the list is empty, opens Find jobs with the sentence that asks to add
  * websites, and starts no sweep: N has no website. The profile holds the
  * answers, its Answers section complete, and apply's mode is still Review first. Signing in again lands on the home page with
- * no card. Person B, beside N, still gets the wizard, puts it off with "Skip for now", and after
- * signing in again is not sent to it but sees the card; B has no website either, so B's
- * Start ends the wizard the same way. No screen shows a dash.
+ * no card. Person B, beside N, gets the wizard and cannot leave it (owner, 2026-11-30): no "Skip
+ * for now", no link, any page of the app sends B back with the page kept in `next`, signing in
+ * again opens it again, and Model access, required, opens whatever the address asks while no
+ * credential is saved; B has no website either, so B's Start ends the wizard the same way. No
+ * screen shows a dash.
  *
  * Locally, as opportunities-all.config.ts says (AGENTS_FAKE_BACKEND=1 on the worker), then:
  *   E2E_CADDY_URL=... E2E_ATS_FORMS_URL=... E2E_COMPOSE_PROJECT=... \
@@ -217,7 +219,7 @@ test("an admin with a filled profile is never sent to the wizard", async () => {
   ).toHaveCount(0);
 });
 
-test("wizard route variants stay put and wizard return targets fall back home", async ({
+test("wizard route variants stay put, and the wizard keeps its member", async ({
   browser,
 }) => {
   for (const [index, pathname] of ["/Welcome", "/%57elcome"].entries()) {
@@ -242,11 +244,14 @@ test("wizard route variants stay put and wizard return targets fall back home", 
       ).toBe(path);
       await expect(page.locator("html")).toHaveAttribute(
         "data-onboarding",
-        "stay",
+        "welcome",
       );
       await shots(page, `wizard-path-${index}`);
-      await press(page.getByRole("button", { name: "Skip for now" }), "Enter");
-      await expect(page).toHaveURL(/\/jobs$/);
+      await expect(
+        page.getByRole("button", { name: "Skip for now" }),
+      ).toHaveCount(0);
+      await page.goto("/jobs");
+      await expect(page).toHaveURL(/\/welcome$/);
       expect(pathErrors).toEqual([]);
     } finally {
       clearAttempts([email]);
@@ -259,14 +264,19 @@ test("a new member lands on the wizard and imports an invented CV in step 2", as
   await accept(pageN, await invite(N.email), N.name);
   await expect(pageN).toHaveURL(/\/welcome$/);
   await step(pageN, 1);
+  // Model access is required: no Skip, and Next waits for a saved credential.
+  await expect(
+    pageN.getByRole("button", { name: "Skip this step" }),
+  ).toHaveCount(0);
+  await expect(pageN.getByRole("button", { name: /^Next/ })).toBeDisabled();
+  await noDash(pageN);
   const saved = await pageN.request.put("/api/me/model-credential", {
     headers: CSRF,
     data: { kind: "anthropic_api_key", secret: KEY },
   });
   expect(saved.status()).toBe(200);
-  // Step 1 is Model access; the key was saved through its route above.
-  await noDash(pageN);
-  await next(pageN);
+  // Saved through its route: the wizard opened again counts it, and opens past it.
+  await pageN.reload();
   await step(pageN, 2);
   await shots(pageN, "step-1");
 
@@ -277,15 +287,6 @@ test("a new member lands on the wizard and imports an invented CV in step 2", as
     buffer: makePdf([{ lines: LINES }]),
   });
   await expect(pageN.getByText("Your CV", { exact: true })).toBeVisible();
-  const consent = pageN.getByRole("dialog", {
-    name: "What is sent to build your CV",
-  });
-  await expect(consent).toBeVisible({ timeout: 60_000 });
-  await press(consent.getByRole("checkbox"), "Space");
-  await press(
-    consent.getByRole("button", { name: "Agree and build my CV" }),
-    "Enter",
-  );
   await expect(pageN.getByTestId("upload-result")).toContainText(
     "is ready to edit",
     {
@@ -424,6 +425,11 @@ test("a reload, a fresh visit of /welcome and another device open the step left"
 }) => {
   // The account's skills.
   await putSection(pageN, "skills", () => SKILLS);
+  // Jobs J21: N unticks Anywhere on the web too, so her list is really empty.
+  await putSection(pageN, "search", (stored) => ({
+    ...stored,
+    web_search: false,
+  }));
   await pageN.reload();
   await step(pageN, 8);
   await pageN.goto("/welcome");
@@ -439,8 +445,8 @@ test("a reload, a fresh visit of /welcome and another device open the step left"
   try {
     const page = await other.newPage();
     await signIn(page, N.email, PASSWORD);
-    await expect(page).toHaveURL(/\/jobs$/);
-    await page.goto("/welcome");
+    // Not finished: signing in opens the wizard, at the step left.
+    await expect(page).toHaveURL(/\/welcome$/);
     await step(page, 8);
   } finally {
     await other.close();
@@ -507,7 +513,8 @@ test("pay, how the app applies, the summary, and Start opens Find jobs on an emp
   await expect(pageN).toHaveURL(/\/jobs$/);
   const findJobs = pageN.getByRole("dialog", { name: "Find jobs" });
   await expect(findJobs).toBeVisible();
-  await press(findJobs.getByRole("button", { name: "Cancel" }), "Enter");
+  // It opens on the main search's form (jobs J33); Escape closes Find jobs.
+  await pageN.keyboard.press("Escape");
   await expect(findJobs).toBeHidden();
   const sweeps = await pageN.request.get("/api/jobs/sweeps?limit=1");
   expect(((await sweeps.json()) as { items: unknown[] }).items).toEqual([]);
@@ -556,7 +563,7 @@ test("pay, how the app applies, the summary, and Start opens Find jobs on an emp
 test("signing in again lands on the home page, with no card", async () => {
   await signOut(pageN, N.name);
   await signIn(pageN, N.email, PASSWORD);
-  await expect(pageN).toHaveURL(/\/jobs$/);
+  await expect(pageN).toHaveURL(/\/overview$/);
   await expect(pageN.locator("html[data-onboarding]")).toHaveAttribute(
     "data-onboarding",
     "stay",
@@ -567,59 +574,65 @@ test("signing in again lands on the home page, with no card", async () => {
   expect(errors).toEqual([]);
 });
 
-test("person B still gets the wizard, puts it off, and then sees only the card", async () => {
+test("person B gets the wizard and cannot leave it before it is done", async () => {
   await accept(pageB, await invite(B.email), B.name);
   await expect(pageB).toHaveURL(/\/welcome$/);
-  expect(await stateOf(pageB)).toMatchObject({
-    open_wizard: true,
-    completed_at: null,
-  });
-  await press(pageB.getByRole("button", { name: "Skip for now" }), "Enter");
-  await expect(pageB).toHaveURL(/\/jobs$/);
-  await signOut(pageB, B.name);
-  await signIn(pageB, B.email, PASSWORD);
-  await expect(pageB).toHaveURL(/\/jobs$/);
-  await expect(pageB.locator("html[data-onboarding]")).toHaveAttribute(
+  await expect(pageB.locator("html")).toHaveAttribute(
     "data-onboarding",
-    "stay",
+    "welcome",
   );
-  const card = pageB.getByRole("region", { name: "Finish setting up" });
-  await expect(card).toBeVisible();
+  expect(await stateOf(pageB)).toMatchObject({ completed_at: null });
+  await step(pageB, 1);
+  await expect(pageB.getByRole("button", { name: "Skip for now" })).toHaveCount(
+    0,
+  );
+  // No link to another page of the app: only Sign out leads out (the Anthropic Console opens
+  // in a new tab).
+  await expect(pageB.locator('a:not([target="_blank"])')).toHaveCount(0);
+  // Any page of the app sends B back, the page asked for kept for the end.
+  await pageB.goto("/applications?tab=sent");
+  await expect(pageB).toHaveURL(
+    /\/welcome\?next=%2Fapplications%3Ftab%3Dsent$/,
+  );
+  await step(pageB, 1);
   await noDash(pageB);
-  await shots(pageB, "card");
-  await card.getByRole("link", { name: "Continue setup" }).click();
+  await shots(pageB, "held");
+  await pageB.getByRole("button", { name: "Sign out" }).click();
+  await expect(pageB.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await signIn(pageB, B.email, PASSWORD);
   await expect(pageB).toHaveURL(/\/welcome$/);
   await step(pageB, 1);
-  // The summary typed in the address opens the first step left while no role is saved.
+  // The summary typed in the address opens Model access while no credential is saved.
   await pageB.goto("/welcome?step=summary");
   await step(pageB, 1);
   await expect(pageB.getByRole("button", { name: "Start" })).toHaveCount(0);
 });
 
-test("B, with roles and no website, ends the wizard without a sweep", async () => {
+test("B, with a credential, roles and no website, ends the wizard without a sweep", async () => {
+  const saved = await pageB.request.put("/api/me/model-credential", {
+    headers: CSRF,
+    data: { kind: "anthropic_api_key", secret: KEY },
+  });
+  expect(saved.status()).toBe(200);
   await putSection(pageB, "search", (stored) => ({
     ...stored,
     title_include: { terms: ["Analytics engineer"], advanced_regex: false },
+    web_search: false, // Jobs J21: nothing at all to search
   }));
   await pageB.goto("/welcome?step=summary");
   await step(pageB, 10);
   await expect(
     pageB.getByText(/Your list of websites is empty, so the first search/),
   ).toBeVisible();
-  // No key saved: the optional key form shows just before Start, which works without it.
-  const key = pageB.getByRole("form", {
-    name: "Your Anthropic API key (optional)",
-  });
-  await expect(key).toBeVisible();
-  await expect(key.getByLabel("API key", { exact: true })).toHaveAttribute(
-    "type",
-    "password",
-  );
   await noDash(pageB);
-  await shots(pageB, "summary-key");
+  await shots(pageB, "summary");
   await press(pageB.getByRole("button", { name: "Start" }), "Enter");
   await expect(pageB.getByText(NO_WEBSITES)).toBeVisible();
   await expect(pageB).toHaveURL(/\/jobs$/);
+  await expect(pageB.locator("html")).toHaveAttribute(
+    "data-onboarding",
+    "stay",
+  );
   expect((await stateOf(pageB)).completed_at).not.toBeNull();
   const sweeps = await pageB.request.get("/api/jobs/sweeps?limit=1");
   expect(((await sweeps.json()) as { items: unknown[] }).items).toEqual([]);

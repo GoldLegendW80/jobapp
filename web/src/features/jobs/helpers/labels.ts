@@ -85,6 +85,8 @@ export const SORTS = [
   "company",
   "status",
   "updated",
+  "published",
+  "pay",
 ] as const;
 export type JobSort = (typeof SORTS)[number];
 export const DEFAULT_SORT: JobSort = "found_on";
@@ -95,7 +97,54 @@ export const SORT_LABELS: Record<JobSort, string> = {
   company: "Company, A to Z",
   status: "Pipeline order",
   updated: "Last changed",
+  published: "Newest published",
+  pay: "Best pay, yearly first",
 };
+
+/** The work mode filter: a stated mode, or none stated (api `work_mode`). */
+export const WORK_MODE_CHOICES = [
+  "remote",
+  "hybrid",
+  "office",
+  "not_stated",
+] as const;
+export type WorkModeChoice = (typeof WORK_MODE_CHOICES)[number];
+export const WORK_MODE_CHOICE_LABELS: Record<WorkModeChoice, string> = {
+  remote: "Remote",
+  hybrid: "Hybrid",
+  office: "On site",
+  not_stated: "Not stated",
+};
+
+/** The application filter: what a posting's newest application says (api `application`). */
+export const APPLICATION_CHOICES = [
+  "none",
+  "under_way",
+  "waiting",
+  "sent",
+  "failed",
+] as const;
+export type ApplicationChoice = (typeof APPLICATION_CHOICES)[number];
+export const APPLICATION_CHOICE_LABELS: Record<ApplicationChoice, string> = {
+  none: "No application",
+  under_way: "Applying",
+  waiting: "Waiting for you",
+  sent: "Sent",
+  failed: "Failed",
+};
+
+export const PAY_PERIODS = ["year", "month", "day", "hour"] as const;
+export type PayPeriodChoice = (typeof PAY_PERIODS)[number];
+
+const WEBSITE_NAMES: Record<string, string> = {
+  mail: "Job alert e-mails",
+  manual: "Added by hand",
+  import: "Imported",
+};
+
+/** A website of the facets (a source name before ":", or a host) in words. */
+export const websiteName = (value: string): string =>
+  KIND_NAMES[value] ?? WEBSITE_NAMES[value] ?? value;
 
 export const isSort = (value: string): value is JobSort =>
   (SORTS as readonly string[]).includes(value);
@@ -131,6 +180,8 @@ const KIND_NAMES: Record<string, string> = {
   freework: "Free-Work",
   // A company job board read through its ATS's public API (owner, 2026-10-30).
   board: "Company board",
+  // The search of the whole web (jobs J21, mode web): its postings' source is "web".
+  web: "Anywhere on the web",
 };
 
 /** What each `error` of a source means, for the person. */
@@ -183,6 +234,9 @@ export const SOURCE_PROBLEMS: Record<string, string> = {
     "LinkedIn asked the app to slow down, so its search stopped for this time. Postings saved before are kept.",
   linkedin_searched_once:
     "LinkedIn was searched once through its public job search for all your LinkedIn addresses.",
+  // Its public page read in the browser after the public job search refused (jobs J22).
+  linkedin_page_refused:
+    "LinkedIn showed a sign in page or asked to slow down on its public job search page, so its search stopped for this time. Postings saved before are kept.",
   // The job websites searched in the person's browser (jobs J10, app/browser/sources/interactive.py).
   permission_unavailable:
     "Searching this website needs your permission for it, so it was not opened. Tick it in Find jobs and save to give it.",
@@ -204,6 +258,10 @@ export const SOURCE_PROBLEMS: Record<string, string> = {
   // address off it (its `guard_failed`), so the website ends there (round 2 of PR 720).
   guard_failed:
     "The browser could not take back a page outside this website, so the search of it stopped. Postings saved before are kept.",
+  // The browser's memory guard closed the website's tab three times in one run (browser B29,
+  // finder.MEMORY_CLOSES_MAX), so the website ends there and gets the sweep's one retry.
+  browser_memory:
+    "The browser ran short of memory again and again on this website, so its search stopped. Postings saved before are kept.",
   unsupported_criteria:
     "Your search uses settings this website search does not take yet, so it was not opened.",
   // How a website's agent ended with no posting: what it saw, said in its own words
@@ -225,9 +283,20 @@ export const SOURCE_PROBLEMS: Record<string, string> = {
     "The website showed a security check the app's browser could not pass.",
   nothing_reported:
     "The assistant read this website but reported no job and no reason. Postings saved before are kept.",
+  // Anywhere on the web: Claude Code's web search failed twice in a row before the plan of
+  // searches was done (jobs J23, round 1 of #814), never "searched, nothing new".
+  web_search_failed:
+    "The web search failed twice in a row, so the searches planned were not all made. Postings saved before are kept.",
+  // Anywhere on the web: the assistant stopped before the searches planned were all made, and
+  // twice more after the app asked it to go on (jobs J27). What it reported is kept.
+  plan_unfinished:
+    "The assistant stopped before it made every search planned, even after the app asked it twice to go on. What it found is kept.",
   no_credential: "Add your model access in Account to search this website.",
   agent_failed:
     "The assistant stopped before the end. Postings saved before are kept.",
+  // The person cancelled the website's run in Activity (browser B24): never searched again.
+  agent_cancelled:
+    "You cancelled the search of this website. Postings saved before are kept.",
   // A company careers page's page cap (app/browser/finder.py), or LinkedIn's in sweeps before
   // 2026-10-28; the agent of a job website has no cap (owner, 2026-10-27 and 2026-10-28).
   page_budget:
@@ -292,6 +361,80 @@ export function leftOutSentence(source: {
   return `${parts.join(" and ")} ${verb} left out: a website's search types plain words, the first ones that fit.`;
 }
 
+/** LinkedIn's public job search (jobs J20, owner 2026-11-17): when it stood in for the browser
+ * search, when its public page in the browser stood in for it (jobs J22), the postings of other places it left out, and the saved pairs it did not search.
+ * Empty when none applies or the api is older. */
+export function guestSentence(source: {
+  fallback?: string | null;
+  fallback_after?: string | null;
+  other_place?: number;
+  not_searched?: { title: string; place: string | null }[];
+}): string {
+  const parts: string[] = [];
+  if (source.fallback === "guest") {
+    parts.push(
+      source.fallback_after === "linkedin_signin"
+        ? "Searched with LinkedIn's public job search, as you are not signed in to LinkedIn."
+        : "Searched with LinkedIn's public job search, as the browser search failed.",
+    );
+  }
+  if (source.fallback === "page") {
+    parts.push(
+      source.fallback_after === "linkedin_rate_limited"
+        ? "Searched with LinkedIn's public job search page, as the public API refused."
+        : "Searched with LinkedIn's public job search page, as the public API failed.",
+    );
+  }
+  const other = source.other_place ?? 0;
+  if (other > 0) {
+    const what = other === 1 ? "posting" : "postings";
+    parts.push(
+      `${other.toLocaleString("en-GB")} ${what} of a place you did not choose left out.`,
+    );
+  }
+  const left = (source.not_searched ?? []).map((one) =>
+    one.place ? `${one.title} in ${one.place}` : one.title,
+  );
+  if (left.length) parts.push(`Not searched this time: ${left.join("; ")}.`);
+  return parts.join(" ");
+}
+
+/** Browser B29: the times the website's tab was closed and opened again, each by the reason the
+ * app knew (the browser's memory guard, a crash of the page, else none it saw), and whether the
+ * search then left out images, videos and fonts. Empty when none or the api is older. */
+export function tabClosedSentence(source: {
+  tab_closed?: number;
+  tab_closed_reasons?: Record<string, number>;
+  tab_closed_mib?: number[];
+  media_blocked?: boolean;
+}): string {
+  const total = source.tab_closed ?? 0;
+  if (total <= 0) return "";
+  const times = (n: number) =>
+    n === 1 ? "once" : n === 2 ? "twice" : `${n.toLocaleString("en-GB")} times`;
+  const mib = (source.tab_closed_mib ?? []).map(
+    (n) => `${n.toLocaleString("en-GB")} MiB`,
+  );
+  const phrases: Record<string, string> = {
+    memory: `as the browser's memory ran short${mib.length ? `, at ${mib.join(" and ")}` : ""}`,
+    crash: "as the page crashed",
+    other: "for a reason the app did not see",
+  };
+  const listed = Object.entries(source.tab_closed_reasons ?? {}).filter(
+    ([reason, n]) => n > 0 && Object.hasOwn(phrases, reason),
+  );
+  const only = listed.length === 1 && listed[0]?.[1] === total;
+  const why = only
+    ? ` ${phrases[listed[0]?.[0] ?? ""] ?? ""}`
+    : listed.length
+      ? ` (${listed.map(([reason, n]) => `${times(n)} ${phrases[reason] ?? ""}`).join("; ")})`
+      : "";
+  const media = source.media_blocked
+    ? ", and the search then loaded no images, videos or fonts"
+    : "";
+  return `The website's tab was closed and opened again ${times(total)}${why}${media}.`;
+}
+
 export function sourceName(source: {
   kind: string;
   query: string;
@@ -322,7 +465,7 @@ export function sourceName(source: {
  * ("remoteok" is "Remote OK", opportunities O8). */
 export function sourceLabel(current: string): string {
   const names = current.split(
-    /, (?=[a-z_]+:|(?:remoteok|weworkremotely|arbeitnow|himalayas|adzuna)(?:, |$))/,
+    /, (?=[a-z_]+:|(?:remoteok|weworkremotely|arbeitnow|himalayas|adzuna|freehire|web)(?:, |$))/,
   );
   return names.length > 1
     ? names.map(oneSource).join("; ")
@@ -345,6 +488,8 @@ function oneSource(current: string): string {
   // Opportunities O8: a freelance and project feed ("remoteok", "hackernews:freelance").
   const feed = feedSourceName(current);
   if (feed) return feed;
+  // Jobs J21: a posting "Anywhere on the web" found.
+  if (current === "web") return KIND_NAMES.web ?? current;
   const match = /^(google_careers|vie|site|linkedin):(.*)$/s.exec(current);
   if (!match) return current;
   const [, kind = "", rest = ""] = match;

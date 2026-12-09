@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply: Wind farm planner at Example Turbines</title></head>
+<body>
+<!-- A29: an employer's own application form, invented, drawn in a frame of the same site
+(moved-frame.html), whose script then moves it into the page: its nodes keep the frame's
+prototypes (another realm), so `instanceof` in the page says no form. browserd reads it as a form
+all the same. -->
+<h1>Wind farm planner</h1>
+<iframe id="drawn" src="moved-frame.html" title="Application frame"></iframe>
+<script>
+  const frame = document.getElementById("drawn");
+  frame.addEventListener("load", () => {
+    const form = frame.contentDocument.forms[0];
+    if (!form) return;
+    document.body.append(form);
+    frame.hidden = true;
+    const ready = document.createElement("p");
+    ready.textContent = form instanceof HTMLFormElement ? "Form of this page" : "Form of the frame";
+    document.body.append(ready);
+  });
+</script>
+</body>
+</html>

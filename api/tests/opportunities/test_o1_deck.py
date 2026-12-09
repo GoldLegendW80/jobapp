@@ -152,6 +152,32 @@ def test_statuses_and_applications_that_keep_a_posting_out(
     assert set(deck_ids(api, person_a)) == {str(p) for p in kept}
 
 
+def test_a_posting_kept_with_a_badge_never_shows(
+    api: Api, person_a: Person, factory: sessionmaker[Session]
+) -> None:
+    """Jobs J30 (owner, 2026-11-26: "Garder avec un badge"): what is outside the criteria of the
+    search that found it is the Jobs list's only; a row no badge pass reached yet shows."""
+    within = add_posting(factory, person_a, outside_criteria=[])
+    never_computed = add_posting(factory, person_a, outside_criteria=None)
+    for badge in (["contract"], ["work_mode"], ["older"], ["contract", "work_mode", "older"]):
+        add_posting(factory, person_a, outside_criteria=badge)
+    assert set(deck_ids(api, person_a)) == {str(within), str(never_computed)}
+
+
+def test_a_posting_seen_only_in_a_list_never_shows(
+    api: Api, person_a: Person, factory: sessionmaker[Session]
+) -> None:
+    """Jobs J31 (owner, 2026-11-26: "Oui, avec une mention"): its fit is less reliable and no CV
+    is written until its page is read, so Discover leaves it out; once read, it shows."""
+    read = add_posting(factory, person_a)
+    listed = add_posting(factory, person_a, list_url="https://aggregator.example.test/emplois")
+    assert deck_ids(api, person_a) == [str(read)]
+    with factory() as db:
+        db.execute(sa.update(Job).where(Job.id == listed).values(list_url=None))
+        db.commit()
+    assert set(deck_ids(api, person_a)) == {str(read), str(listed)}
+
+
 def test_a_cancelled_application_beside_a_live_one_keeps_the_posting_out(
     api: Api, person_a: Person, factory: sessionmaker[Session]
 ) -> None:
@@ -430,6 +456,22 @@ def test_filters_alone_and_combined(
     assert get_deck(api, person_a, **{"type[]": "Contract"}).status_code == 422
     assert get_deck(api, person_a, remote="hybrid").status_code == 422
     assert get_deck(api, person_a, source="x" * 201).status_code == 422
+
+
+def test_source_filter_reads_each_name_of_a_posting_found_twice(
+    api: Api, person_a: Person, factory: sessionmaker[Session]
+) -> None:
+    both = add_posting(factory, person_a, source="greenhouse:example, web")
+    one = add_posting(factory, person_a, source="web")
+
+    def ids(**params: Any) -> set[str]:
+        return set(deck_ids(api, person_a, **params))
+
+    assert ids(source="web") == {str(both), str(one)}
+    assert ids(source="greenhouse") == {str(both)}
+    assert ids(source="greenhouse:example") == {str(both)}
+    assert ids(source="greenhouse:example, web") == set()
+    assert ids(source="example") == set()
 
 
 # --- the Pass ------------------------------------------------------------------------------------

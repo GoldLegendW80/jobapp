@@ -5,11 +5,10 @@ import { describeError } from "@/lib/api";
 import { applicationsKey, refusalOf } from "./apply-api";
 import { likePosting, queueKey } from "./queue-api";
 
-/** What a run of Likes did: how many went, how many in Full auto and rehearsing, and each refusal's count by sentence. */
+/** What a run of Likes did: how many went, how many in Full auto, and each refusal's count by sentence. */
 export interface Likes {
   liked: number;
   fullAuto: number;
-  rehearsals: number;
   refused: Map<string, number>;
 }
 
@@ -22,15 +21,12 @@ export function useLikePostings() {
   return async (ids: readonly string[]): Promise<Likes> => {
     let liked = 0;
     let fullAuto = 0;
-    let rehearsals = 0;
     const refused = new Map<string, number>();
     for (const postingId of ids) {
       try {
         const done = await likePosting(postingId);
         liked += 1;
         if (done.application.mode === "full_auto") fullAuto += 1;
-        if (done.application.mode === "full_auto" && done.application.dry_run)
-          rehearsals += 1;
         void queryClient.invalidateQueries({
           queryKey: applicationsKey(postingId),
         });
@@ -40,6 +36,6 @@ export function useLikePostings() {
       }
     }
     void queryClient.invalidateQueries({ queryKey: queueKey });
-    return { liked, fullAuto, rehearsals, refused };
+    return { liked, fullAuto, refused };
   };
 }

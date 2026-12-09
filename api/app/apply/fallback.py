@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from app.apply.ats import base, generic
+from app.apply.ats.wizard import content
 
 KEY = "designated:strategy"
 KNOWN = frozenset({"ashby", "greenhouse", "lever", "workday", "google_careers", "vie", "linkedin"})
@@ -118,7 +119,9 @@ class Generic(generic.Generic):
 
     def scope(self, root: base.Node) -> base.Node | None:
         if self.frame is None:
-            return root
+            # A review only wizard's page (A37): the site's header, menus, footer and search are
+            # never fields of its application.
+            return content(root) if getattr(self.known, "review_only", False) else root
         frames = [node for node in root.walk() if node.role == "iframe"]
         return frames[self.frame] if self.frame < len(frames) else None
 

@@ -2,6 +2,7 @@ import { useEffect, useId, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 
 export interface PageTab {
   /** The address the tab opens, query included (List and Map keep the filters). */
@@ -22,11 +23,14 @@ const pathOf = (tab: PageTab): string =>
 export function PageTabs({
   label,
   tabs,
+  fill = false,
   children,
 }: {
   /** The tab list's accessible name, "Jobs views". */
   label: string;
   tabs: readonly PageTab[];
+  /** The open view takes the height the page leaves, as `Page fill`. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
@@ -52,7 +56,7 @@ export function PageTabs({
         const next = tabs.find((tab) => pathOf(tab) === path);
         if (next && path !== pathname) void navigate(next.to);
       }}
-      className="gap-6"
+      className={cn("gap-6", fill && "min-h-0 flex-1")}
     >
       <TabsList id={listId} aria-label={label}>
         {tabs.map((tab) => (
@@ -61,7 +65,10 @@ export function PageTabs({
           </TabsTrigger>
         ))}
       </TabsList>
-      <TabsContent value={current} className="min-w-0">
+      <TabsContent
+        value={current}
+        className={cn("min-w-0", fill && "flex min-h-0 flex-col")}
+      >
         {children}
       </TabsContent>
     </Tabs>

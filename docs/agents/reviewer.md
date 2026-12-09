@@ -8,14 +8,13 @@ rules, the same as the builder's. What differs for a reviewer: your own worktree
 `.claude/worktrees/rv<pr>` (`git -C <main> fetch -q origin`, then `git -C <main> worktree add
 --detach .claude/worktrees/rv<pr> origin/<branch>`). A fixup is pushed with
 `git -C <worktree> push origin HEAD:<branch>` (plain, never forced). Tests through
-`ops/agent-test.sh` (at most `-n 2`, under `nice -n 15`); never Playwright while `.local-check/lock`
-of the main checkout exists; throwaway containers and stacks named `rv<pr>-*` and removed
+`ops/agent-test.sh` (at most `-n 2`, under `nice -n 15`); throwaway containers and stacks named `rv<pr>-*` and removed
 afterwards.
 
 Goal: one review round wherever possible. Measured on the 242 reviewed pull requests merged from
 2026-10-14 to 2026-10-28 ([lessons/INDEX.md](lessons/INDEX.md)): 44% needed at least one REQUEST
 CHANGES round, heuristic rules held 49% of the blocking items of later rounds (42 of 86), and
-each round costs a fix agent, a re-check and a wait for the gate.
+each round costs a fix agent, a re-check and a wait before the merge.
 
 ## Where the verdict lives
 
@@ -72,15 +71,16 @@ Head: <full 40 character sha>      <- the head AFTER your own fixup commits
    judge tests, read the Tests section of [implementer.md](implementer.md), what the author had to
    run. Also read [when/shell-scripts.md](when/shell-scripts.md) for a changed `*.sh` file or
    `ops/` script,
-   [when/gate-and-ship.md](when/gate-and-ship.md) for a gate change (rule 7),
+   [when/ship-and-deploy.md](when/ship-and-deploy.md) for a change of the ship path (rule 7),
    [when/migrations.md](when/migrations.md) for an Alembic revision, and
    [when/journeys.md](when/journeys.md) to run or judge a journey or a Docker stack.
-7. **Gate changes:** a diff that touches `ops/local-check.sh`, `ops/deploy-checked.sh`,
-   `.github/scripts/ci_plan.py`, `.github/scripts/ci_plan_test.py`, a step condition or the Shellcheck and
-   `tests/*_test.sh` lists of `.github/workflows/ci.yml`, or what the secret scan goes by
-   (a `.gitleaks.toml` or `.gitleaksignore` when one is added, a new `gitleaks:allow`,
-   `.github/scripts/secret_scan.sh`, the gitleaks block of `.pre-commit-config.yaml`)
-   changes the gate itself: read it as such (CONTRIBUTING.md, step 5).
+7. **Ship path and check changes:** a diff that touches `ops/ship.sh`, `ops/deploy-checked.sh`,
+   `.github/workflows/deploy.yml`, `.github/scripts/ci_plan.py`, `.github/scripts/ci_plan_test.py`,
+   a step condition or the Shellcheck and `tests/*_test.sh` lists of `.github/workflows/ci.yml`,
+   or what the secret scan goes by (a `.gitleaks.toml` or `.gitleaksignore` when one is added, a
+   new `gitleaks:allow`, `.github/scripts/secret_scan.sh`, the gitleaks block of
+   `.pre-commit-config.yaml`) changes how code reaches production: read it as such
+   (CONTRIBUTING.md, steps 6 and 7).
 
 ## Hand back
 

@@ -16,6 +16,8 @@ import {
 } from "@/design-system/fixtures/posting-details";
 import { fakeAssessment } from "@/design-system/fixtures/posting-assessment";
 import { MAY_BE_CLOSED_CHECK } from "@/design-system/fixtures/liveness";
+import { MATCH } from "@/design-system/fixtures/posting-match";
+import { LANGUAGE_NOTICES } from "@/design-system/fixtures/posting-notices";
 import { POSTING_DETAIL, POSTINGS } from "@/design-system/fixtures/postings";
 import type { JobDetail } from "@/features/jobs/api/jobs-api";
 import { fakeApplication, fakeApply } from "@/test/apply";
@@ -84,7 +86,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "One posting, route /jobs/:id. The header names it, with the company, the place and the pay on one line, Chat and Edit details. The posting itself (its status, fit, contract and work mode, its text, the competencies and gaps, the link to the original), the notes, the files and the history fill the main column; the side rail holds what the person acts with: Your application with Apply first, the CV and the letter, status and fit, the agent assessment, then the dates and sources. The Jobs list's detail pane shows the same content, stacked when the pane is narrow.",
+          "One posting, route /jobs/:id, in the order of weight. The header names it, with the company, the place and the pay on one line, Like, Pass, Chat and Edit details; its notices (a visa, a language) follow, then Why it fits: the fit, the blend, career and culture as figures. The posting itself (its status, fit, contract and work mode, its text, the competencies and gaps, the link to the original), the notes and the files fill the main column, the history and imported fields folded under them; the side rail holds what the person acts with: Your application with Apply first, the CV and the letter, status and fit, the interview, the assessments, then the dates and sources. The Jobs list's detail pane shows the same content, stacked when the pane is narrow.",
       },
     },
   },
@@ -104,6 +106,21 @@ type Story = StoryObj<typeof meta>;
 
 /** As a job seeker, I want a posting's pay, fit, skills and text on one page with Apply at hand, so that I can decide and apply without hunting. */
 export const ReadAPosting: Story = {};
+
+/** The posting once read by the assistant: a blend, career and culture, and a language it asks for. */
+const FITTING: JobDetail = {
+  ...postingDetail(first),
+  blend: 81,
+  match: MATCH,
+  notices: LANGUAGE_NOTICES,
+};
+
+/** As a job seeker, I want to see first why a posting fits me or not, its fit, blend, career and culture and what it asks that I lack, so that I decide before I read it all. */
+export const SeeWhyAPostingFits: Story = {
+  beforeEach: () => {
+    fakePostingDetails([FITTING]);
+  },
+};
 
 /** As a job seeker, I want the posting's documents, status, notes, files and history on the same page, so that I find what I did and what comes next. */
 export const SeeEverythingAboutAPosting: Story = {
@@ -174,6 +191,33 @@ export const ReadAPostingOnMyPhone: Story = {
 export const AssessAPosting: Story = {
   beforeEach: () => {
     fakeAssessment();
+  },
+};
+
+/** As a job seeker, I want a posting the search kept outside my criteria to say what is outside, so that I know before I apply that it is no match of my search. */
+export const SeeWhatIsOutsideMyCriteria: Story = {
+  beforeEach: () => {
+    fakePostingDetails([
+      {
+        ...first,
+        contract_type: "Stage",
+        outside_criteria: ["contract", "older"],
+        published_on: "2026-10-01",
+        found_on: "2026-11-26",
+      },
+    ]);
+  },
+};
+
+/** As a job seeker, I want a posting seen only in a list to say so, why its CV and Apply wait, and let me paste its text, so that I can act on it without waiting for a search. */
+export const PasteTheTextOfAPostingSeenInAList: Story = {
+  beforeEach: () => {
+    fakePostingDetails([
+      {
+        ...first,
+        list_url: "https://aggregator.example.org/jobs?q=genai",
+      },
+    ]);
   },
 };
 

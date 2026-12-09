@@ -61,6 +61,36 @@ const FIELD_LABELS: Record<string, string> = {
   pay_period: "pay",
   published_on: "published date",
   description: "description",
+  languages: "languages",
+};
+
+/** A search's event; jobs J23: how the posting it found is dated, when it is not exactly; jobs
+ * J31: a posting kept from a card of a list, and its own page read later. */
+function sweepLine(data: Record<string, unknown>): string {
+  if (data.page_read && typeof data.page_read === "object")
+    return "A search read its own page: its text replaced the card's of the list";
+  const found = data.discovery;
+  if (found && typeof found === "object") {
+    const { date, evidence, listed } = found as Record<string, unknown>;
+    if (listed && typeof listed === "object")
+      return "Found by a search in a list, its own page not read";
+    const shown =
+      evidence && typeof evidence === "object"
+        ? (evidence as Record<string, unknown>).date_shown
+        : undefined;
+    if (date === "approximate" && typeof shown === "string" && shown.trim())
+      return `Found by a search, dated "${shown.trim()}" on the posting (approximate date)`;
+    if (date === "unknown")
+      return "Found by a search, the posting gives no date";
+  }
+  return "Seen again by a search";
+}
+
+/** Why the app's check of a posting closed it (SPEC-jobs, "Liveness"). */
+const CHECKS: Record<string, string> = {
+  http_404: "its page no longer exists",
+  http_410: "its page no longer exists",
+  page_says: "its page says it is closed",
 };
 
 /** One line for an event of the timeline. */
@@ -79,7 +109,9 @@ export function describeEvent(
             ? " (agent proposal accepted)"
             : data.via === "reader"
               ? " (posting read)"
-              : "";
+              : data.via === "liveness"
+                ? ` (checked by the app: ${CHECKS[show(data.check)] ?? "its page says it is closed"})`
+                : "";
   switch (kind) {
     case "created":
       return data.via === "import" ? "Imported" : "Added";
@@ -109,6 +141,8 @@ export function describeEvent(
               ),
             ]
           : [];
+      if (data.text_pasted && typeof data.text_pasted === "object")
+        return "You pasted its text: it replaced the card's of the list";
       if (data.via === "reader")
         return names.length
           ? `Read the posting and set the ${names.join(", ")}`
@@ -118,7 +152,7 @@ export function describeEvent(
     case "import":
       return "Updated by an import";
     case "sweep":
-      return "Seen again by a search";
+      return sweepLine(data);
     default:
       return statusLabel(kind);
   }

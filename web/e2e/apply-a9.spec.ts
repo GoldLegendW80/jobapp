@@ -28,7 +28,7 @@ import { clearAttempts, newContext, watchErrors } from "./stack";
  *
  * Locally, as apply-all.config.ts says (the fake forms compose file, AGENTS_FAKE_BACKEND=1 on the
  * worker), with the stack's browser up (COMPOSE_PROFILES=browser and a BROWSER_CONTROL_SECRET in
- * .env, as the local check's apply group has them), then:
+ * .env, as the stack of apply-all.config.ts has them), then:
  *   E2E_CADDY_URL=... E2E_ATS_FORMS_URL=... E2E_COMPOSE_PROJECT=... \
  *     pnpm --dir web exec playwright test -c e2e/apply-all.config.ts apply-a9.spec.ts
  */
@@ -94,13 +94,6 @@ test("an invented person has a posting on the fake Ashby form with its CV and le
     data: { kind: "anthropic_api_key", secret: KEY },
   });
   expect(saved.status()).toBe(200);
-  const asked = await page.request.get("/api/documents/consent");
-  const { version } = (await asked.json()) as { version: number };
-  const accepted = await page.request.post("/api/documents/consent", {
-    headers: CSRF,
-    data: { version },
-  });
-  expect(accepted.status()).toBe(200);
   const built = await page.request.post("/api/documents/base-cvs", {
     headers: CSRF,
     data: { from: "profile", script: "documents_base_journey" },

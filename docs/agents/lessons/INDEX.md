@@ -48,7 +48,7 @@ columns.
 | 2 | TRUST | [trust-boundaries.md](trust-boundaries.md) | personal data, a secret, model input or page code crosses a boundary | 22 | 22 | 22 | 4 | 3 |
 | 3 | MERGE | [merge-with-main.md](merge-with-main.md) | main moved since the branch was cut or approved | 15 | 14 | 15 | 10 | 0 |
 | 4 | FAIL | [failure-paths.md](failure-paths.md) | a guard or state machine tested on its happy path only | 14 | 13 | 19 | 2 | 0 |
-| 5 | OPS | [gate-and-ops-tools.md](gate-and-ops-tools.md) | the gate, ship, board or setup scripts change | 13 | 9 | 30 | 5 | 0 |
+| 5 | OPS | [gate-and-ops-tools.md](gate-and-ops-tools.md) | the ship, deploy, board or setup scripts change | 13 | 9 | 30 | 5 | 0 |
 | 6 | HOST | [hostile-input.md](hostile-input.md) | third party text, files or numbers are parsed | 12 | 9 | 15 | 5 | 0 |
 | 7 | DIFF | [parse-like-the-consumer.md](parse-like-the-consumer.md) | a check reads an address, HTML or CSS that a browser reads later | 12 | 10 | 15 | 4 | 0 |
 | 8 | ACC | [acceptance-delivered.md](acceptance-delivered.md) | the pull request closes an issue with acceptance lines | 11 | 11 | 14 | 0 | 5 |
@@ -154,10 +154,10 @@ reads one to three of these):
 |---|---|---|
 | `docs/agents/when/contracts-and-plans.md` | 1505 | 376 |
 | `docs/agents/when/every-pull-request.md` | 1942 | 485 |
-| `docs/agents/when/gate-and-ship.md` | 3058 | 764 |
 | `docs/agents/when/heuristic-code.md` | 2248 | 562 |
 | `docs/agents/when/journeys.md` | 2482 | 620 |
 | `docs/agents/when/migrations.md` | 1318 | 329 |
+| `docs/agents/when/ship-and-deploy.md` | 2838 | 709 |
 | `docs/agents/when/shell-scripts.md` | 1474 | 368 |
 | `docs/agents/when/state-and-approval.md` | 2454 | 613 |
 | `docs/agents/when/tests-and-fakes.md` | 1467 | 366 |
@@ -198,7 +198,7 @@ day.
 After each `SHIP: OK` ([orchestration.md](../orchestration.md), Reflector pass), one fresh agent
 adds the shipped pull requests to this library:
 
-1. For each merged pull request of the batch, read every REVIEW VERDICT comment
+1. For each merged pull request of the ship, read every REVIEW VERDICT comment
    (`gh api repos/GoldLegendW80/jobapp/pulls/<pr>/reviews`), the `review:` and Round commits
    (`git log --format='%h %s' <base>..<merge>`) and the body's Self review and Declared open
    points.
@@ -217,7 +217,7 @@ adds the shipped pull requests to this library:
    change: add an item for a rising family, merge or drop one that no longer fires, keep each item
    to its rule and a pointer, put its check in a `when/` file, and keep the always on files
    ("Context per start" above) from growing. KEEP_BASE (no edit) is a valid outcome. Never change
-   the hard rules, the deny list, the verdict format, the gate or an owner decision.
+   the hard rules, the deny list, the verdict format, the ship path or an owner decision.
 6. Split edits as harness2 does: how the builder works (tests, worktree, merges, token economy)
    goes to implementer.md or orchestration.md, and what only some diffs need to a `when/` file
    behind a trigger line; module knowledge (a parser's vocabulary, a site's quirks) goes to the

@@ -26,9 +26,11 @@ from app.documents.models import (
     BaseSource,
     Channel,
     Document,
+    DocumentConsent,
     DocumentGeneration,
     DocumentPanel,
     DocumentUserTemplate,
+    DocumentVersion,
     FitResult,
     FreezeReason,
     GenerationMode,
@@ -521,29 +523,25 @@ def _template(user: uuid.UUID, slug: str, version: int = 1) -> DocumentUserTempl
     )
 
 
-def test_a_prune_never_deletes_a_frozen_or_approved_version(db: Session) -> None:
+def test_a_prune_never_deletes_a_frozen_version_or_one_an_older_release_approved(
+    db: Session,
+) -> None:
     user = add_user(db, USER_A)
     document = _posting_cv(db, user)
     numbers = [_version(db, document, f"V{n}") for n in range(6)]
     assert numbers == [1, 2, 3, 4, 5, 6]
     first = store.version(db, user, document.id, 1)
     store.freeze(db, user, first.id, FreezeReason.applied, AT)  # type: ignore[union-attr]
-    store.approve(db, user, document.id, 2, AT)
+    # D33: nothing approves a version now; the mark an older release wrote still keeps it.
+    db.execute(
+        sa.update(DocumentVersion)
+        .where(DocumentVersion.document_id == document.id, DocumentVersion.number == 2)
+        .values(approved_at=AT)
+    )
     assert store.prune(db, user, document.id, keep=2) == 2
     assert [v.number for v in store.versions(db, user, document.id)] == [6, 5, 2, 1]
     _version(db, document, "V7")  # a snapshot prunes with the setting's default (30): none go
     assert len(store.versions(db, user, document.id)) == 5
-
-
-def test_approve_moves_the_mark(db: Session) -> None:
-    user = add_user(db, USER_A)
-    document = _posting_cv(db, user)
-    one, two = _version(db, document, "One"), _version(db, document, "Two")
-    store.approve(db, user, document.id, one, AT)
-    store.approve(db, user, document.id, two, AT)
-    db.expire_all()
-    marks = {v.number: v.approved_at for v in store.versions(db, user, document.id)}
-    assert marks == {one: None, two: AT}
 
 
 def test_a_pdf_is_stored_byte_for_byte_with_its_hash_and_capped(db: Session) -> None:
@@ -601,8 +599,6 @@ def test_every_store_function_leaves_a_frozen_version_as_it_was(db: Session) -> 
             fit_step=0,
             pages=1,
         )
-    with pytest.raises(store.FrozenVersionError):
-        store.approve(db, user, document.id, number, AT)
     with pytest.raises(store.FrozenVersionError):
         store.delete_version(db, user, document.id, number)
     again = store.freeze(db, user, before.id, FreezeReason.apply, AT.replace(hour=10))
@@ -986,10 +982,6 @@ def test_the_settings_have_defaults_until_saved(db: Session) -> None:
     store.save_settings(db, user, saved, AT)
     store.save_settings(db, user, saved, AT)
     assert store.settings(db, user) == saved
-    store.accept_consent(db, user, 1, AT)
-    store.accept_consent(db, user, 1, AT)
-    assert store.consented(db, user, 1)
-    assert not store.consented(db, user, 2)
 
 
 # --- isolation and deletes ----------------------------------------------------------------------
@@ -1002,7 +994,8 @@ def _everything(db: Session, user: uuid.UUID, slug: str) -> dict[str, Any]:
     generation = _generation(db, user, document)
     store.add_message(db, user, document.id, Role.user, "hello", at=AT)
     store.save_settings(db, user, DocumentSettings(no_dash_separators=True), AT)
-    store.accept_consent(db, user, 1, AT)
+    # A row kept from before D30, so the delete below still clears the table.
+    db.add(DocumentConsent(user_id=user, text_version=1, accepted_at=AT))
     db.add(_template(user, slug))
     db.flush()
     found = store.version(db, user, document.id, number)
@@ -1031,7 +1024,6 @@ def test_one_user_never_reads_or_writes_the_others_documents(db: Session) -> Non
     assert store.posting_documents(db, b, mine["document"].posting_id) == []
     assert store.open_generation(db, b, doc) is None
     assert store.settings(db, b) == DocumentSettings()
-    assert not store.consented(db, b, 1)
     writes = [
         lambda: store.save_draft(db, b, doc, CV, 2, Author.user, at=AT),
         lambda: store.set_language(db, b, doc, Language.fr, AT),
@@ -1040,7 +1032,6 @@ def test_one_user_never_reads_or_writes_the_others_documents(db: Session) -> Non
         lambda: store.attach_pdf(
             db, b, doc, number, PDF, fit=FitResult.one_page, fit_step=0, pages=1
         ),
-        lambda: store.approve(db, b, doc, number, AT),
         lambda: store.prune(db, b, doc, keep=0),
         lambda: store.delete_version(db, b, doc, number),
         lambda: store.freeze(db, b, mine["version"].id, FreezeReason.marked_sent, AT),

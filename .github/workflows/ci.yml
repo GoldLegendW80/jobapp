@@ -2,11 +2,9 @@
 #
 # MANUAL ONLY since 2026-10-13 (issue #116, the owner's decision): no run per pull request and none
 # per push to main any more. A run took about ten minutes on the Mac runners and runs queued
-# behind each other. What a merge waits for now is ops/local-check.sh, which runs the steps of the
-# three jobs below natively on the Mac, once, on the tree a batch of approved pull requests
-# produces (CONTRIBUTING.md, Merging), and the deploy is started by ops/deploy-checked.sh.
-# This file stays as the definition of those steps: ops/local-check.sh reads from it the list of
-# files of the Shellcheck step and the tests/*_test.sh steps, and tests pin the rest.
+# behind each other. What a merge waits for now is the review verdict on the pull request's head
+# (CONTRIBUTING.md, steps 6 and 7; owner decision of 2026-12-08), and the deploy is started by
+# ops/ship.sh after the merge. This file stays as the definition of the checks, run by hand.
 # To run it by hand, on a branch or on main, with a runner started (ops/ci-runners.sh start, or
 # CI_RUNS_ON set to GitHub's machines, below):
 #   gh workflow enable ci.yml                 once, the workflow is disabled in the settings
@@ -17,7 +15,7 @@
 # containers with the coverage floor, web lint, typecheck, Vitest and build, the shell scripts,
 # the browser journeys against scratch Compose stacks built on the runner, and the pre-commit
 # hooks not covered elsewhere. Nothing waits for a run: .github/workflows/deploy.yml is started on
-# demand, for a tree that passed ops/local-check.sh.
+# demand, for a merged commit of main.
 #
 # Layout (issue #91): three jobs of about the same length, one per runner.
 #   api       ruff, the whole pytest suite in one run with the 95 percent floor, the docker
@@ -29,8 +27,8 @@
 #             its own
 # The run is green when the three are: no job has a condition or waits for another, so none can
 # be skipped, and a failed one fails the run. There is no fourth job to sum them up: a job
-# created when the three end queues behind every job other runs queued meanwhile (the gate of
-# run 38078877905 waited 8 minutes for a runner to do 7 seconds of work).
+# created when the three end queues behind every job other runs queued meanwhile (the summary job
+# of run 38078877905 waited 8 minutes for a runner to do 7 seconds of work).
 # Why three: a job costs about 25 s before its first test (set up, checkout, tools, install) and
 # GitHub starts queued jobs in no particular order, so eleven jobs on three runners paid that
 # cost eleven times and let short jobs start before long ones (run 38072303967: 22.8 minutes of
@@ -204,7 +202,7 @@ jobs:
             -n "$PYTEST_WORKERS" --dist worksteal --cov --cov-report= --cov-fail-under=0 \
             --durations=25 --junitxml=${{ runner.temp }}/junit-api.xml
           echo "pytest (not docker, -n $PYTEST_WORKERS): $((SECONDS - start))s wall" | tee -a "$RUNNER_TEMP/api-timings.txt"
-      # The gate. Alone in its step and not piped: its exit status is the step's status. The
+      # The floor. Alone in its step and not piped: its exit status is the step's status. The
       # data file is the one the run above wrote, its workers combined by pytest-cov.
       - name: Coverage floor (at least 95 percent of the combined data)
         id: coverage
@@ -387,7 +385,7 @@ jobs:
           tests/reboot_check.sh tests/e2e_jetson.sh tests/tailscale_test.sh tests/agents_real_run_jetson.sh
           tests/agents_real_run_test.sh tests/ingestion_parser_jetson.sh
           ops/env_check.sh tests/env_check_test.sh
-          ops/local-check.sh ops/deploy-checked.sh tests/local_check_test.sh tests/extra_ca_test.sh
+          ops/deploy-checked.sh tests/extra_ca_test.sh
           ops/agent-test.sh tests/agent_test_test.sh
           ops/ship.sh tests/ship_test.sh
           ops/browser-egress.sh tests/browser_egress_test.sh
@@ -442,27 +440,20 @@ jobs:
         id: tailscale_test
         if: ${{ !cancelled() && steps.plan.outputs.shell == 'true' }}
         run: tests/tailscale_test.sh
-      # Issue #116: the batch check and the checked deploy (ops/local-check.sh,
-      # ops/deploy-checked.sh) on throwaway repositories with stub steps: the lock, the disk
-      # floor, a merge conflict, a failing step, the record of a pass, the cleanup.
-      - name: tests/local_check_test.sh
-        id: local_check_test
-        if: ${{ !cancelled() && steps.plan.outputs.shell == 'true' }}
-        run: tests/local_check_test.sh
       # Issue #359: the extra CA of the image builds (JOBAPP_EXTRA_CA, compose.extra-ca.yml): the
-      # Dockerfile steps that mount it, the gate's step images and the deploy path with a fake docker.
+      # Dockerfile steps that mount it and the deploy path with a fake docker.
       - name: tests/extra_ca_test.sh
         id: extra_ca_test
         if: ${{ !cancelled() && steps.plan.outputs.shell == 'true' }}
         run: tests/extra_ca_test.sh
-      # Issue #280: how agents run tests beside the batch check (ops/agent-test.sh), with fake
-      # docker, uv and pnpm: the -n and worker limits, the lock, the throwaway services' cleanup.
+      # Issue #280: how agents run tests beside each other (ops/agent-test.sh), with fake
+      # docker, uv and pnpm: the -n and worker limits, the throwaway services' cleanup.
       - name: tests/agent_test_test.sh
         id: agent_test_test
         if: ${{ !cancelled() && steps.plan.outputs.shell == 'true' }}
         run: tests/agent_test_test.sh
-      # Issue #278: approved pull requests to production (ops/ship.sh) against fake gh, ssh, gate
-      # and deploy: selection, order, bisect, a head that moved, refusals, a failed deploy.
+      # Approved pull requests to production (ops/ship.sh, ops/deploy-checked.sh) against a fake
+      # gh: the approval on the head, the order, the no-reply author, a head that moved, the deploy.
       - name: tests/ship_test.sh
         id: ship_test
         if: ${{ !cancelled() && steps.plan.outputs.shell == 'true' }}

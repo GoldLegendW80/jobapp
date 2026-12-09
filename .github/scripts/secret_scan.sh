@@ -13,8 +13,9 @@
 # on a branch and merged as CI checks a pull request out: "0 commits scanned", passed.
 #
 # This script gives the same program, at the version .pre-commit-config.yaml pins, with the same
-# rules (the repository's .gitleaks.toml and .gitleaksignore when it has them; today it has
-# neither, so the default rules and no allowlist), the commits to read:
+# rules (the repository's .gitleaks.toml and .gitleaksignore when it has them; today it has a
+# .gitleaksignore of hand checked false alarms and no .gitleaks.toml, so the default rules), the
+# commits to read:
 #
 #   a pull request    the commits of the pull request (what the head has and the base has not:
 #                     HEAD^1..HEAD^2 of the merge commit CI checks out), then the pull request
@@ -46,7 +47,7 @@
 # A pull request is judged by the rules of its own tree, as it is by its own copy of the
 # workflow: it can bring a .gitleaks.toml, a .gitleaksignore or a gitleaks:allow comment that
 # lets its secret through. The script says so in its log when a pull request touches any of
-# them, or this script, or the hooks; a reviewer reads those as a change to the gate.
+# them, or this script, or the hooks; a reviewer reads those as a change to the scan itself.
 #
 # Findings are printed with the secret redacted. Exit status 0: nothing found. 1: a finding, or a
 # scan that could not run.
@@ -137,7 +138,7 @@ elif [[ "$event" == pull_request && "${#parents[@]}" -eq 3 ]]; then
   own="$(git diff --name-only HEAD^1 HEAD -- .gitleaks.toml .gitleaksignore .pre-commit-config.yaml .github/scripts/secret_scan.sh | tr '\n' ' ')"
   allows="$(git diff -U0 HEAD^1 HEAD | grep -c '^+.*gitleaks:allow' || true)"
   if [[ -n "$own" || "$allows" != 0 ]]; then
-    info "NOTE: this pull request changes what the scan itself goes by. Files: ${own:-none}. Added lines that hold gitleaks:allow: $allows. To be reviewed as a change to the gate"
+    info "NOTE: this pull request changes what the scan itself goes by. Files: ${own:-none}. Added lines that hold gitleaks:allow: $allows. To be reviewed as a change to the scan itself"
   fi
   read_range "pull request" "HEAD^1..HEAD^2"
   # shellcheck disable=SC2086

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Your candidate profile at Example Turbines</title></head>
+<body>
+<!-- A29: a candidate profile form with the autocomplete values a profile form writes, a user
+name box among them (no password box in its form), invented. -->
+<h1>Your candidate profile</h1>
+<form id="profile" action="/a29/profile.html" method="post">
+  <p><label for="given">First name</label> <input id="given" name="given" autocomplete="section-profile given-name"></p>
+  <p><label for="family">Last name</label> <input id="family" name="family" autocomplete="section-profile family-name"></p>
+  <p><label for="email">Email</label> <input id="email" name="email" type="email" autocomplete="section-profile home email"></p>
+  <p><label for="phone">Phone</label> <input id="phone" name="phone" type="tel" autocomplete="section-profile mobile tel-national"></p>
+  <p><label for="login">Login</label> <input id="login" name="login" autocomplete="username"></p>
+  <p><label><input type="checkbox" name="consent" value="yes"> I agree to the processing of my data</label></p>
+  <button type="submit">Save my profile</button>
+</form>
+</body>
+</html>

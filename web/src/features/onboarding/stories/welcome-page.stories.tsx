@@ -8,6 +8,7 @@ import {
   builtReview,
   failWizardProfile,
   fakeWizard,
+  filledBefore,
   putOff,
   readIdentity,
   rolesSaved,
@@ -27,7 +28,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The first login wizard: ten short steps with a progress bar, Back, Next and Skip this step, each saved as it goes. Route /welcome, where a new member lands on first sign in; `?step=` opens a step.",
+          "The first login wizard, in its own frame: ten short steps, each with what it is for in one line and the bar, Next first, Skip this step where a step is optional, and Back, each saved as it goes. A member is held here from every page until Start; nothing leads out but Sign out. Route /welcome; `?step=` opens a step.",
       },
     },
   },
@@ -37,7 +38,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** As a new member, I want the app to open its setup wizard the first time I sign in, so that I do not land on an empty jobs list. */
+/** As a new member, I want the app to open its setup wizard when I sign in, and from any page until I finish it, so that the app knows enough to work for me. */
 export const WelcomedOnFirstSignIn: Story = {
   render: () => <AppAt path="/jobs" />,
   beforeEach: () => {
@@ -46,21 +47,41 @@ export const WelcomedOnFirstSignIn: Story = {
   },
 };
 
-/** As a new member who put the wizard off, I want the jobs page to offer to continue it, so that I can finish setting up when I have time. */
-export const ContinueSetupLater: Story = {
-  render: () => <AppAt path="/jobs" />,
+/** As a new member who opened a link to a page, I want the wizard first and that page once I start, so that the link is not lost. */
+export const HeldUntilDone: Story = {
+  render: () => <AppAt path="/applications?tab=sent" />,
   beforeEach: () => {
     fakeSession(member);
     fakeWizard({ state: putOff });
   },
 };
 
-/** As a new member, I want to give the app my Claude subscription token or my Anthropic API key first, so that reading my documents, writing my CVs and searching can run. */
+/** As a member whose profile was filled before the wizard existed, I want the jobs page to offer the setup instead of forcing it, so that I keep using the app. */
+export const ContinueSetupLater: Story = {
+  render: () => <AppAt path="/jobs" />,
+  beforeEach: () => {
+    fakeSession(member);
+    fakeWizard({ state: filledBefore });
+  },
+};
+
+/** As a new member, I want to give the app my Claude subscription token or my Anthropic API key first, and to be told Next waits for it, so that reading my documents, writing my CVs and searching can run. */
 export const SetUpMyModelAccess: Story = {
   render: () => <AppAt path="/welcome?step=access" />,
   beforeEach: () => {
     fakeSession(member);
-    fakeWizard();
+    fakeWizard({ credential: null });
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await waitFor(async () => {
+      await expect(
+        await page.findByRole("button", { name: /^Next/ }),
+      ).toBeDisabled();
+    });
+    await expect(
+      page.queryByRole("button", { name: "Skip this step" }),
+    ).toBeNull();
   },
 };
 

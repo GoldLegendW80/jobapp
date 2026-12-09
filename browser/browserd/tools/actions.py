@@ -26,7 +26,9 @@ bypasses service workers (CDP `Network.setBypassServiceWorker`), so the page's r
 the route while a worker may still register. While the person holds the input (Take over, an
 ask's too: live.Live.person_holds, read for each request), the request floor does not apply: the
 agent's calls wait, and the person signs in or solves a check. browserd's egress proxy keeps
-every request to a public address.
+every request to a public address. A discovery's tab that was closed (the memory guard, a crash,
+anything else) is opened again blank in its own context by its next call, which answers
+`tab_closed` with the reason code knows (B29, `Tab._reopen`).
 
 One click Apply's agent (A19, owner 2026-11-05: "do it exactly like Mac") holds a lease of
 purpose AGENT_PURPOSE: the person's own persisted context, any public http or https address (no
@@ -34,8 +36,11 @@ host list; the egress proxy refuses a private one), at most three tabs, every Pl
 command and the file upload of the documents placed on the lease. Its tools may click a submit
 element, press Enter in a form or run a script only when the call carries the lease's
 capability, which the api sends only while the emergency stop is off (`detect.agent_verdict`);
-a result that acted on a submit element says so (`submit_clicked`). They type into any field but
-a password or one time code box (hard rule 7). The line of a discovery is not applied to it.
+a result that acted on a submit element says so (`submit_clicked`), and from that first act on
+every answer says whether the lease sent anything since (`sent`, A35, tools/sends.py). They type
+into any field but
+a credential input (hard rule 7: a password or one time code box, a sign in form's box, A29).
+The line of a discovery is not applied to it.
 
 Refs are those of the last `browser_snapshot` (Playwright's `aria-ref=eN` selector). A ref the
 page no longer has (a re-render) answers `stale_ref`: nothing is clicked elsewhere.
@@ -46,14 +51,26 @@ import base64
 import contextlib
 import logging
 import re
+import secrets
+import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from browserd import detect, pages
+from browserd import chromium, detect, pages
 from browserd.config import NAVIGATION_S
-from browserd.tools import ask_person, discovery, line, pacing, policy, request_signin
+from browserd.tools import (
+    ask_person,
+    codes,
+    discovery,
+    fetch,
+    line,
+    pacing,
+    policy,
+    request_signin,
+    sends,
+)
 
 log = logging.getLogger("browserd")
 
@@ -65,24 +82,39 @@ REVIEW_PURPOSE = "apply_review"
 # The agent lease's tools that may carry the capability (routes.call_tool): those that act.
 AGENT_ACTS = frozenset({
     "browser_click", "browser_type", "browser_press_key", "browser_select_option",
-    "browser_check", "browser_file_upload", "browser_evaluate",
+    "browser_check", "browser_file_upload", "browser_evaluate", "browser_type_code",
 })  # fmt: skip
 ACTION_S = 5.0  # an element's actionability (scroll, hover, click, fill), a failure result past it
 SHOT_MAX = 8 * 1024 * 1024
 ABOUT_BLANK = "about:blank"
+# The calls that may begin a discovery (`Tab.begin_discovery`): a website's start page, or the
+# first read of "Anywhere on the web" (jobs J21), which has none.
+FIRST_CALLS = frozenset({"browser_navigate", "web_fetch"})
 FRAME_DEPTH = 10  # frames followed to the focused element, refused past it
 # A C0 or C1 control character, or DEL: typed key by key, a return presses Enter (and submits the
 # form), a tab moves the focus. Refused, but for a newline into a multi line field (inserted).
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-# The element keys go to: document.activeElement, followed down through open shadow roots.
+# The element keys go to: document.activeElement, followed down through open shadow roots, read
+# through the prototypes, as an image named `activeElement` takes the document's (named access).
 DEEP_FOCUS_JS = """() => {
-  let e = document.activeElement;
-  for (let i = 0; e && e.shadowRoot && e.shadowRoot.activeElement && i < 50; i++) {
-    e = e.shadowRoot.activeElement;
+  const read = (n, type, key) => Object.getOwnPropertyDescriptor(type.prototype, key).get.call(n);
+  let e = read(document, Document, "activeElement");
+  for (let i = 0, root; e && (root = read(e, Element, "shadowRoot")) && i < 50; i++) {
+    const inner = read(root, ShadowRoot, "activeElement");
+    if (!inner) break;
+    e = inner;
   }
   return e;
 }"""
-FOCUS_TAG_JS = "e => !e ? 'BODY' : (e === document.body || e === document.documentElement) ? 'BODY' : e.tagName"  # noqa: E501  one JS expression run in the page
+# Its tag in upper case (an XHTML page's are lower case), read through the prototypes (an
+# `<object id="body">` takes the document's `body`): BODY is the document's own focus alone.
+FOCUS_TAG_JS = """e => {
+  const read = (n, type, key) => Object.getOwnPropertyDescriptor(type.prototype, key).get.call(n);
+  const doc = key => read(document, Document, key);
+  if (!e || e === doc("body") || e === doc("documentElement")) return "BODY";
+  const tag = String(read(e, Element, "tagName")).toUpperCase();
+  return tag === "BODY" ? "OTHER BODY" : tag;
+}"""
 
 
 HOST_LOGGED = re.compile(r"[a-z0-9.-]{1,253}")
@@ -97,6 +129,19 @@ def host_of(url: object) -> str:
     except ValueError:
         host = None
     return host if host and HOST_LOGGED.fullmatch(host) else "unreadable"
+
+
+def main_navigation(request: Any) -> bool:
+    """The request navigates a tab's main frame. A new tab's first request (measured: a link's
+    `target=_blank` and a `window.open` with noopener) comes before its frame exists and
+    Playwright raises on `request.frame`: it is a tab's main frame all the same (A33)."""
+    if not request.is_navigation_request():
+        return False
+    try:
+        frame = request.frame
+    except Exception:
+        return True
+    return frame.parent_frame is None
 
 
 ROUTE_LOGGED = 40  # a discovery's refused requests logged per lease, at most
@@ -118,15 +163,23 @@ def described(facts: object) -> str:
     )
 
 
-def failure(code: str, message: str) -> dict[str, Any]:
-    return {"ok": False, "error": code, "message": message}
+def failure(code: str, message: str, rule: str | None = None) -> dict[str, Any]:
+    """A failed call's answer. A refusal names its `rule` (browser B25), the one its warning
+    logs, so the api can tell the agent and count it."""
+    answer: dict[str, Any] = {"ok": False, "error": code, "message": message}
+    if rule:
+        answer["rule"] = rule
+    return answer
 
 
 MESSAGES = {
     "submit": "Refused: this element submits the form, which only the person's approval does.",
     "danger": "Refused: this element deletes, withdraws or pays, which no tool does.",
     "card_field": "Refused: a payment card field is never filled nor clicked.",
-    "credential": "Refused: a password, a one time code or a sign in's user name is the person's.",
+    "credential": (
+        "Refused: a password, a one time code or a sign in form's box is the person's, and so "
+        "is a box this page does not let the tool read."
+    ),
     "submit_permit": "Refused: this may submit the form, and the app's emergency stop is on.",
     "bad_selector": "Refused: a submit selector of this lease is not valid, so nothing is clicked.",
     "unreadable": "Refused: the element could not be read, so nothing is clicked.",
@@ -136,14 +189,39 @@ MESSAGES = {
     "bad_url": "Refused: this address cannot be opened.",
     "not_editable": "Refused: only a text field is typed into.",
     "signin_required": "The website asks to sign in again: the person signs in themselves.",
+    # A25: the code the person gave in the app (`type_code`).
+    "no_code": "No code waits: the person gave none since your last ask, or it was used. Ask "
+    "again with apply_ask_person kind code, or ask them to type it in the browser.",
+    "not_code_box": "Refused: this is not a one time code box, so the code was not typed and is "
+    "gone. Ask again with apply_ask_person kind code, naming the box, or ask the person to type "
+    "it in the browser.",
+    "other_site": "Refused: the code goes only to the site that asked for it, on the page of your "
+    "ask. It was not typed and is gone.",
+    "code_too_long": "Refused: this box did not take the whole code. It was not sent, the box "
+    "was emptied and the code is gone: ask the person to type it in the browser.",
+    "focus_moved": "The page moved the focus out of the code's boxes while the code was typed, "
+    "so it was not sent, the boxes were emptied and the code is gone: ask the person to type it "
+    "in the browser.",
+    "code_not_sent": "The button that sends the code could not be clicked once the code was "
+    "typed, so the boxes were emptied and the code is gone: ask the person to type it in the "
+    "browser.",
+    "code_on_page": "Refused: the person gave a code on this browser, so no screenshot, script or "
+    "wait for a text runs until this session ends. Use browser_snapshot, or wait for a time.",
+    "code_history": "Refused: the person gave a code on this browser, and going back or forward "
+    "can put it back in a box, so neither is done until this session ends.",
+    # The one sentence the person reads when the tools close (actions.close_codes).
+    "code_shown": "The code you gave showed again, on the site or in the assistant's own call, "
+    "so the assistant stopped: finish in the browser, or apply again.",
+    "code_box_kept": "Refused: the app typed the code the person gave into this box, so no key "
+    "of yours goes into it.",
     # B20: the search's line (tools/line.py), whatever the tool.
     "line": "Refused: the search never applies, submits a form that is no search, writes to "
     "anyone, pays, signs out or changes the account. Go on another way.",
 }
 
 
-def refused(code: str) -> dict[str, Any]:
-    return failure(code, MESSAGES.get(code, "Refused."))
+def refused(code: str, rule: str | None = None) -> dict[str, Any]:
+    return failure(code, MESSAGES.get(code, "Refused."), rule or code)
 
 
 class OffList(Exception):  # noqa: N818  a control-flow signal, not an error
@@ -172,6 +250,19 @@ class UnsupportedDiscovery(Exception):  # noqa: N818
     """A discovery execution boundary could not be established or was lost."""
 
 
+class TabClosed(Exception):  # noqa: N818  a control-flow signal
+    """B29: the discovery's tab was closed and opened again blank (`Tab._reopen`): `run` answers
+    `tab_closed` with why, until a navigation loads a page in it."""
+
+
+# B29: after a close for memory, a discovery's context loads none of these (`Tab._lean_route`).
+LEAN_KINDS = frozenset({"image", "media", "font"})
+# B35: by default each CDP session with Network on keeps the page's script answers until it loads
+# a new document; `_watch` reads none of them.
+NO_BODIES = {"maxTotalBufferSize": 0, "maxResourceBufferSize": 0}
+TAB_CLOSED_MESSAGE = "The tab was closed and opened again blank: navigate to a page again."
+
+
 @dataclass
 class State:
     """What the tools keep for one lease (Lease.scratch): the placed documents and the tab."""
@@ -188,18 +279,50 @@ class State:
     signed_in: bool = False  # B17: discovery in the person's own persisted context
     stopped_kind: str = ""  # the resource type of the navigation `blocked` holds, for the log
     route_logged: int = 0  # B20: the discovery's refused requests logged so far
+    # B29: the discovery's page that crashed, the blank page opened in place of a closed one and
+    # the close it answers while that page is current and blank, and whether images, media and
+    # fonts are left out since a close for memory.
+    crashed: Any = None
+    reopened: Any = None
+    closed: dict[str, Any] | None = None
+    lean: bool = False
     # A9: the file chooser the person opened during Apply myself, until a document answers it.
     chooser: Any = None
     chooser_id: int = 0
+    # A25: the apply agent's open ask (routes.agent_ask: its id, the tab's host, whether a code
+    # may answer it), the code the person gave for it until `type_code` takes it, the boxes its
+    # keys went into, every code given on the lease until it ends (no answer holds one,
+    # tools/codes.py), and whether one showed, which closes the lease's tools.
+    ask_id: str = ""
+    ask_host: str = ""
+    ask_code: bool = False
+    code: str | None = field(default=None, repr=False)
+    code_host: str = ""
+    code_boxes: list[Any] = field(default_factory=list, repr=False)
+    shown: codes.Codes = field(default_factory=codes.Codes, repr=False)
+    code_closed: bool = False
+    # A35: the sends of the agent's lease since its first act with the capability.
+    watch: sends.Watch | None = None
+
+    def drop_code(self) -> None:
+        self.code, self.code_host = None, ""
 
     def end(self) -> None:
         """The lease ended: its documents and its tab are dropped at once, not when the old
         context's route handler (which holds this state) is collected."""
+        self.drop_code()
+        self.code_boxes, self.ask_id, self.ask_code = [], "", False
+        self.shown, self.code_closed = codes.Codes(), False
+        if self.watch is not None:
+            self.watch.close()
+            self.watch = None
         self.files.clear()
         self.blocked.clear()
         self.stopped_kind, self.route_logged = "", 0
         self.page = self.guarded = self.chooser = None
         self.native_context = self.native_cdp = self.scope = None
+        self.crashed = self.reopened = self.closed = None
+        self.lean = False
 
 
 @dataclass
@@ -223,9 +346,13 @@ class Tab:
     # A20: on the review lease, this call let the agent act on a submit element as a wizard's
     # step (detect.review_step): the act may have sent the form, so the result says so too.
     step_submit: bool = False
+    # A35: that act with the capability submitted a form by itself (detect.submits_a_form).
+    form_sent: bool = False
     # Two browsers at once (2026-11-06): the lease's slot (chromium.Slot), its own contexts and
     # tabs; None with one browser, where the lease's context is the person's own (contexts[0]).
     slot: Any = None
+    # B29: the close of the discovery's tab this call's answer carries (`run`), else None.
+    told: dict[str, Any] | None = None
 
     async def home(self) -> Any:
         """The context the lease's tabs live in, when it is not a discovery's own."""
@@ -275,12 +402,13 @@ class Tab:
             return False
 
     async def begin_discovery(self, scope: "discovery.Scope", name: str, args: dict) -> None:
-        """The first call of a discovery makes its context: a navigation, on a browser whose
-        pages are all blank (loaded pages may hold listeners: never upgraded). Anonymous: a new
-        context, JavaScript on, service workers allowed, no download; signed in (B17): the
-        person's own persisted context. Either way the route of the line (`_line_route`) holds
-        every request from the first navigation on, and each page bypasses service workers so
-        its requests reach that route (`_watch`). A step that fails ends the discovery."""
+        """The first call of a discovery makes its context: a navigation (or a fetch,
+        FIRST_CALLS), on a browser whose pages are all blank (loaded pages may hold listeners:
+        never upgraded). Anonymous: a new context, JavaScript on, service workers allowed, no
+        download; signed in (B17): the person's own persisted context. Either way the route of
+        the line (`_line_route`) holds every request from the first navigation on, and each
+        page bypasses service workers so its requests reach that route (`_watch`). A step that
+        fails ends the discovery."""
         if self.state.native_failed:
             raise UnsupportedDiscovery
         given = self.state.scope
@@ -294,7 +422,9 @@ class Tab:
             if self.slot is not None
             else [p for c in browser.contexts for p in c.pages]
         )
-        if name != "browser_navigate" or any(p.url != ABOUT_BLANK for p in mine):
+        # The first call is a navigation, or a web_fetch: "Anywhere on the web" (jobs J21) has
+        # no start page, and its first read may be a fetch; its context is made all the same.
+        if name not in FIRST_CALLS or any(p.url != ABOUT_BLANK for p in mine):
             raise UnsupportedDiscovery
         self.state.discovery = True
         self.state.signed_in = scope.signed_in
@@ -328,10 +458,78 @@ class Tab:
 
     async def _watch(self, page: Any) -> None:
         """Every request of the page reaches the route: its service workers are bypassed (one
-        may still register and run; its own fetches, the site's code, are not seen: declared)."""
+        may still register and run; its own fetches, the site's code, are not seen: declared).
+        A crash of the page is noted, so its next call opens it again (B29). The session keeps
+        no answer of the page (`NO_BODIES`, B35)."""
+        page.on("crash", self._crashed)
         client = await page.context.new_cdp_session(page)
-        await client.send("Network.enable")
+        await client.send("Network.enable", NO_BODIES)
         await client.send("Network.setBypassServiceWorker", {"bypass": True})
+
+    def _crashed(self, page: Any) -> None:
+        self.state.crashed = page
+
+    async def _lean_route(self, route: Any, request: Any) -> None:
+        """B29: after a close for memory, no image, media or font of the context loads; every
+        other request falls back to the route of the line, registered before it. While the
+        person holds the input, the page loads whole for them."""
+        try:
+            lean = self.state.lean and request.resource_type in LEAN_KINDS and not self.held()
+        except Exception:
+            lean = False  # unread: the line's route decides, as for any request
+        if lean:
+            await route.abort("blockedbyclient")
+            return
+        await route.fallback()
+
+    def _why_closed(self, page: Any) -> tuple[str, int | None]:
+        """Why the discovery's tab closed, only as code knows it: the memory guard's own record
+        (chromium.MEMORY_CLOSED), the page's crash event, else `other`."""
+        if page is self.state.crashed:
+            self.state.crashed = None
+            return "crash", None
+        try:
+            used = chromium.MEMORY_CLOSED.get(page)
+        except TypeError:  # a page that cannot be a weak key was never recorded
+            used = None
+        return ("memory", used) if used is not None else ("other", None)
+
+    async def _reopen(self, closed: Any) -> Any:
+        """B29: the discovery's tab was closed (the memory guard, a crash, anything else). A
+        blank page of the lease's own context takes its place, as a person opens a new tab: the
+        context's route of the line, its redirect and page listeners hold it as they held the
+        first page, and `_watch` bypasses its service workers. After a close for memory the
+        context loads no image, media or font (`_lean_route`). A step that fails ends the
+        discovery, as a failed start does."""
+        reason, used_mib = self._why_closed(closed)
+        context = self.state.native_context
+        if not closed.is_closed():
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(self.close_page(closed), ACTION_S)
+        try:
+            async with asyncio.timeout(ACTION_S):
+                if reason == "memory" and not self.state.lean:
+                    await context.route("**/*", self._lean_route)
+                    self.state.lean = True
+                blank = [p for p in context.pages if p.url == ABOUT_BLANK and not p.is_closed()]
+                page = blank[0] if blank else await context.new_page()
+                await self._watch(page)
+        except Exception as exc:
+            await self.close_discovery()
+            raise UnsupportedDiscovery from exc
+        self.state.page = self.state.reopened = page
+        self.state.closed = {
+            "id": secrets.token_hex(4),
+            "reason": reason,
+            **({"used_mib": used_mib} if used_mib is not None else {}),
+            "media_blocked": self.state.lean,
+        }
+        log.warning(
+            "lease %s: the tab was closed and opened again blank: reason=%s",
+            self.lease_tag,
+            reason,
+        )
+        return page
 
     async def _line_route(self, route: Any, request: Any) -> None:
         """The request floor of the line (line.request_refused): a refused document of the
@@ -388,12 +586,32 @@ class Tab:
             return
         await route.abort("blockedbyclient")
 
+    def last_page(self, page: Any) -> bool:
+        """`page` is the browser's last open page, every context's counted as
+        chromium.guard_memory counts them; True when they cannot be read."""
+        try:
+            contexts = self.browser.browser.contexts
+            return not any(p is not page and not p.is_closed() for c in contexts for p in c.pages)
+        except Exception:
+            return True
+
+    async def close_page(self, page: Any) -> None:
+        """Closes a page of the discovery. Chromium quits when its last window closes, and the
+        lease with it (measured on Chromium 156, B29): the browser's last page gets a blank one
+        in its own context first, as chromium.guard_memory does; any other page closes first,
+        so a context never opens one past TABS_MAX. A last page that stays alone stays open."""
+        if self.last_page(page):
+            await page.context.new_page()
+            if self.last_page(page):  # the blank page was closed (extra_page, a failed watch)
+                raise RuntimeError("the browser's last page is not closed")
+        await page.close()
+
     async def close_discovery(self) -> None:
         self.state.native_failed = True
         if self.state.signed_in:  # never the person's own context: the discovery tab only
             if self.state.page is not None:
                 with contextlib.suppress(Exception):
-                    await asyncio.wait_for(self.state.page.close(), ACTION_S)
+                    await asyncio.wait_for(self.close_page(self.state.page), ACTION_S)
             return
         if self.state.native_context is not None:
             with contextlib.suppress(Exception):
@@ -414,9 +632,13 @@ class Tab:
     async def _guard(self, route: Any, request: Any) -> None:
         # A navigation of a tab's main frame to a host outside the list (a link, a redirect, a
         # window.open) never leaves: it is aborted here, and settle() reports it.
-        frame = request.frame if request.is_navigation_request() else None
-        if frame is not None and frame.parent_frame is None and not self.allowed(request.url):
-            self.state.blocked.append(request.url[:200])
+        try:
+            url = str(request.url)
+            off = main_navigation(request) and not self.allowed(url)
+        except Exception:  # refused, never raised: Playwright throws it at its next call (A33)
+            url, off = "unreadable", True
+        if off:
+            self.state.blocked.append(url[:200])
             await route.abort("blockedbyclient")
             return
         await route.fallback()
@@ -428,20 +650,24 @@ class Tab:
         # but to a sign out address (line.signs_out): stopped and answered `line`, though the
         # hop has left by then (declared: a redirect is seen after it is sent); not while the
         # person holds the input (Tab.held), as the route.
+        # A request that cannot be judged is a hop off the list (A35, fail closed).
         try:
-            if request.redirected_from is None or not request.is_navigation_request():
+            if request.redirected_from is None or not main_navigation(request):
                 return
-            frame = request.frame
-            if frame.parent_frame is not None:
-                return
-            if self.allowed(request.url) and not (
-                self.state.discovery and line.signs_out(request.url) and not self.held()
+            url = str(request.url)
+            if self.allowed(url) and not (
+                self.state.discovery and line.signs_out(url) and not self.held()
             ):
                 return
+            kind = "redirect"
         except Exception:
+            url, kind = "unreadable", "redirect:unreadable"
+        self.state.blocked.append(url[:200])
+        self.state.stopped_kind = kind
+        try:
+            frame = request.frame
+        except Exception:  # a new tab's first chain: settle() closes the tab off the list
             return
-        self.state.blocked.append(request.url[:200])
-        self.state.stopped_kind = "redirect"
         asyncio.ensure_future(stop_loading(frame))  # noqa: RUF006  fire and forget, the page owns it
 
     async def guard(self) -> Any:
@@ -471,6 +697,31 @@ class Tab:
             self.state.guarded = context
         return context
 
+    async def watch_sends(self) -> None:
+        """A35: from the agent's first act with the capability, every send of the lease's
+        context is noted (tools/sends.py). A context that is not the one watched (a Chromium
+        started again) was not watched meanwhile: a send, fail closed."""
+        context = await self.home()
+        watch = self.state.watch
+        if watch is not None and watch.context is context:
+            return
+        fresh = sends.Watch(context, self.lease_tag)
+        if watch is not None:
+            watch.close()
+            fresh.sent = True
+        self.state.watch = fresh
+        await fresh.start()
+
+    async def has_sent(self) -> bool:
+        watch = self.state.watch
+        if watch is None:
+            return True
+        try:
+            same = watch.context is await self.home()
+        except Exception:
+            same = False
+        return watch.sent or not same
+
     async def agent_page(self, page: Any) -> None:
         """A19: a tab the page opened on the agent's lease stays (a posting's Apply often opens
         one), closed past TABS_MAX; one off a public address is closed as settle() closes it."""
@@ -482,11 +733,26 @@ class Tab:
         self.state.chooser = chooser
         self.state.chooser_id += 1
 
-    async def page(self) -> Any:
+    async def page(self, blank_ok: bool = False, tabs: bool = False) -> Any:
+        """The page the call acts on. A discovery's tab that was closed is opened again blank
+        (B29, `_reopen`) and the call answers `tab_closed`; so does every later call while that
+        blank page is current, but a navigation (`blank_ok`). The tab tools (`tabs`) act all the
+        same, so the app can give the agent its tab back; their answer names the close too."""
         context = await self.guard()
         current = self.state.page
-        if self.state.discovery and (current is None or current.is_closed()):
-            raise UnsupportedDiscovery
+        if self.state.discovery:
+            if current is None:
+                raise UnsupportedDiscovery
+            fresh = current.is_closed() or current is self.state.crashed
+            if fresh:
+                current = await self._reopen(current)
+            reopened = self.state.reopened
+            if reopened is not None and (reopened.is_closed() or reopened.url != ABOUT_BLANK):
+                self.state.reopened = self.state.closed = None
+            if self.state.closed is not None and current is self.state.reopened:
+                self.told = self.state.closed
+                if not tabs and (fresh or not blank_ok):
+                    raise TabClosed
         if current is None or current.is_closed() or current not in context.pages:
             current = context.pages[0] if context.pages else await context.new_page()
             self.state.page = current
@@ -504,7 +770,7 @@ class Tab:
             if other is not self.state.page and off:
                 log.warning("lease %s: a tab outside the allow list closed", self.lease_tag)
                 try:
-                    await other.close()
+                    await (self.close_page(other) if self.state.discovery else other.close())
                 except Exception as exc:
                     raise RefusalRecoveryError(exc) from exc
         page = self.state.page
@@ -575,6 +841,7 @@ class Tab:
             if code != "credential" and self.gate:
                 # The capability: the api read the emergency stop off just before this call.
                 self.submitted = True
+                self.form_sent = self.form_sent or detect.submits_a_form(facts, action)
                 log.info("lease %s: %s on a submit element, permitted", self.lease_tag, tool)
                 return None
             if code == "credential":
@@ -583,7 +850,7 @@ class Tab:
             # Expected before every send: the api reads the emergency stop, then sends the act
             # again with the capability. Info, so a WARNING still means a real refusal.
             log.info("lease %s: %s refused: submit_permit rule=%s", self.lease_tag, tool, code)
-            return refused("submit_permit")
+            return refused("submit_permit", code)
         if self.discovery:
             code = line.control(facts, "key" if action == "key" else action)
             if not code:
@@ -628,7 +895,7 @@ async def run(tab: Tab, name: str, args: dict[str, Any]) -> dict[str, Any]:
     (Tab.page) checks the tab: off the list (a redirect that committed, a hop seen between calls)
     it is taken back and the call answers host_not_allowed before the tool acts or reads further.
     A result is answered only while the tab is still on the list (settle)."""
-    marker = args.get("_discovery")
+    marker, scope = args.get("_discovery"), None
     if (
         tab.state.discovery
         and marker is None
@@ -638,7 +905,9 @@ async def run(tab: Tab, name: str, args: dict[str, Any]) -> dict[str, Any]:
             "lease %s: %s refused: %s rule=no_marker", tab.lease_tag, name, discovery.UNSUPPORTED
         )
         return failure(
-            "unsupported_discovery", "Refused: this lease requires discovery permission."
+            "unsupported_discovery",
+            "Refused: this lease requires discovery permission.",
+            "no_marker",
         )
     if marker is not None:
         if (
@@ -654,9 +923,33 @@ async def run(tab: Tab, name: str, args: dict[str, Any]) -> dict[str, Any]:
                 discovery.UNSUPPORTED,
             )
             return failure(
-                "unsupported_discovery", "Refused: discovery is limited to a search sweep."
+                "unsupported_discovery",
+                "Refused: discovery is limited to a search sweep.",
+                "not_a_sweep_tool",
             )
         scope = discovery.Scope.parse(args.get("_discovery_scope"))
+    if tab.state.shown:
+        if tab.state.code_closed or tab.state.shown.found(args):
+            return close_codes(tab, name)
+        if name in CODE_HIDDEN or (name == "browser_wait_for" and CODE_FINDS & set(args)):
+            return refused("code_on_page")
+        if name in CODE_HISTORY:
+            return refused("code_history")
+        if name == "browser_press_key" and await code_focused(tab):
+            return refused("code_box_kept")
+    if name not in CODE_KEEPS:
+        tab.state.drop_code()
+    answer = await _run(tab, name, args, marker, scope)
+    if tab.state.shown and tab.state.shown.found(answer):
+        return close_codes(tab, name)
+    if tab.agent and tab.state.watch is not None:
+        return {**answer, "sent": await tab.has_sent()}
+    return answer
+
+
+async def _run(
+    tab: Tab, name: str, args: dict[str, Any], marker: Any, scope: "discovery.Scope | None"
+) -> dict[str, Any]:
     try:
         try:
             if marker is not None:
@@ -664,14 +957,28 @@ async def run(tab: Tab, name: str, args: dict[str, Any]) -> dict[str, Any]:
                     raise UnsupportedDiscovery
                 await tab.begin_discovery(scope, name, args)
                 tab.discovery = True
-            result = await TOOLS[name](tab, args)
+            if tab.agent and tab.gate and name in AGENT_ACTS:
+                await tab.watch_sends()
+            try:
+                result = await TOOLS[name](tab, args)
+            finally:
+                if tab.form_sent and tab.state.watch is not None:
+                    tab.state.watch.saw("form")
         except UnsupportedDiscovery:
             log.warning(
                 "lease %s: %s refused: %s rule=boundary", tab.lease_tag, name, discovery.UNSUPPORTED
             )
             return failure(
-                discovery.UNSUPPORTED, "Refused: this native discovery flow is unsupported."
+                discovery.UNSUPPORTED,
+                "Refused: this native discovery flow is unsupported.",
+                "boundary",
             )
+        except TabClosed:
+            return {
+                **failure("tab_closed", TAB_CLOSED_MESSAGE),
+                "url": ABOUT_BLANK,
+                "tab_closed": dict(tab.told or {}),
+            }
         except OffList:
             log.warning("lease %s: %s refused: host_not_allowed", tab.lease_tag, name)
             return await tab.settle(refused("host_not_allowed"))
@@ -682,7 +989,9 @@ async def run(tab: Tab, name: str, args: dict[str, Any]) -> dict[str, Any]:
         if tab.step_submit:
             # Failed or not: the act may have reached the page before the failure.
             result = {**result, "step_submit": True}
-        return await tab.settle(result) if result.get("ok") else result
+        answer = await tab.settle(result) if result.get("ok") else result
+        # B29: a navigation or a tab tool on the blank page opened again still names the close.
+        return {**answer, "tab_closed": dict(tab.told)} if tab.told else answer
     except RefusalRecoveryError as exc:
         # The original still propagates; its note tells routes.call_tool to answer guard_failed,
         # never the catch all's page_error (round 2 of PR 720).
@@ -695,6 +1004,13 @@ async def run(tab: Tab, name: str, args: dict[str, Any]) -> dict[str, Any]:
 
         if not isinstance(exc, Error):
             raise
+        found = NET_ERROR.search(str(exc))
+        log.warning(
+            "lease %s: browser_navigate failed: %s net=%s",
+            tab.lease_tag,
+            type(exc).__name__,
+            found.group(0) if found else "-",
+        )
         return failure("navigation_failed", "The page did not let this navigation finish.")
 
 
@@ -736,7 +1052,9 @@ async def _here(tab: Tab) -> dict[str, Any]:
 
 async def snapshot(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     page = await tab.page()
-    text, cut = policy.cut_snapshot(await pages.snapshot_for_ai(page))
+    limit = policy.DISCOVERY_SNAPSHOT_MAX if tab.state.discovery else policy.SNAPSHOT_MAX
+    text, cut = policy.cut_snapshot(await pages.snapshot_for_ai(page), limit)
+    text = await boxes_hidden(tab, page, text)
     native_files = await pages.native_files(page, text)
     credentials = await pages.credentials(page, text)
     return {
@@ -774,7 +1092,7 @@ async def navigate(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
             host_of(url),
         )
         return refused("line")
-    page = await tab.page()
+    page = await tab.page(blank_ok=True)
     await tab.pacer.dwell()
     # Apply myself may open its form during PERSON_TIME. Automated navigation must still own
     # input after both pacing and the helper's awaited focus, immediately before goto.
@@ -782,9 +1100,10 @@ async def navigate(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     result = await pages.navigate(page, args["url"], before_input=before_input)
     if result.get("ok"):
         await tab.pacer.read()
-    elif tab.discovery:
-        # Why a page of a search did not load: the failure, Chromium's net error if it named
-        # one, and the target's host; never its path or query (a person's profile names them).
+    elif tab.discovery or tab.agent:
+        # Why a page of a search or of the apply agent did not load: the failure, Chromium's net
+        # error if it named one, and the target's host; never its path or query (a person's
+        # profile names them).
         found = NET_ERROR.search(str(result.get("detail") or ""))
         log.warning(
             "lease %s: browser_navigate failed: %s net=%s host=%s",
@@ -932,6 +1251,8 @@ async def type_text(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     locator, gone = await tab.element(args)
     if gone:
         return gone
+    if await is_code_box(tab.state, locator):
+        return refused("code_box_kept")
     # The field is clicked before the keys: judged as a text entry and at its click point.
     # Round 3 (sweep of 2026-10-30, 16:08): LinkedIn's place box was covered (Playwright's
     # "intercepts pointer events") and the typing failed with a bare TimeoutError. In a signed
@@ -1002,6 +1323,318 @@ async def type_text(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
         tab.require_input()
         await page.keyboard.press("Enter")
     return await tab.settle(await _here(tab))
+
+
+CODE_PURPOSES = (AGENT_PURPOSE, REVIEW_PURPOSE)
+MAIN_REF = re.compile(r"^e\d{1,7}$")  # a ref of the top document, never of a frame
+# The calls that keep a code the person gave until `type_code`: it reads them, or reads it. Any
+# other call (an act, a navigation, a tab) drops it first: the code goes in at once or never.
+CODE_KEEPS = frozenset({"browser_snapshot", "browser_wait_for", "browser_type_code"})
+# Refused from the first code given until the lease ends: browserd cannot know what pixels, a
+# script or a search of the page's text would give of it, so it does not try; nor back and
+# forward, since Chromium puts a form's values back.
+CODE_HIDDEN = frozenset({"browser_take_screenshot", "browser_evaluate"})
+CODE_FINDS = frozenset({"text", "textGone"})  # browser_wait_for's search of the page's text
+CODE_HISTORY = frozenset({"browser_navigate_back", "browser_navigate_forward"})
+CODE_ANSWER_S = 10.0  # the site's answer to a code sent: another document, or its box gone
+CODE_POLL_S = 0.25
+BOX_HIDDEN = "[hidden: a box the app typed the person's code into]"
+VALUE_JS = "e => e.isConnected ? String(e.value || '') : null"
+SAME_JS = "(e, other) => e === other"
+# The box is still on its page: in its document and drawn (a transparent box over slots is).
+SHOWN_JS = """e => e.isConnected && e.getClientRects().length > 0
+  && getComputedStyle(e).visibility !== 'hidden'"""
+ENTRY_HEAD = re.compile(r'(?P<head>\s*- \S+(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]\n]*\])*)(?::.*)?')
+
+
+async def type_code(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
+    """A25: types the code the person gave in the app (`State.code`, routes.give_code) into the
+    one time code box `ref` names, once; sends it with the element `submit` names when the form
+    has one (else the page sends it at its last character); and answers the site's answer only:
+    `taken` (another document, or the box gone from the page) or `kept` (the box still there
+    after CODE_ANSWER_S; every box its keys went into is emptied first, `_kept`). All is checked
+    before the first key: the lease (an apply agent's), the page's host (the ask's), the refs
+    (of the top document), the box (`detect.code_box`, its document's host, room for the code)
+    and, with `submit`, that the agent's own click on it is allowed now (`Tab.judge`, the
+    capability as for any click). A refusal uses the code up, but `submit_permit`, which the
+    api answers with the same call and the capability. No view of the page is answered between
+    the first key and the site's answer, and the end of the call is read for the code
+    (`_answered`)."""
+    code, host = tab.state.code, tab.state.code_host
+    if tab.request.purpose not in CODE_PURPOSES:
+        tab.state.drop_code()
+        return refused("not_code_box", "not_code_lease")
+    if code is None:
+        return refused("no_code")
+    try:
+        box, send, no = await _code_targets(tab, args, host, len(code))
+    except BaseException:
+        tab.state.drop_code()
+        raise
+    if no is None or no.get("error") != "submit_permit":
+        tab.state.drop_code()
+    if no is not None:
+        return no
+    return await _type_and_send(tab, code, host, box, send)
+
+
+async def _code_targets(
+    tab: Tab, args: dict[str, Any], host: str, length: int
+) -> tuple[Any, Any, dict[str, Any] | None]:
+    """The box and the element that sends it, or the refusal of `type_code`'s checks."""
+    ref, send_ref = policy.ref_of(args), args.get("submit")
+    if not MAIN_REF.fullmatch(ref):
+        return None, None, refused("not_code_box", "frame")
+    if send_ref is not None and (
+        not isinstance(send_ref, str) or not MAIN_REF.fullmatch(send_ref) or send_ref == ref
+    ):
+        message = "submit is the ref of the element that sends the code, in the top document."
+        return None, None, failure("bad_args", message)
+    page = await tab.page()
+    if not host or host_of(page.url) != host:
+        log.warning("lease %s: browser_type_code refused: other_site", tab.lease_tag)
+        return None, None, refused("other_site")
+    box, gone = await tab.element(args)
+    if gone:
+        return None, None, gone
+    await tab.approach(box)
+    try:
+        facts = await box.evaluate(detect.CODE_BOX_JS)
+    except Exception:
+        facts = None
+    if (no := detect.code_box(facts)) is not None:
+        log.warning("lease %s: browser_type_code refused: %s", tab.lease_tag, no)
+        if no == "credential":
+            return None, None, failure("credential", MESSAGES["not_code_box"], "credential")
+        return None, None, refused(no)
+    if facts.get("host") != host:
+        return None, None, refused("other_site")
+    if type(facts.get("max")) is int and 1 < facts["max"] < length:
+        return None, None, refused("code_too_long")
+    if send_ref is None:
+        return box, None, None
+    send, gone = await tab.element({"ref": send_ref})
+    if gone:
+        return None, None, gone
+    await tab.approach(send)
+    before = (tab.submitted, tab.step_submit)
+    no = tab.judge(await tab.facts(send, point=True), "click", "browser_type_code")
+    tab.submitted, tab.step_submit = before  # the click after the keys is judged again
+    return box, send, no
+
+
+async def _type_and_send(tab: Tab, code: str, host: str, box: Any, send: Any) -> dict[str, Any]:
+    """The keys, the click and the wait of `type_code`. Each key goes to the focused element of
+    the top document: the named box for the first, then that box or one the page moved the
+    focus to (a form of one character per box) while `detect.key_box` holds it on the ask's
+    host. Any failure after the first key empties the boxes, and closes the lease's tools when
+    browserd cannot make sure they are empty (`_kept`)."""
+    page = await tab.page()
+    landed: list[Any] = []
+    try:
+        tab.require_input()
+        await box.focus(timeout=ACTION_S * 1000)
+        await box.fill("", timeout=ACTION_S * 1000)
+        landed.append(await box.element_handle())
+        tab.state.code_boxes = landed
+        delays = tab.pacer.key_delays_s(len(code))
+        for i, (char, delay) in enumerate(zip(code, delays, strict=True)):
+            tab.require_input()
+            if not await _key_target(page, host, landed, first=i == 0):
+                log.warning("lease %s: browser_type_code stopped: focus_moved", tab.lease_tag)
+                return await _kept(tab, landed, "focus_moved")
+            await page.keyboard.type(char)
+            await tab.pacer.sleep(delay)
+        whole = await _whole(landed, code)
+        if whole is False:
+            return await _kept(tab, landed, "code_too_long")
+        if whole is True and send is not None and not await _send(tab, send):
+            return await _kept(tab, landed, "code_not_sent")
+        if await _site_answer(tab, landed[0]) == "kept":
+            return await _kept(tab, landed, None)
+    except Exception:
+        if landed:
+            await _kept(tab, landed, "code_not_sent")
+        raise
+    log.info("lease %s: browser_type_code: the site took the code", tab.lease_tag)
+    return await _answered(tab, {"ok": True, "code": "taken"})
+
+
+async def _key_target(page: Any, host: str, landed: list[Any], *, first: bool) -> bool:
+    """The next key goes to one of the code's boxes: the named box (`landed[0]`) for the first
+    key; then a box of `landed`, or one `detect.key_box` holds on the ask's host (added)."""
+    try:
+        focused = await page.evaluate_handle(DEEP_FOCUS_JS)  # the top document's own focus
+        for seen in landed[:1] if first else landed:
+            if await seen.evaluate(SAME_JS, focused) is True:
+                return True
+        if first:
+            return False
+        facts = await focused.evaluate(detect.CODE_BOX_JS)
+    except Exception:
+        return False
+    if not detect.key_box(facts) or facts.get("host") != host:
+        return False
+    landed.append(focused)
+    return True
+
+
+async def _whole(landed: list[Any], code: str) -> bool | None:
+    """The boxes' values, joined in the order the keys went in, are the code (their marks out,
+    any case); None when a box left its document (the page sent it at its last character)."""
+    values = []
+    for seen in landed:
+        try:
+            value = await seen.evaluate(VALUE_JS)
+        except Exception:
+            return None
+        if value is None:
+            return None
+        values.append(value)
+    joined = "".join(c for c in unicodedata.normalize("NFKC", "".join(values)) if c.isalnum())
+    return joined.casefold() == code.casefold()
+
+
+async def _send(tab: Tab, send: Any) -> bool:
+    """The click on the element that sends the code, by the agent's own click's path: the
+    approach, the facts at the click point and `Tab.judge` (with the call's capability). False
+    when the judge refuses it now or it is gone."""
+    try:
+        if await send.count() != 1:
+            return False
+    except Exception:
+        return False
+    await tab.approach(send)
+    if tab.judge(await tab.facts(send, point=True), "click", "browser_type_code"):
+        return False
+    tab.require_input()
+    await send.click(timeout=ACTION_S * 1000)
+    return True
+
+
+async def _site_answer(tab: Tab, box: Any) -> str:
+    """`taken` when the box's document is gone or the box left the page within CODE_ANSWER_S,
+    else `kept`."""
+    for _ in range(int(CODE_ANSWER_S / CODE_POLL_S)):
+        try:
+            if await box.evaluate(SHOWN_JS) is not True:
+                return "taken"
+        except Exception:
+            return "taken"
+        await tab.pacer.sleep(CODE_POLL_S)
+    return "kept"
+
+
+async def _kept(tab: Tab, landed: list[Any], why: str | None) -> dict[str, Any]:
+    """Empties every box the keys went into, the way the page's own script follows (Playwright's
+    fill), and reads them back: a box out of its document holds nothing the page shows. When one
+    cannot be emptied or read back empty, the lease's tools close. Else `kept`, or the refusal
+    `why`."""
+    try:
+        for seen in landed:
+            if await seen.evaluate(VALUE_JS) not in (None, ""):
+                tab.require_input()
+                await seen.fill("", timeout=ACTION_S * 1000)
+        empty = all([await seen.evaluate(VALUE_JS) in (None, "") for seen in landed])
+    except Exception:
+        empty = False
+    if not empty:
+        return close_codes(tab, "browser_type_code")
+    log.info("lease %s: browser_type_code: the code's boxes emptied", tab.lease_tag)
+    if why is not None:
+        return refused(why)
+    return await _answered(tab, {"ok": True, "code": "kept"})
+
+
+async def _answered(tab: Tab, outcome: dict[str, Any]) -> dict[str, Any]:
+    """The outcome of `type_code` once browserd read the page it leaves (its snapshot with the
+    code's boxes hidden, its address, title and the tabs' addresses and titles): the tools close
+    when that reading holds a code. A reading that fails answers the outcome alone, which holds
+    nothing of the page; the next answer is read as every answer is (`run`)."""
+    try:
+        page = await tab.page()
+        with contextlib.suppress(Exception):
+            await page.wait_for_load_state("domcontentloaded", timeout=ACTION_S * 1000)
+        reading: list[Any] = [await TOOLS["browser_snapshot"](tab, {})]
+    except Exception:
+        reading = []
+    with contextlib.suppress(Exception):
+        reading += [(p.url, await title(p)) for p in (await tab.home()).pages]
+    if tab.state.shown.found(reading):
+        return close_codes(tab, "browser_type_code")
+    return await tab.settle(outcome)
+
+
+async def boxes_hidden(tab: Tab, page: Any, text: str) -> str:
+    """`text` (a snapshot of `page`) with the value of every box browserd typed a code into
+    hidden, whatever it holds, while that box is still on the page (by the element: its line's
+    ref resolves to it); a box out of its document is forgotten."""
+    boxes = [b for b in tab.state.code_boxes if await _connected(b)]
+    tab.state.code_boxes = boxes
+    if not boxes:
+        return text
+    hidden: set[str] = set()
+    for ref in pages.entry_refs(text)[: pages.CREDENTIAL_REFS_MAX]:
+        for box in boxes:
+            try:
+                same = await page.eval_on_selector(f"aria-ref={ref}", SAME_JS, box)
+            except Exception:
+                same = False
+            if same is True:
+                hidden.add(f"[ref={ref}]")
+    if not hidden:
+        return text
+    lines = []
+    for row in text.split("\n"):
+        found = ENTRY_HEAD.fullmatch(row)
+        hide = found and any(ref in found["head"] for ref in hidden)
+        lines.append(f"{found['head']}: {BOX_HIDDEN}" if hide else row)
+    return "\n".join(lines)
+
+
+async def _connected(box: Any) -> bool:
+    try:
+        return await box.evaluate(VALUE_JS) is not None
+    except Exception:
+        return False
+
+
+async def is_code_box(state: State, target: Any) -> bool:
+    """`target` (a locator or a handle) is a box browserd typed a code into; True when that
+    cannot be read while one is on the page (fail closed)."""
+    if not state.code_boxes:
+        return False
+    for box in state.code_boxes:
+        try:
+            if await target.evaluate(SAME_JS, box) is True:
+                return True
+        except Exception:
+            return await _connected(box)
+    return False
+
+
+async def code_focused(tab: Tab) -> bool:
+    """A key would go to a box browserd typed a code into, or to a box whose value holds a code;
+    True when the focus cannot be read while such a box is on the page (fail closed)."""
+    try:
+        focused, _ = await focus_of(await tab.page())
+        value = await focused.evaluate(VALUE_JS) if focused is not None else None
+    except Exception:
+        focused, value = None, None
+    if value is not None and tab.state.shown.found(value):
+        return True
+    if focused is None:
+        return any([await _connected(box) for box in tab.state.code_boxes])
+    return await is_code_box(tab.state, focused)
+
+
+def close_codes(tab: Tab, name: str) -> dict[str, Any]:
+    """An answer of the lease would hold a code the person gave, or the agent's own call holds
+    one: no answer, and the lease's tools take no more calls until it ends (`code_shown`)."""
+    if not tab.state.code_closed:
+        log.warning("lease %s: %s: a code showed, the tools close", tab.lease_tag, name)
+    tab.state.code_closed = True
+    return refused("code_shown")
 
 
 async def select_option(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
@@ -1212,7 +1845,7 @@ async def box(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
 
 async def tabs(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     action = args.get("action", "list")
-    await tab.page()
+    await tab.page(tabs=True)
     settled = await tab.settle({"ok": True})  # tabs off the list are closed before any is listed
     if not settled.get("ok"):
         return settled
@@ -1365,6 +1998,14 @@ AGENT_SCRIPT_JS = """async (source) => {
   catch (e) { return String(value); }
 }"""
 RESULT_MAX = 20_000  # characters of its result returned
+# B27 (owner 2026-11-17: "let the agent write code in a sandbox or whatever"): a discovery's
+# script, the website search's, may read every result card and fetch the next pages from the
+# page's own origin in one run: DISCOVERY_SCRIPT_MAX characters, DISCOVERY_SCRIPT_S seconds,
+# its result DISCOVERY_RESULT_MAX characters (the api keeps it, finder.SCRIPT_RESULT_MAX). Every
+# other lease keeps SCRIPT_MAX, policy.WAIT_MAX_S and RESULT_MAX; the line is the same for both.
+DISCOVERY_SCRIPT_MAX = 40_000
+DISCOVERY_SCRIPT_S = 120.0
+DISCOVERY_RESULT_MAX = 500_000
 
 
 async def evaluate(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
@@ -1379,14 +2020,17 @@ async def evaluate(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     if not tab.discovery and not agent:
         return failure("bad_args", "browser_evaluate runs in a website search only.")
     source = args.get("function")
-    if not isinstance(source, str) or not 0 < len(source) <= SCRIPT_MAX:
-        return failure("bad_args", f"function is a script of at most {SCRIPT_MAX} characters.")
+    most = SCRIPT_MAX if agent else DISCOVERY_SCRIPT_MAX
+    if not isinstance(source, str) or not 0 < len(source) <= most:
+        return failure("bad_args", f"function is a script of at most {most} characters.")
     if agent:
         # A19: a script may submit the form, so it runs only with the capability (the
         # emergency stop off), with no guard of the line; its result as JSON text.
         if not tab.gate:
             log.info("lease %s: browser_evaluate refused: submit_permit", tab.lease_tag)  # as judge
             return refused("submit_permit")
+        # A35: browserd cannot see what a script sends, so a script with the capability is one.
+        tab.form_sent = True
         page = await tab.page()
         await tab.pacer.dwell()
         tab.require_input()
@@ -1406,10 +2050,10 @@ async def evaluate(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     await tab.pacer.dwell()
     tab.require_input()
     try:
-        async with asyncio.timeout(policy.WAIT_MAX_S):
+        async with asyncio.timeout(DISCOVERY_SCRIPT_S):
             text = await page.evaluate(line.SCRIPT_GUARD_JS, [source, line.SCRIPT_RULES])
     except TimeoutError:
-        return failure("timeout", f"The script ran past {policy.WAIT_MAX_S:g} seconds.")
+        return failure("timeout", f"The script ran past {DISCOVERY_SCRIPT_S:g} seconds.")
     except Exception as exc:
         message = str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__
         refused_line = "browserd: refused by the line" in message
@@ -1418,7 +2062,11 @@ async def evaluate(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
             MESSAGES["line"] if refused_line else f"The script failed: {message}",
         )
     text = text if isinstance(text, str) else "null"
-    result = {"ok": True, "result": text[:RESULT_MAX], "cut": len(text) > RESULT_MAX}
+    result = {
+        "ok": True,
+        "result": text[:DISCOVERY_RESULT_MAX],
+        "cut": len(text) > DISCOVERY_RESULT_MAX,
+    }
     settled = await tab.settle(await _here(tab))
     return {**settled, **result} if settled.get("ok") else settled
 
@@ -1445,4 +2093,6 @@ TOOLS: dict[str, Tool] = {
     "browser_scroll": scroll,
     "browser_evaluate": evaluate,
     "browser_ask_person": ask_person.run,  # browserd/tools/ask_person.py
+    "browser_type_code": type_code,  # A25: the code the person gave in the app
+    "web_fetch": fetch.run,  # B28: a discovery's GET of a public page
 }

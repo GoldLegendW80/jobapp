@@ -26,8 +26,11 @@ held and leaves the person to the next tick, so two passes never start the same 
    one any more, and nothing starts one (`writer_base.start_ready` skips them too).
 2. The base CV builds, uploads and design captures whose reason to wait is gone start
    (`writer_base.start_ready`). Every one of them was asked for by a click or an upload.
-3. The person's clicks ("Write", an Apply, a Like) that waited for the consent, a credential, a
-   base CV being built, or the person's limit of active runs start (`start_clicks`).
+3. The person's clicks ("Write", an Apply, a Like) that waited for a credential, a base CV
+   being built, or the person's limit of active runs start (`start_clicks`), whatever reason
+   they were stored with. While a hiring panel of the person is to run, one starts only when no
+   other run of the person is active beside the panel's (`panel.tick_may_start`, D34): the runs
+   that free up go to the panel first.
 
 **Never two starts.** A click cancels a generation that has not started, under its document's
 lock. So the pass writes nothing to a generation, and starts none, before it holds the
@@ -216,13 +219,19 @@ def _cancel(generation: DocumentGeneration, at: datetime) -> None:
     generation.finished_at = at
 
 
+def _stay_queued(generation: DocumentGeneration) -> None:
+    generation.status = GenerationStatus.queued
+    generation.wait_reason = None
+
+
 def start_clicks(
     db: Session, user_id: uuid.UUID, at: datetime, settings: Settings
 ) -> list[uuid.UUID]:
     """The person's clicks ("Write", an Apply, a Like) that have not started, oldest first:
-    started when the consent and a credential are there and no base CV is being built for them
+    started when a credential is there and no base CV is being built for them
     (`writer_base.click_wait`), else kept waiting with the reason. One that meets the limit of
-    active runs stays `queued` for the next tick. Returns the runs to queue after the commit."""
+    active runs, or the runs a hiring panel of the person is to take (`panel.tick_may_start`,
+    D34), stays `queued` for the next tick. Returns the runs to queue after the commit."""
     found = db.scalars(
         sa.select(DocumentGeneration)
         .join(Document, Document.id == DocumentGeneration.document_id)
@@ -251,11 +260,13 @@ def start_clicks(
             continue
         if default is not None:
             _name_default(db, generation, default)
+        if not panel.tick_may_start(db, user_id):
+            _stay_queued(generation)
+            break
         try:
             runs.append(generate.start(db, generation, at=at, settings=settings).id)
         except agent_runs.ActiveRunsError:
-            generation.status = GenerationStatus.queued
-            generation.wait_reason = None
+            _stay_queued(generation)
             break
         except ValueError:
             continue

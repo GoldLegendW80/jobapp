@@ -9,8 +9,9 @@ import { defineConfig, devices } from "@playwright/test";
  *   documents-d6   a hand written CV draft saved through the api, rendered to a one page PDF,
  *                  switched to another template, and the posting moved to cv_ready (task D6)
  *
- * A task of the module adds its spec as documents-d<n>.spec.ts and it runs here: the local
- * check (ops/local-check.sh, group documents) names this config, not the specs, and
+ * A task of the module adds its spec as documents-d<n>.spec.ts and it runs here: the group
+ * runs with this config, not a list of specs (ops/agent-test.sh --playwright -c
+ * e2e/documents-all.config.ts against a stack started as below), and
  * .github/scripts/e2e_groups.py reads SPEC_PREFIX below to know which files that covers.
  *
  *   HTTP_PORT=8099 docker compose -p jobapp-d6 -f compose.yml -f compose.mac.yml up -d --wait

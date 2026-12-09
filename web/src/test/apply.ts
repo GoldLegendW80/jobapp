@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 
 import type { Answer, Application } from "@/features/apply/api/apply-api";
 
+import { agentWaitRoutes, agentWaitState } from "./agent-wait";
 import { defaultApplySettings, server } from "./server";
 
 export const APP_ID = "00000000-0000-4000-9000-0000000000a1";
@@ -100,13 +101,19 @@ export function fakeApply(initial: {
       { at: "2026-10-15T08:00:00Z", kind: "created", data: {} },
       { at: "2026-10-15T08:01:00Z", kind: "filled", data: {} },
     ] as { at: string; kind: string; data: Record<string, unknown> }[],
-    /** What the detail adds: a Full auto hold's end and the server's time. */
-    detail: {} as { hold_until?: string | null; now?: string },
+    /** What the detail adds: a Full auto hold's end, the server's time, the assistant's ask (A25). */
+    detail: {} as Record<string, unknown>,
+    /** A25: what the question and messages routes received, and their switches. */
+    agent: agentWaitState(),
     started: 0,
     startRefusal: null as { detail: string; code: string } | null,
+    /** What the answer of a start says beside the application (A28: `same_company`). */
+    startWarnings: [] as { code: string; sentence: string }[],
     puts: [] as { field: string; body: unknown }[],
     approves: [] as string[],
     decisions: [] as string[],
+    /** What each decision call sent, in the same order: null for none. */
+    decisionBodies: [] as unknown[],
     /** How many times the approval was read, and a gate that holds its answer while set. */
     reads: 0,
     hold: null as Promise<void> | null,
@@ -130,6 +137,13 @@ export function fakeApply(initial: {
     }),
   };
   server.use(
+    ...agentWaitRoutes(
+      (id) =>
+        state.application?.id === id
+          ? { application: state.application, detail: state.detail }
+          : null,
+      state.agent,
+    ),
     http.get("*/api/applications", () =>
       HttpResponse.json({
         items: state.application ? [state.application] : [],
@@ -171,7 +185,7 @@ export function fakeApply(initial: {
           : body.mode;
       state.application = fakeApplication("queued", { mode });
       return HttpResponse.json(
-        { ...state.application, warnings: [] },
+        { ...state.application, warnings: state.startWarnings },
         { status: 201 },
       );
     }),
@@ -215,9 +229,11 @@ export function fakeApply(initial: {
       state.application = fakeApplication("approved");
       return HttpResponse.json(state.application);
     }),
-    http.post("*/api/applications/:id/:action", ({ params }) => {
+    http.post("*/api/applications/:id/:action", async ({ params, request }) => {
       const action = String(params.action);
       state.decisions.push(action);
+      const sent = await request.text();
+      state.decisionBodies.push(sent ? (JSON.parse(sent) as unknown) : null);
       if (state.decisionRefusal) {
         const refusal = state.decisionRefusal;
         state.decisionRefusal = null;
@@ -225,11 +241,26 @@ export function fakeApply(initial: {
       }
       const next: Record<string, string> = {
         reject: "cancelled",
-        cancel: "cancelled",
+        cancel:
+          state.application?.state === "submitting"
+            ? "submit_unknown"
+            : "cancelled",
+        "not-sent": "cancelled",
         submitted: "submitted",
         retry: "ready",
+        // A30: the person's Try again in one click, One click Apply's own run again.
+        "not-sent-retry": "queued",
+        // A37: "Let the assistant apply", the item queued for the apply agent.
+        assistant: "queued",
       };
-      state.application = fakeApplication(next[action] ?? "failed");
+      // The api's codes of the person's Cancel and of their "It was not sent" (A24).
+      const codes: Record<string, string> = {
+        cancel: "cancelled_by_person",
+        "not-sent": "not_sent",
+      };
+      state.application = fakeApplication(next[action] ?? "failed", {
+        error_code: codes[action] ?? null,
+      });
       return HttpResponse.json(state.application);
     }),
   );

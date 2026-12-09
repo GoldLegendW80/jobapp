@@ -50,10 +50,64 @@ export const sweepSourceSchema = z.object({
   // LinkedIn's public job search (2026-10-31): the searches it built from the saved titles and
   // places, of which `searches` ran before its time cap; 0 or absent from an older api.
   planned: z.number().int().nonnegative().optional(),
+  // Jobs J20, LinkedIn's public job search: the pairs it did not search, the postings of a place
+  // none of the saved ones it left out, and "guest" when it stood in for the browser search,
+  // with that search's reason. Absent from an older api.
+  not_searched: z
+    .array(z.object({ title: z.string(), place: z.string().nullable() }))
+    .optional(),
+  other_place: z.number().int().nonnegative().optional(),
+  fallback: z.string().nullable().optional(),
+  fallback_after: z.string().nullable().optional(),
   // Saved titles and places its search could not carry (more than 100 of one, or too long in
   // all): the first ones that fit were searched. Absent from an older api.
   titles_left_out: z.number().int().nonnegative().optional(),
   places_left_out: z.number().int().nonnegative().optional(),
+  // browser B25: the app's refusals of the website's agent by rule; absent from an older api.
+  refusals: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  // browser B29: how many times the website's tab was closed and opened again, by reason
+  // (memory, crash, other), the MiB in use at each close for memory, and whether images, videos
+  // and fonts were left out after one; absent from an older api.
+  tab_closed: z.number().int().nonnegative().optional(),
+  tab_closed_reasons: z
+    .record(z.string(), z.number().int().nonnegative())
+    .optional(),
+  tab_closed_mib: z.array(z.number().int().nonnegative()).optional(),
+  media_blocked: z.boolean().optional(),
+  // Jobs J30, what happened to what the source reported, each counted once: `new` kept, of them
+  // `outside` kept with a badge, `duplicates` already in the list, `unwanted` set aside by the
+  // person's unwanted titles and places, `refused` by the app's check (by reason), the postings
+  // `opened_by_app` itself, and `results_read`, the assistant's own count of the results it read
+  // (null when it gave none); `other_contract` a sweep's from before J30. Absent from an older api.
+  duplicates: z.number().int().nonnegative().optional(),
+  outside: z.number().int().nonnegative().optional(),
+  unwanted: z.number().int().nonnegative().optional(),
+  refused: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  opened_by_app: z.number().int().nonnegative().optional(),
+  results_read: z.number().int().nonnegative().nullable().optional(),
+  other_contract: z.number().int().nonnegative().optional(),
+  // Jobs J31: of the new ones, `listed` kept from a card of a list (their own page not read);
+  // `listed_read` postings kept so before whose page this source read; `cards_refused` the
+  // cards of a list the app's check refused, by reason. Absent from an older api.
+  listed: z.number().int().nonnegative().optional(),
+  listed_read: z.number().int().nonnegative().optional(),
+  cards_refused: z
+    .record(z.string(), z.number().int().nonnegative())
+    .optional(),
+  // Jobs J36: the pages of its postings seen only in a list the app read after its agent (read,
+  // closed as gone, failed, of which no longer tried), those still waiting and why it ended;
+  // null when it read none. Absent from an older api.
+  listed_pages: z
+    .object({
+      read: z.number().int().nonnegative(),
+      closed: z.number().int().nonnegative(),
+      unread: z.number().int().nonnegative(),
+      given_up: z.number().int().nonnegative(),
+      left: z.number().int().nonnegative().nullable(),
+      ended: z.string(),
+    })
+    .nullable()
+    .optional(),
   error: z.string().nullable(),
 });
 export type SweepSource = z.infer<typeof sweepSourceSchema>;
@@ -75,6 +129,8 @@ export const sweepSchema = z.object({
   new: z.number().int().nonnegative(),
   duplicates: z.number().int().nonnegative(),
   skipped_by_rule: z.number().int().nonnegative(),
+  // Jobs J30: the new postings kept with a badge; absent from an older api.
+  outside: z.number().int().nonnegative().optional(),
   duration: z.number().nullable(),
   // Absent from an api older than browser B8.
   sources: z.array(sweepSourceSchema).default([]),
@@ -83,6 +139,12 @@ export const sweepSchema = z.object({
   // the owner's decision of 2026-10-28).
   search_scope: z
     .object({ websites_only: z.boolean().default(false) })
+    .nullable()
+    .optional(),
+  // The search it ran (jobs J32): "main", or a saved search's id (null once deleted), with the
+  // name frozen at its start. Absent from an older api.
+  search: z
+    .object({ id: z.string().nullable(), name: z.string() })
     .nullable()
     .optional(),
 });

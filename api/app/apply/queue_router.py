@@ -10,13 +10,18 @@
   (`queued`, `filling`, `approved`, `held`, `submitting`), oldest first within each; Apply myself
   is never in it. Each card holds the company and the title, the newest "before" screenshot,
   the count of fields left (and of those required), the documents filled with their check
-  (`documents_review`: Full auto's rule, a page overflow or a correction), and the reason a
-  `ready` item came back (`error_code`, else the code of its last refused decision), with its
-  sentence. Full auto (A13b): a Full auto item `ready` for the app's decision is under way; a
-  rehearsal waiting for its answer to "Does this look right?"
+  (`documents_review`: in Review first only, a page overflow or a correction asks a look), and
+  the reason a `ready` item came back (`error_code`, else the code of its last refused
+  decision), with its sentence. Full auto (A13b): a Full auto item `ready` for the app's
+  decision is under way; a rehearsal waiting for its answer to "Does this look right?"
   (`rehearsed`, `mode` full_auto, no No recorded) waits for the person too (`rehearsal`
   true); a `held` item carries the end of its hold (`hold_until`); `now` is the server's
-  time, so a countdown never reads the page's clock.
+  time, so a countdown never reads the page's clock. A `queued` item says what it waits for in
+  `needs`, which the tick keeps true for each one (apply A26, `run.refresh`): its documents
+  (`documents:<reason>`), its turn of the browser (`browser_line`), or the person's own sessions
+  there, which take every slot of theirs (`browser_yours`); in line, `place` is its place in
+  the person's line (`run.in_line`, the one the tick ranks), oldest click first (1: the next),
+  read with the items.
 - GET /api/apply/queue/count: how many wait for the person, for the app shell, and how many of
   them need the person before the form can go on (`needs_you`: `needs_person`, apply A10a's dot).
 - POST /api/apply/queue/{application_id}/reject `{skip_posting}`: Reject (A6's `gate.cancel`,
@@ -39,7 +44,16 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.apply import failures, full_auto, gate, likes, service
+from app.apply import (
+    assistant,
+    failures,
+    full_auto,
+    gate,
+    likes,
+    same_company,
+    send_doubt,
+    service,
+)
 from app.apply.models import (
     AnswerSource,
     Application,
@@ -71,6 +85,7 @@ S = State
 WAITING_ON_YOU = (S.ready, S.needs_person, S.refused_by_site, S.submit_unknown)
 UNDER_WAY = (S.queued, S.filling, S.approved, S.held, S.submitting)
 QUEUE_MAX = 200
+STEPPABLE = (S.filling, S.ready, S.held)  # where a traced step act can have sent the form
 # The statuses "and skip the posting" moves from: before the posting was applied to.
 SKIP_FROM = frozenset(
     {JobStatus.found, JobStatus.shortlisted, JobStatus.cv_ready, JobStatus.staged}
@@ -112,10 +127,18 @@ class QueueItem(ApplicationOut):
     documents: dict[str, DocumentCheckOut]
     documents_review: bool
     reason: ReasonOut | None
+    same_company: tuple[str, ...] = ()  # A28: the person's other applications to the company
     rehearsal: bool
     hold_until: datetime | None
     # A20: Review first's apply agent: the person confirms the list on the job page.
     review_agent: bool = False
+    # A32: the agent's run traced a step act (a wizard's Next may have sent the form): a Reject or
+    # a Cancel says the site may have it.
+    stepped: bool = False
+    place: int | None = None
+    send_case: str | None = None  # A30: a `submit_unknown`'s case (send_doubt)
+    send_case_arm: int | None = None  # the run it reads, which the one click sends back
+    offers_assistant: bool = False  # A37: "Let the assistant apply" (assistant.offers_agent)
 
 
 class QueueOut(BaseModel):
@@ -219,6 +242,7 @@ def _deciding() -> sa.ColumnElement[bool]:
 def _waiting() -> sa.ColumnElement[bool]:
     return sa.or_(
         sa.and_(Application.state.in_(WAITING_ON_YOU), ~_deciding()),
+        sa.and_(Application.state == S.submitting, Application.needs == "agent_waits"),  # A25
         _rehearsal_waiting(),
         _manual_ended(),
     )
@@ -310,6 +334,18 @@ def _refused_decisions(
     }
 
 
+def _places(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, int]:
+    """The place of each of the person's applications in their line for the browser
+    (`run.in_line`, the line the tick ranks), oldest click first, 1 the next."""
+    from app.apply import run
+
+    place = sa.func.row_number().over(order_by=(Application.created_at, Application.id))
+    rows = db.execute(
+        sa.select(Application.id, place).where(Application.user_id == user_id, run.in_line(None))
+    ).all()
+    return {application_id: int(n) for application_id, n in rows}
+
+
 def _documents(versions: dict[str, Any] | None) -> dict[str, DocumentCheckOut]:
     out: dict[str, DocumentCheckOut] = {}
     for kind, record in (versions or {}).items():
@@ -341,9 +377,12 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
     ).all()
     ids = [application.id for application, _, _ in rows]
     shots = _shots(db, user.id, ids)
+    said = same_company.of_queue(db, user.id, rows, deps.clock(request))
     left = _left(db, user.id, ids)
     refused = _refused_decisions(db, user.id, ids)
-    from app.apply import confirm
+    places = _places(db, user.id)
+    doubts = send_doubt.doubts(db, (application for application, _, _ in rows))
+    from app.apply import applier, confirm, run
     from app.apply.models import ApplicationEvent
 
     agents = set(
@@ -368,13 +407,23 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
                 left=open_left,
                 required_left=required_left,
                 documents=_documents(versions),
-                documents_review=bool(versions) and gate.documents_need_review(versions),
+                documents_review=application.mode is Mode.review
+                and bool(versions)
+                and gate.documents_need_review(versions),
                 reason=_reason(application, refused),
+                same_company=tuple(said.get(application.id, ())),
                 rehearsal=application.state is S.rehearsed,
                 hold_until=(
                     full_auto.hold_until(db, application) if application.state is S.held else None
                 ),
                 review_agent=application.id in agents,
+                stepped=application.state in STEPPABLE
+                and applier.on_review_lease(db, application)
+                and applier.stepped(db, application),
+                place=places.get(application.id) if application.needs in run.LINE_NEEDS else None,
+                send_case=doubts[application.id].case,
+                send_case_arm=doubts[application.id].arm,
+                offers_assistant=assistant.offers_agent(db, application),
             )
         )
     return QueueOut(

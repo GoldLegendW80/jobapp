@@ -65,6 +65,16 @@ class Settings(BaseSettings):
     # the worker asks Claude Code for partial messages and publishes the text to Redis, the
     # api's run stream relays it. Off: the answer arrives when it is complete, as before.
     agents_live_text: bool = True
+    # A run Anthropic refuses as busy before it did anything waits and starts again (agents A13,
+    # app/agents/busy.py): the waits when Anthropic names none, the longest wait it may name,
+    # the tries in all, and the time from the first refusal within which the last try starts.
+    agents_busy_retry_delays_s: str = "30,120,480"
+    agents_busy_retry_max_delay_s: int = Field(default=600, ge=1, le=3600)
+    agents_busy_retry_tries: int = Field(default=4, ge=1, le=10)
+    agents_busy_retry_window_s: int = Field(default=1800, ge=60, le=21_600)
+    # At most this many runs of one person's credential start in a minute on the agents queue;
+    # 0: no pace (the journeys' stacks: their fake backend has no rate limit to stay under).
+    agents_starts_per_minute: int = Field(default=6, ge=0, le=120)
     # Mail (mail M1, app/mail/google.py). The OAuth client of the Google Cloud project: both or
     # neither. Without them the mail routes answer that Gmail is not configured.
     google_oauth_client_id: str | None = None
@@ -111,8 +121,13 @@ class Settings(BaseSettings):
     # own deadline, BROWSER_SESSION_MAX_S, and suspends both timers.
     browser_idle_s: int = Field(default=300, ge=30, le=3600)
     browser_session_max_s: int = Field(default=1800, ge=60, le=7200)
+    # Jobs J36: after a website's agent, the time its reading of the pages of the postings seen
+    # only in a list may take, per website and search; 0 reads none.
+    browser_listed_pages_s: int = Field(default=600, ge=0, le=86_400)
     # Past this share of the browser container's memory limit, browserd closes the newest tab.
     browser_mem_guard_pct: int = Field(default=90, ge=50, le=99)
+    # B33: the closes for memory a website's search goes through before it ends `browser_memory`.
+    browser_memory_closes_max: int = Field(default=10, ge=1, le=50)
     # Two browsers at once (owner, 2026-11-06): BROWSER_SLOTS as browserd reads it, the fills
     # that may run at once (one per slot of a person's browser); 1 keeps one at a time.
     browser_slots: int = Field(default=2, ge=1, le=2)
@@ -120,6 +135,20 @@ class Settings(BaseSettings):
     # are read from the fixture pages under this address instead of the real hosts. Refused in
     # production.
     browser_sources_base_url: str | None = None
+    # Tests only: the base address of the fake freehire interface (app/jobs/feeds/freehire.py)
+    # instead of https://freehire.me. Refused in production.
+    freehire_base_url: str | None = None
+    # Jobs J37 (app/jobs/liveness_timer.py): the worker's checks of the open postings' pages, at
+    # most this many a day per person (0: none) and a tick in all; a host that turned a check
+    # away rests this many hours; a posting is asked again after this many days.
+    jobs_liveness_checks_per_day: int = Field(default=150, ge=0, le=1000)
+    jobs_liveness_checks_per_tick: int = Field(default=10, ge=0, le=20)
+    jobs_liveness_host_rest_hours: int = Field(default=24, ge=1, le=168)
+    jobs_liveness_again_days: int = Field(default=7, ge=1, le=90)
+    # Jobs J38 (app/jobs/match.py): the least fit a posting needs for its career and culture
+    # reading, and the postings given to that reading in 24 hours per person (0: none).
+    jobs_match_daily_max: int = Field(default=200, ge=0, le=10_000)
+    jobs_match_fit_floor: int = Field(default=50, ge=0, le=100)
     # Documents (SPEC-documents.md, app/documents/). Every setting of the module, added at once
     # by task D2 so that no later task edits this file. A render: its wall time in seconds, the
     # renders one renderer process runs at once, the largest PDF kept.
@@ -152,18 +181,16 @@ class Settings(BaseSettings):
     documents_messages_kept: int = Field(default=200, ge=20, le=2000)
     # Apply (SPEC-apply.md, app/apply/). Every setting of the module, added at once by task A2 so
     # that no later task edits this file. The kill switch of every submission (the administrator's
-    # pause in Redis is the other one); how long a person's approval is valid; Full auto's hold
-    # before each submit, never under 15 minutes (owner, docs/decisions.md).
+    # pause in Redis is the other one); how long a person's approval is valid.
     apply_submit_enabled: bool = True
+    apply_agent_wait_s: int = Field(default=900, ge=60, le=1800)
     apply_approval_ttl_s: int = Field(default=86_400, ge=300, le=7 * 86_400)
-    apply_hold_s: int = Field(default=900, ge=900, le=86_400)
     # Full auto's guarded defaults (owner decisions 1 and 2): the runaway backstop of
     # submissions per day (no fixed daily number), the default fit threshold offered when the
-    # person turns it on, one application per company in this many days, the rehearsals first.
+    # person turns it on, one application per company in this many days.
     apply_full_auto_safety_ceiling: int = Field(default=30, ge=1, le=100)
     apply_full_auto_min_fit_default: int = Field(default=70, ge=0, le=100)
     apply_full_auto_company_days: int = Field(default=30, ge=1, le=365)
-    apply_rehearsals: int = Field(default=3, ge=1, le=20)
     # The pace per ATS host across all people (the Jetson's one address), and LinkedIn's own.
     apply_host_min_interval_s: int = Field(default=180, ge=10, le=86_400)
     apply_host_daily_max: int = Field(default=20, ge=1, le=500)
@@ -179,9 +206,6 @@ class Settings(BaseSettings):
     # address under it is read as the Ashby, Greenhouse or Lever form its path names. Refused in
     # production.
     apply_stub_base_url: str | None = None
-    # Tests only: the floor of Full auto's hold on a stack of the fake forms server, in place of
-    # APPLY_HOLD_S. Refused in production and without APPLY_STUB_BASE_URL.
-    test_apply_hold_s: int | None = Field(default=None, ge=60, le=899)
     # Tests only: shorter LinkedIn pacing on an explicitly configured fast fake forms stack.
     test_apply_linkedin_min_interval_s: int | None = Field(default=None, ge=60, le=599)
 
@@ -232,6 +256,7 @@ class Settings(BaseSettings):
     @field_validator(
         "apply_stub_base_url",
         "browser_sources_base_url",
+        "freehire_base_url",
         "model_api_base_url",
         "google_auth_url",
         "google_token_base_url",
@@ -264,6 +289,18 @@ class Settings(BaseSettings):
         except KeyFormatError as exc:
             raise ValueError(f"{(info.field_name or '').upper()} {exc}") from None
         return SecretStr(value.get_secret_value().strip())
+
+    @field_validator("agents_busy_retry_delays_s", mode="after")
+    @classmethod
+    def _busy_delays(cls, value: str) -> str:
+        parts = [part.strip() for part in value.split(",") if part.strip()]
+        if not 1 <= len(parts) <= 10 or not all(
+            part.isascii() and part.isdigit() for part in parts
+        ):
+            raise ValueError("AGENTS_BUSY_RETRY_DELAYS_S must be 1 to 10 whole numbers of seconds")
+        if not all(1 <= int(part) <= 3600 for part in parts):
+            raise ValueError("AGENTS_BUSY_RETRY_DELAYS_S values must be between 1 and 3600 seconds")
+        return ",".join(str(int(part)) for part in parts)
 
     @field_validator("apply_retry_delays_s", mode="after")
     @classmethod
@@ -305,16 +342,6 @@ class Settings(BaseSettings):
                 "TEST_FAST_TIMERS shortens the schedule tick and the board timeouts for tests and "
                 "must not be set in production"
             )
-        if self.app_env == "production" and self.test_apply_hold_s is not None:
-            raise ValueError(
-                "TEST_APPLY_HOLD_S shortens the Full auto hold for tests and must not be set in "
-                "production"
-            )
-        if self.test_apply_hold_s is not None and self.apply_stub_base_url is None:
-            raise ValueError(
-                "TEST_APPLY_HOLD_S is for a stack of the fake forms server only: it needs "
-                "APPLY_STUB_BASE_URL"
-            )
         if self.app_env == "production" and self.model_api_base_url is not None:
             raise ValueError(
                 "MODEL_API_BASE_URL points the credential check at a test stub and must not be "
@@ -329,6 +356,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "BROWSER_SOURCES_BASE_URL points the browser sources at test pages and must not "
                 "be set in production"
+            )
+        if self.app_env == "production" and self.freehire_base_url is not None:
+            raise ValueError(
+                "FREEHIRE_BASE_URL points the freehire feed at a test stub and must not be set "
+                "in production"
             )
         for name in ("google_auth_url", "google_token_base_url", "google_api_base_url"):
             if self.app_env == "production" and getattr(self, name) is not None:
@@ -407,11 +439,6 @@ class Settings(BaseSettings):
         ):
             raise ValueError("CREDENTIALS_KEY_PREVIOUS must differ from CREDENTIALS_KEY")
         return self
-
-    @property
-    def apply_hold_floor_s(self) -> int:
-        """The shortest Full auto hold: APPLY_HOLD_S, or a test stack's TEST_APPLY_HOLD_S."""
-        return self.test_apply_hold_s or self.apply_hold_s
 
     @property
     def sqlalchemy_url(self) -> URL:

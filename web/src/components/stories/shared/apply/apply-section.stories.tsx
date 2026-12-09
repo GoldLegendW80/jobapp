@@ -23,6 +23,13 @@ import {
   REFUSED_EVENTS,
   SUBMITTED_EVENTS,
 } from "@/design-system/fixtures/shared-apply";
+import {
+  AT_WORK_CHAT,
+  chatWith,
+  CODE_ASK,
+  SIGNIN_ASK,
+  WAIT_NOW,
+} from "@/design-system/fixtures/agent-wait";
 import { withApp } from "@/design-system/with-app";
 import type { Application } from "@/features/apply/api/apply-api";
 import { fakeApply } from "@/test/apply";
@@ -145,11 +152,11 @@ export const LinkedInNotAllowed: Story = {
   },
 };
 
-/** Waiting for the CV and letter, which wait for the documents consent: the link opens the CV tab. */
+/** Waiting for the CV and letter, which wait for a model credential: the link opens the account. */
 export const WaitingForTheDocuments: Story = {
-  name: "Waiting for the documents consent",
+  name: "Waiting for a model credential",
   beforeEach: () => {
-    apply(applicationIn("queued", { needs: "documents:consent" }));
+    apply(applicationIn("queued", { needs: "documents:credential" }));
   },
 };
 
@@ -236,6 +243,69 @@ export const CheckWhatTheAssistantFilled: Story = {
   },
 };
 
+/** One click Apply's assistant asks for the person (A25): its words, the box, the browser, Cancel. */
+export const TheAssistantWaitsForYou: Story = {
+  name: "The assistant waits for you",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("needs_person", { mode: "direct", needs: "agent_waits" }),
+    );
+    api.detail = {
+      question: SIGNIN_ASK,
+      chat: chatWith(SIGNIN_ASK),
+      now: WAIT_NOW,
+    };
+  },
+};
+
+/** A36: nobody came to the site's sign in page, before any send button: the sentence naming the site and a primary Resume. */
+export const NobodyCameToASignIn: Story = {
+  name: "Nobody came to a sign in",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("needs_person", { mode: "direct", needs: "agent_asked" }),
+    );
+    api.detail = {
+      question: { ...SIGNIN_ASK, live: false },
+      chat: chatWith(SIGNIN_ASK, "person_late"),
+      now: WAIT_NOW,
+    };
+  },
+};
+
+/** A36: the same after a send button was clicked: the form may have gone, so It was sent stays beside Resume. */
+export const NobodyCameToASignInAfterASendButton: Story = {
+  name: "Nobody came to a sign in, after a send button",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("submit_unknown", {
+        mode: "direct",
+        error_code: "person_late",
+      }),
+    );
+    api.detail = {
+      agent: true,
+      send_case: "may_have_sent",
+      question: { ...SIGNIN_ASK, live: false, after_send: true },
+      chat: chatWith(SIGNIN_ASK, "person_late"),
+      now: WAIT_NOW,
+    };
+  },
+};
+
+/** The person sent the form in the browser during a wait: recorded as theirs. */
+export const SentByYouInTheBrowser: Story = {
+  name: "Sent by you in the browser",
+  beforeEach: () => {
+    apply(
+      applicationIn("submitted", {
+        mode: "direct",
+        error_code: "sent_by_person",
+      }),
+    );
+  },
+};
+
 /** A captcha needs the person: solve it in the live view, the assistant goes on. */
 export const NeedsYouForACaptcha: Story = {
   name: "Needs you for a captcha",
@@ -317,12 +387,50 @@ export const SentByOneClick: Story = {
   },
 };
 
-/** The app could not confirm it: the person looks, then says it was submitted or tries again. */
+/** The app could not confirm it and the run recorded no word that nothing left (A30's second case): the person looks, then says it was submitted or tries again. */
 export const CouldNotConfirm: Story = {
   name: "Could not be confirmed",
   beforeEach: () => {
     const api = apply(applicationIn("submit_unknown"), { answers: FILLED });
     api.events = SUBMITTED_EVENTS.slice(0, 7);
+  },
+};
+
+/** A30: the assistant says it clicked no send button: its words, why the app still asks, and "It was not sent, try again" first. */
+export const NothingSentSaysTheAssistant: Story = {
+  name: "Could not be confirmed, the assistant says nothing was sent",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("submit_unknown", {
+        mode: "direct",
+        error_code: "no_confirmation",
+      }),
+    );
+    Object.assign(api.detail, {
+      agent: true,
+      send_case: "said_not_sent",
+      send_case_arm: 41,
+      summary:
+        "The Apply button did nothing and no form opened. I tried twice.",
+    });
+  },
+};
+
+/** A30: the assistant waited at the site's account page and nobody came: the same one click first. */
+export const WaitedAtAnAccountPage: Story = {
+  name: "Could not be confirmed, the assistant waited at an account page",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("submit_unknown", {
+        mode: "direct",
+        error_code: "person_late",
+      }),
+    );
+    Object.assign(api.detail, {
+      agent: true,
+      send_case: "waited_at_wall",
+      send_case_arm: 41,
+    });
   },
 };
 
@@ -336,6 +444,44 @@ export const RefusedBySite: Story = {
       { id: "shot-before", kind: "before", created_at: "2026-11-05T08:01:03Z" },
       { id: "shot-after", kind: "after", created_at: "2026-11-05T08:07:12Z" },
     ];
+  },
+};
+
+/** One click Apply's assistant asks for a code (A25c): the code box, typed on the site by the app. */
+export const TheAssistantAsksForACode: Story = {
+  name: "The assistant asks for a code",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("needs_person", { mode: "direct", needs: "agent_waits" }),
+    );
+    api.detail = {
+      question: CODE_ASK,
+      chat: chatWith(CODE_ASK),
+      now: WAIT_NOW,
+    };
+  },
+};
+
+/** The assistant fills the form: write to it, and see whether it read each message (A25c). */
+export const WriteToTheAssistant: Story = {
+  name: "Write to the assistant",
+  beforeEach: () => {
+    const api = apply(applicationIn("filling", { mode: "direct" }));
+    api.detail = { chat: AT_WORK_CHAT, now: WAIT_NOW };
+  },
+};
+
+/** A page showed the code the person gave again: the run stopped, with the api's sentence. */
+export const TheCodeShowedAgain: Story = {
+  name: "Stopped: the code showed again",
+  beforeEach: () => {
+    const api = apply(
+      applicationIn("failed", { mode: "direct", error_code: "code_shown" }),
+    );
+    api.detail = {
+      summary:
+        "The code you gave showed again, on the site or in the assistant's own call, so the assistant stopped: finish in the browser, or apply again.",
+    };
   },
 };
 

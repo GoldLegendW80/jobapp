@@ -1,7 +1,7 @@
 """The real run of the measure tool (app/documents/measure.py), opt-in: it calls the model with
 the credential of the person's environment, so it runs only when asked. Every other run of this
-folder skips it, and CI and the gate always do (they set CI, even with MEASURE_LIVE inherited
-from the shell). How to ask is in docs/runbooks/measure-document-writers.md:
+folder skips it, and CI always does (it sets CI, even with MEASURE_LIVE inherited from the
+shell). How to ask is in docs/runbooks/measure-document-writers.md:
 
     MEASURE_LIVE=1 MEASURE_ARGS="--writer cv --runs 1 --pairs alex:brise" \\
         ops/agent-test.sh --name measure tests/documents/test_measure_live.py -q
@@ -27,8 +27,8 @@ DEFAULT_ARGS = "--writer cv --runs 1 --pairs alex:brise"
 
 
 def live_requested(env: Mapping[str, str]) -> bool:
-    """Never under CI or the gate (ops/local-check.sh exports CI=true), even with MEASURE_LIVE
-    inherited from the shell that runs it."""
+    """Never under CI (any non empty value of CI), even with MEASURE_LIVE inherited from the
+    shell that runs it."""
     return env.get("MEASURE_LIVE") == "1" and not env.get("CI")
 
 

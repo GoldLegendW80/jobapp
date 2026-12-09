@@ -5,8 +5,10 @@
 (the page's script shows step 2 on its submit), then the final Submit application, which sends
 everything to /_stub/submit/a20-review. Step 1 also has `<button>`s without a type (each a
 default submit of the form, as many sites write them): "Add another" link, and a Yes or No
-question drawn as two buttons of a group; their scripts keep the form from being sent. -->
+question drawn as two buttons of a group; their scripts keep the form from being sent. The step
+indicator marks the current step with aria-current (A39: the only proof a Next is no last step). -->
 <h1>Robot Arm Engineer</h1>
+<ol aria-label="Application steps"><li id="mark1" aria-current="step">About you</li><li id="mark2">Your questions</li></ol>
 <form id="application" aria-label="Application">
 <fieldset id="step1"><legend>Step 1 of 2: about you</legend>
 <label for="full_name">Full name</label><input id="full_name" name="full_name" required>
@@ -39,7 +41,11 @@ for (const button of [yes, no]) button.onclick = event => {
 };
 application.onsubmit = async event => {
   event.preventDefault();
-  if (!step1.hidden) { step1.hidden = true; step2.hidden = false; notice.required = true; return; }
+  if (!step1.hidden) {
+    step1.hidden = true; step2.hidden = false; notice.required = true;
+    mark1.removeAttribute("aria-current"); mark2.setAttribute("aria-current", "step");
+    return;
+  }
   const response = await fetch("/_stub/submit/a20-review", {method: "POST", body: new FormData(event.currentTarget)});
   if (response.ok) location.href = "confirmation.html";
   else problem.textContent = "The application could not be sent.";

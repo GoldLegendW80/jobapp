@@ -84,13 +84,41 @@ export const MODE_SENTENCES: Record<Mode, string> = {
   review:
     "A Like writes your CV and letter. The app fills the form and waits for your approval before it submits.",
   full_auto:
-    "Your Like is your approval: the app fills the form, holds it so you can cancel, checks it once more, then submits it for you.",
+    "Your Like is your approval: the app fills the form, checks it, then submits it for you. You can cancel until it is sent.",
 };
+
+/** What a Like does in that mode, in a few words, said beside Like before the click. */
+export const MODE_HEADLINES: Record<Mode, string> = {
+  review: "A Like prepares the application",
+  full_auto: "A Like applies",
+};
+
+/** The words of Why it fits, beside the deck. */
+export const WHY_IT_FITS = {
+  title: "Why it fits",
+  description: "How the posting on top meets your profile.",
+  fit: "Fit",
+  fitDetail: "Your profile's words found in the posting",
+  none: "None",
+  blend: "Blend",
+  blendDetail: "Fit, career and culture together",
+  career: "Career",
+  culture: "Culture",
+  strengths: "Strengths",
+  gaps: "Gaps in the match",
+  changed: "The posting's text changed since the assistant read it.",
+  notRead:
+    "The assistant has not read this posting against your career and culture yet, so there is no blend.",
+  failed: "Career and culture could not be loaded.",
+  loading: "Loading career and culture",
+  beforeYouApply: "Before you apply",
+} as const;
 
 /** The toast after a Like, in the mode the deck said a Like runs in. */
 export const LIKED: Record<Mode, string> = {
   review: "Liked. Your documents are being written.",
-  full_auto: "Liked. The app will apply after the hold unless you cancel.",
+  full_auto:
+    "Liked. The app will apply as soon as the form is filled and checked.",
 };
 
 export const SWIPE_TEXT = {
@@ -98,5 +126,7 @@ export const SWIPE_TEXT = {
   gone: "This posting is no longer there.",
   undone: "Undone.",
   tooLate: "Too late to undo: the application is already being sent.",
+  stoppedAfterSend:
+    "Stopped, but too late to undo: it may already have been sent. Check the site or your mail.",
   passOffered: "You can pass this posting instead.",
 } as const;

@@ -34,13 +34,14 @@ default stays `model`, which is what every agent defined in this file runs on.
 import re
 import sys
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.agents import sdk_options
 from app.agents.models import AGENT_NAME_MAX, CredentialKind, RunStatus
 
 if TYPE_CHECKING:
@@ -98,6 +99,10 @@ Bind = Callable[["Session", "AgentRun"], Mapping[str, Any] | None]
 OnFinal = Callable[[FinalRun], Awaitable[None]]
 
 
+# (the run's id, the search's input, the tool call's id or None): None, or the refusal.
+WebSearchHook = Callable[[uuid.UUID, dict[str, Any], str | None], str | None]
+
+
 @dataclass(frozen=True)
 class AgentDefinition:
     name: str
@@ -137,6 +142,10 @@ class AgentDefinition:
     # nothing of it is live, whatever `live_text` and AGENTS_LIVE_TEXT say; and its failures are
     # logged by type, without a message or a traceback.
     private_io: bool = False
+    # A private run whose app tools answer in words their code wrote (browser B25): its events
+    # also hold a short preview of each call (`preview_args`) and the text of a tool error.
+    # Off for every agent whose tools read documents or answer with what they were given.
+    step_detail: bool = False
     # Called by the runner once the run's final status is committed (`FinalRun`): done,
     # cancelled, and every failure the runner records itself. Not called for a run ended by
     # someone else (cancelled while queued, failed by a reaper or at the enqueue), nor when
@@ -151,6 +160,50 @@ class AgentDefinition:
     # Another model for runs on a given kind of credential (keys are CredentialKind values);
     # `model` for every kind not named.
     model_by_credential: Mapping[str, str] | None = field(default=None, hash=False)
+    # Claude Code's built in web search for this agent (browser B28; sdk_options.WEB_SEARCH):
+    # asked by the runner's gate before each search with the run's id, the search's input and
+    # the tool call's id (jobs J23: its answer is told by `web_search_answered`),
+    # it answers None to let it run or the refusal the model reads. None: no web search (every
+    # agent but the website search). The gate also refuses past sdk_options.WEB_SEARCHES_MAX.
+    web_search: WebSearchHook | None = field(default=None, hash=False, compare=False)
+    # The most WebSearch calls the gate lets one run make, Claude Code's own session cap set to
+    # the same number: sdk_options.WEB_SEARCHES_MAX for the website search. None (jobs J21,
+    # owner 2026-11-18, "No cap, like the Mac"): no cap of the app's, for the search of the whole
+    # web (`web_discovery`); Claude Code's own default bound holds there, as on the Mac
+    # (CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION unset: 200 a session), beside its Cancel.
+    web_searches_max: int | None = sdk_options.WEB_SEARCHES_MAX
+
+    def web_search_offered(self, run_id: uuid.UUID, offered: bool) -> None:
+        """Told by the runner whether run `run_id` offers WebSearch (browser B28): once when the
+        run starts, from the same decision that offers it (`web_search` set and the credential's
+        kind in sdk_options.WEB_SEARCH_KINDS), and again, False, when Claude Code's first
+        message does not list the tool. Nothing by default; the website search records it."""
+
+    def web_search_answered(
+        self,
+        run_id: uuid.UUID,
+        failed: bool,
+        call: str | None = None,
+        links: Sequence[tuple[str, str]] = (),
+    ) -> None:
+        """Told by the runner after each WebSearch answer of run `run_id`, whether it was an
+        error, and its tool call's id (jobs J23), with its results, (title, address) in answer
+        order (jobs J28, runner.web_search_links; none for an error). Nothing by default; the
+        web source counts the errors in a row, a query for its plan only once answered without
+        one, and keeps the niche board results in a wanted place its agent must open."""
+
+    def follow_up(self, run_id: uuid.UUID) -> str | None:
+        """Asked by the runner when run `run_id`'s agent ended its turn cleanly: a message that
+        continues the same session (a follow up user message, at most runner.FOLLOW_UPS_MAX a
+        run), or None to let the run end. None by default; the web source names what is left
+        of its search plan (jobs J27)."""
+        return None
+
+    def stream_variables(self, data: dict[str, Any]) -> dict[str, str]:
+        """What the fake backend fills into this agent's stream for a run of input `data`, beside
+        `message` and `job_id` (`{name}` in the stream; the real backend reads none). Nothing by
+        default; the web source names the query that covers its plan (jobs J23)."""
+        return {}
 
     def __post_init__(self) -> None:
         kinds = {kind.value for kind in CredentialKind}

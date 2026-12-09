@@ -820,7 +820,7 @@ INTERACTIVE_FIELDS = ("interactive_sites", "interactive_instructions")
 # Search fields an older editor or import leaves out: the stored value is kept (service).
 # The job feeds a sweep reads beside the websites (owner, 2026-10-30, app/jobs/feeds), ticked in
 # Find jobs: an editor that does not know the field keeps the stored value.
-JobFeed = Literal["arbeitnow", "himalayas", "adzuna"]
+JobFeed = Literal["arbeitnow", "himalayas", "adzuna", "freehire"]
 KEPT_WHEN_OMITTED = (
     *INTERACTIVE_FIELDS,
     "location_exclude",
@@ -828,6 +828,7 @@ KEPT_WHEN_OMITTED = (
     "job_feeds",
     "company_boards",
     "linkedin_search",
+    "web_search",
 )
 INTERACTIVE_HOSTS = {
     "linkedin.com": "linkedin",
@@ -1033,6 +1034,9 @@ class SearchSection(_Section):
     # or "browser", the finder agent in the person's browser. Easy Apply uses the browser
     # either way. A section saved before it reads "api".
     linkedin_search: LinkedInSearchMode = "api"
+    # "Anywhere on the web" (jobs J21, owner 2026-11-18): the search of the whole web, ticked for
+    # everyone (a section saved before it reads True), untickable in Find jobs.
+    web_search: bool = True
     # Company job boards (app/jobs/boards). None: never saved (Find jobs offers its starter
     # list then); a list, the empty one included, is the person's own.
     company_boards: Annotated[list[CompanyBoard], Field(max_length=COMPANY_BOARDS_MAX)] | None = (
@@ -1040,7 +1044,7 @@ class SearchSection(_Section):
     )
     # Job alert e-mails read from the connected mailbox (owner, 2026-10-30); off when absent.
     alert_emails: AlertEmails = Field(default_factory=lambda: AlertEmails())
-    job_feeds: Annotated[list[JobFeed], Field(max_length=3)] = Field(default_factory=list)
+    job_feeds: Annotated[list[JobFeed], Field(max_length=4)] = Field(default_factory=list)
     # When the job websites are searched automatically (jobs J5 schedules it and edits it next
     # to Find jobs). Off unless the user turns it on; a section saved before this field existed
     # reads as off.
@@ -1415,6 +1419,9 @@ class ProfileOut(BaseModel):
     # The ETag of GET /api/profile/photo, null without a photo: a client can tell the photo
     # changed (and bust its cache) without downloading it.
     photo_etag: str | None
+    # The identity's languages the jobs' language rule cannot read (jobs J35, `languages.unread`):
+    # each turns the badge of a required language into a notice, so the form names them.
+    languages_unread: list[str]
 
 
 class PhotoOut(BaseModel):

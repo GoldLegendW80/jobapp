@@ -168,6 +168,59 @@ describe("Apply to the selected postings", () => {
     expect(dialog.textContent).not.toMatch(/[–—]| - /);
   });
 
+  it("says each posting's other applications to the same company, this click's too, and applies to both (A28)", async () => {
+    const [first, second] = preview().items;
+    const calls = fakeBulk([
+      preview({
+        items: [
+          {
+            ...first!,
+            same_company: [
+              "You also apply to Example Robotics SA with Ingénieur Robotique.",
+            ],
+          },
+          {
+            ...second!,
+            company: "Example Robotics SA",
+            title: "Ingénieur Robotique",
+            same_company: [
+              "You also apply to Example Robotics with Robotics Engineer.",
+              "You applied to Example Robotics on 4 October 2026: Data Engineer.",
+            ],
+          },
+        ],
+      }),
+    ]);
+    const { dialog } = await open();
+    const said = within(dialog).getAllByRole("list", {
+      name: "Your other applications to this company",
+    });
+    expect(
+      said.map((list) =>
+        within(list)
+          .getAllByRole("listitem")
+          .map((li) => li.textContent),
+      ),
+    ).toEqual([
+      ["You also apply to Example Robotics SA with Ingénieur Robotique."],
+      [
+        "You also apply to Example Robotics with Robotics Engineer.",
+        "You applied to Example Robotics on 4 October 2026: Data Engineer.",
+      ],
+    ]);
+    // Said, never a reason to leave one out: the click applies to both.
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Apply to 2" }),
+    );
+    await waitFor(() => {
+      expect(calls.starts).toHaveLength(1);
+    });
+    expect(calls.starts[0]).toMatchObject({
+      items: [{ posting_id: P1 }, { posting_id: P2 }],
+    });
+    expect(dialog.textContent).not.toMatch(/[–—]| - /);
+  });
+
   it("with the review box ticked, says the person checks and sends each form", async () => {
     fakeBulk([preview({ review_before_send: true })]);
     const { dialog } = await open();

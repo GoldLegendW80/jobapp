@@ -15,6 +15,8 @@
   (partial unique index), and `finished_at` is set exactly when the sweep is no longer running.
 - job_rescores: the rescore a change of the skills section asks for (app/jobs/rescore.py), one
   row per person: the profile revision asked for, the one done, the one running and since when.
+- saved_searches, sweep_requests: the person's other searches and the runs that wait for the
+  running sweep (app/jobs/searches.py, jobs J32).
 
 Large columns (`posting_text`, `bytes`, `search`) are deferred so list queries never load them.
 Migration: alembic/versions/0004_jobs.py, which must stay in step with this file
@@ -28,8 +30,9 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, validates
 
+from app.jobs.visible_text import visible_line, visible_or_none
 from app.models_base import Base
 
 SHA256_BYTES = 32
@@ -57,6 +60,41 @@ PAY_CHECK = (
 
 # The last check of a posting's address (migration 0039): an object or nothing.
 LIVENESS_CHECK = "liveness IS NULL OR jsonb_typeof(liveness) = 'object'"
+
+# Jobs J39: the texts of a posting that come from outside, stored as a reader sees them, the
+# three one line values on one line; those that may hold nothing hold nothing when they held only
+# what a reader cannot see.
+VISIBLE_COLUMNS = ("company", "title", "location", "description", "posting_text")
+VISIBLE_OR_NONE = frozenset({"description", "posting_text"})
+
+
+def as_stored(name: str, value: object) -> object:
+    """A value of the column `name` (one of VISIBLE_COLUMNS) as that column stores it."""
+    if not isinstance(value, str):
+        return value
+    return visible_or_none(value) if name in VISIBLE_OR_NONE else visible_line(value)
+
+
+class VisibleText(sa.TypeDecorator[str]):
+    """A one line text column stored as a reader sees it (app/jobs/visible_text.py,
+    `visible_line`) by every write made through the model: the ORM's, and a statement built on the
+    table (the sweep's insert, an update). Raw SQL text passes by it (only
+    app/documents/measure.py writes one, from the repository's own fixtures)."""
+
+    impl = sa.Text
+    cache_ok = True
+
+    def process_bind_param(self, value: str | None, dialect: sa.Dialect) -> str | None:
+        return visible_line(value) if isinstance(value, str) else value
+
+
+class VisibleTextOrNone(VisibleText):
+    """`VisibleText` for a column that may hold nothing (VISIBLE_OR_NONE), its lines kept."""
+
+    cache_ok = True
+
+    def process_bind_param(self, value: str | None, dialect: sa.Dialect) -> str | None:
+        return visible_or_none(value)
 
 
 class ContractType(enum.StrEnum):
@@ -190,9 +228,9 @@ class Job(Base):
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = _user_fk()
     slug: Mapped[str] = mapped_column(sa.Text, nullable=False)
-    company: Mapped[str] = mapped_column(sa.Text, nullable=False)
-    title: Mapped[str] = mapped_column(sa.Text, nullable=False)
-    location: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
+    company: Mapped[str] = mapped_column(VisibleText, nullable=False)
+    title: Mapped[str] = mapped_column(VisibleText, nullable=False)
+    location: Mapped[str] = mapped_column(VisibleText, nullable=False, server_default="")
     contract_type: Mapped[ContractType] = mapped_column(
         CONTRACT_TYPE_ENUM,
         nullable=False,
@@ -215,8 +253,8 @@ class Job(Base):
     )
     competencies: Mapped[list[str]] = _empty_text_array()
     gaps: Mapped[list[str]] = _empty_text_array()
-    description: Mapped[str | None] = mapped_column(sa.Text)
-    posting_text: Mapped[str | None] = mapped_column(sa.Text, deferred=True)
+    description: Mapped[str | None] = mapped_column(VisibleTextOrNone)
+    posting_text: Mapped[str | None] = mapped_column(VisibleTextOrNone, deferred=True)
     published_on: Mapped[date | None] = mapped_column(sa.Date)
     # Pay and work mode (opportunities O3): what the ATS or the posting's text states, or the
     # person's own edit; null when nothing was stated. Never a guess (app/opportunities/pay.py).
@@ -249,6 +287,22 @@ class Job(Base):
         sa.SmallInteger, nullable=False, default=0, server_default="0"
     )
     read_run_id: Mapped[uuid.UUID | None] = mapped_column(pg.UUID(as_uuid=True))
+    # What of the posting is outside the criteria of the search that found it (jobs J30,
+    # app/jobs/criteria_badge.py, migration 0051): its codes, [] within, null never computed;
+    # whether a word, a source, the reader or the person stated its contract (null: stored
+    # before 0051); the saved search that found it last (null: the main search).
+    outside_criteria: Mapped[list[str] | None] = mapped_column(pg.ARRAY(sa.Text))
+    contract_stated: Mapped[bool | None] = mapped_column(sa.Boolean)
+    criteria_search_id: Mapped[uuid.UUID | None] = mapped_column(pg.UUID(as_uuid=True))
+    # Jobs J31 (migration 0052): seen only as a card of a list, its own page not read, the
+    # list's address; null once its page was read or the person set its text, and for any other.
+    list_url: Mapped[str | None] = mapped_column(sa.Text)
+    # Jobs J35 (migration 0053, app/jobs/languages.py): the languages the posting asks for, as the
+    # posting reader read them, `{"written_in", "asked"}`; null until the reader read it since.
+    languages: Mapped[dict[str, Any] | None] = mapped_column(pg.JSONB)
+    # Jobs J38 (migration 0055, app/jobs/match.py): how the posting matches the person's career
+    # and culture, as a model read it, and that rating's attempts; null until a rating took it.
+    match: Mapped[dict[str, Any] | None] = mapped_column(pg.JSONB)
     search: Mapped[Any] = mapped_column(
         pg.TSVECTOR, sa.Computed(SEARCH_EXPRESSION, persisted=True), deferred=True
     )
@@ -259,6 +313,11 @@ class Job(Base):
         server_default=sa.func.now(),
         onupdate=sa.func.now(),
     )
+
+    # The row object holds what its column stores, so what a store derives from it reads that.
+    @validates(*VISIBLE_COLUMNS)
+    def _visible(self, name: str, value: object) -> object:
+        return as_stored(name, value)
 
 
 class JobEvent(Base):
@@ -329,6 +388,11 @@ class Sweep(Base):
             sa.text("(stats ->> 'schedule_slot')"),
             postgresql_where=sa.text("trigger = 'schedule'"),
         ),
+        sa.Index(
+            "ix_sweeps_saved_search_id",
+            "saved_search_id",
+            postgresql_where=sa.text("saved_search_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -346,6 +410,84 @@ class Sweep(Base):
         pg.JSONB, nullable=False, default=dict, server_default=sa.text("'{}'::jsonb")
     )
     error: Mapped[str | None] = mapped_column(sa.Text)
+    # The saved search it ran (jobs J32, migration 0050); null for the main search, and once that
+    # search is deleted (its name stays in `stats.search_scope.saved_search`).
+    saved_search_id: Mapped[uuid.UUID | None] = mapped_column(
+        pg.UUID(as_uuid=True), sa.ForeignKey("saved_searches.id", ondelete="SET NULL")
+    )
+
+
+SAVED_SEARCH_NAME_MAX = 60
+
+
+class SavedSearch(Base):
+    """A search of the person's beside the main one, the profile's search section (jobs J32,
+    migration 0050): a name, the criteria of one search (app/jobs/searches.py CRITERIA, checked
+    by the profile's search schema), its own schedule without a time zone, and a revision a
+    change must name. Everything else a sweep reads stays the person's, in the profile."""
+
+    __tablename__ = "saved_searches"
+    __table_args__ = (
+        sa.UniqueConstraint("id", "user_id", name="uq_saved_searches_id_user_id"),
+        sa.CheckConstraint(
+            f"char_length(name) BETWEEN 1 AND {SAVED_SEARCH_NAME_MAX}", name="name_length"
+        ),
+        sa.CheckConstraint("jsonb_typeof(criteria) = 'object'", name="criteria_is_object"),
+        sa.CheckConstraint("jsonb_typeof(schedule) = 'object'", name="schedule_is_object"),
+        sa.CheckConstraint("revision >= 1", name="revision_positive"),
+        sa.Index("ix_saved_searches_user_id_name", "user_id", sa.text("lower(name)"), unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    name: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    criteria: Mapped[dict[str, Any]] = mapped_column(pg.JSONB, nullable=False)
+    schedule: Mapped[dict[str, Any]] = mapped_column(pg.JSONB, nullable=False)
+    revision: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=1, server_default="1")
+    created_at: Mapped[datetime] = _now_column()
+    updated_at: Mapped[datetime] = _now_column()
+
+
+class SweepRequest(Base):
+    """A run asked while the person's sweep runs (jobs J32, the line, migration 0050): of a saved
+    search, or of the main search when `saved_search_id` is null; by hand, or by a schedule slot
+    that met the running sweep (`schedule_slot`). One waits per search; the oldest starts when
+    the sweep before it ends. A slot's run the person took back stays, `taken_back_at` set, so
+    the slot counts as taken until it leaves its window (sweep.slot_taken)."""
+
+    __tablename__ = "sweep_requests"
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["saved_search_id", "user_id"],
+            ["saved_searches.id", "saved_searches.user_id"],
+            name="fk_sweep_requests_saved_search_id_saved_searches",
+            ondelete="CASCADE",
+        ),
+        sa.Index(
+            "ix_sweep_requests_one_main",
+            "user_id",
+            unique=True,
+            postgresql_where=sa.text("saved_search_id IS NULL AND taken_back_at IS NULL"),
+        ),
+        sa.Index(
+            "ix_sweep_requests_one_per_search",
+            "user_id",
+            "saved_search_id",
+            unique=True,
+            postgresql_where=sa.text("saved_search_id IS NOT NULL AND taken_back_at IS NULL"),
+        ),
+        sa.Index("ix_sweep_requests_user_id_position", "user_id", "position"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    # The order of arrival, whatever the clock says: the line starts the smallest first.
+    position: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(always=True), nullable=False)
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    saved_search_id: Mapped[uuid.UUID | None] = mapped_column(pg.UUID(as_uuid=True))
+    trigger: Mapped[SweepTrigger] = mapped_column(SWEEP_TRIGGER_ENUM, nullable=False)
+    schedule_slot: Mapped[str | None] = mapped_column(sa.Text)
+    requested_at: Mapped[datetime] = _now_column()
+    taken_back_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
 
 
 class JobRescore(Base):

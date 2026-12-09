@@ -30,6 +30,7 @@ from app.agents.crypto import Keyring
 from app.agents.models import AgentEvent, AgentOverride, AgentRun, CredentialKind, RunStatus
 from app.config import Settings
 from app.identity.models import Role, User
+from tests.agents import regen_agent_flows
 from tests.agents.conftest import OAUTH
 from tests.agents.run_helpers import (
     Backends,
@@ -193,7 +194,6 @@ def test_every_registered_agent_has_a_category_from_the_fixed_list() -> None:
     assert set(catalog.CATEGORY_OF) <= set(agents), "a category names an agent that is gone"
     expected = {
         "browser_discovery": "finding",
-        "browser_finder": "finding",
         "apply_form": "applying",
         "apply_answer": "applying",
         "apply_check": "applying",
@@ -227,7 +227,9 @@ def test_the_list_returns_each_agents_category_and_the_groups_in_order(
 ) -> None:
     body = api.get(AGENTS, token=admin).json()
     assert [category["key"] for category in body["categories"]] == CATEGORY_KEYS
-    assert body["categories"][0] == {
+    first = dict(body["categories"][0])
+    assert first.pop("flow")["nodes"]  # its workflow (agents A9)
+    assert first == {
         "key": "finding",
         "title": "Finding jobs",
         "sentence": catalog.CATEGORIES[0].sentence,
@@ -242,6 +244,125 @@ def test_the_list_returns_each_agents_category_and_the_groups_in_order(
     body = api.get(AGENTS, token=admin).json()
     assert "test" not in {item["category"] for item in body["items"]}
     assert [category["key"] for category in body["categories"]] == CATEGORY_KEYS
+
+
+DASH = re.compile(r"[–—]| - ")
+
+
+def test_each_workflow_draws_every_agent_of_its_category_and_only_registered_ones() -> None:
+    agents = catalog.load()
+    assert set(catalog.FLOWS) == set(CATEGORY_KEYS) - {"test"}
+    drawn: dict[str, str] = {}
+    for key, flow in catalog.FLOWS.items():
+        for node in flow.nodes:
+            if node.kind != "agent":
+                continue
+            assert node.id in agents, f"{node.id} is drawn in {key} and not registered"
+            # A plain name on the card, the registered name in the link.
+            assert node.label == catalog.NAMES[node.id]
+            assert "_" not in node.label
+            assert node.id not in drawn, f"{node.id} is drawn twice"
+            drawn[node.id] = key
+    product = {
+        name
+        for name, agent in agents.items()
+        if definitions.module_of(name).startswith("app.") and not agent.test_only
+    }
+    assert product - set(drawn) == set(), "registered agents drawn in no workflow"
+    assert set(catalog.NAMES) == product
+    assert set(drawn) <= product
+    for name, key in drawn.items():
+        assert catalog.CATEGORY_OF[name] == key, name
+
+
+def test_each_workflow_is_laid_out_and_worded_for_its_drawing() -> None:
+    for key, flow in catalog.FLOWS.items():
+        ids = [node.id for node in flow.nodes]
+        assert len(ids) == len(set(ids)), key
+        places = [(node.column, node.row) for node in flow.nodes]
+        assert len(places) == len(set(places)), f"two boxes of {key} at one place"
+        pairs = [(edge.source, edge.target) for edge in flow.edges]
+        assert len(pairs) == len(set(pairs)), f"an arrow of {key} is drawn twice"
+        linked = set()
+        for edge in flow.edges:
+            assert edge.source in ids, (key, edge)
+            assert edge.target in ids, (key, edge)
+            assert edge.source != edge.target, (key, edge)
+            assert 2 <= len(edge.label.split()) <= 5, (key, edge.label)
+            assert not DASH.search(edge.label), (key, edge.label)
+            linked |= {edge.source, edge.target}
+        for node in flow.nodes:
+            assert node.kind in catalog.NODE_KINDS, (key, node)
+            assert min(node.column, node.row) >= 0, (key, node)
+            assert node.label, (key, node)
+            assert not DASH.search(node.label + node.note), (key, node)
+            # A box with no arrow says why, as the proposal writer nothing starts yet.
+            assert node.id in linked or node.note, (key, node.id)
+        # A group's agents run side by side under one step: one column, one card.
+        groups: dict[str, set[int]] = {}
+        for node in flow.nodes:
+            if node.group:
+                groups.setdefault(node.group, set()).add(node.column)
+        assert all(len(columns) == 1 for columns in groups.values()), (key, groups)
+    proposal = next(n for n in catalog.FLOWS["documents"].nodes if n.id == "documents_proposal")
+    assert proposal.note == "Not started by the app yet"
+    edges = catalog.FLOWS["documents"].edges
+    assert not [e for e in edges if "documents_proposal" in (e.source, e.target)]
+    reviewers = [n.id for n in catalog.FLOWS["documents"].nodes if n.group == "Hiring panel"]
+    assert len(reviewers) == 7
+
+
+def test_the_list_serves_each_categorys_workflow(api: Api, admin: str) -> None:
+    body = api.get(AGENTS, token=admin).json()
+    flows = {category["key"]: category["flow"] for category in body["categories"]}
+    assert flows["test"] is None
+    finding = flows["finding"]
+    assert {"id": "browser_discovery", "kind": "agent", "label": "Website search"}.items() <= (
+        next(node for node in finding["nodes"] if node["id"] == "browser_discovery").items()
+    )
+    assert {"from": "sweep", "to": "posting_reader", "label": "then reads its postings"} in (
+        finding["edges"]
+    )
+    for key, flow in catalog.FLOWS.items():
+        assert len(flows[key]["nodes"]) == len(flow.nodes), key
+        assert [(e["from"], e["to"]) for e in flows[key]["edges"]] == [
+            (edge.source, edge.target) for edge in flow.edges
+        ]
+
+
+def test_the_web_fixture_of_the_workflows_is_what_the_list_serves(api: Api, admin: str) -> None:
+    fixture = json.loads(regen_agent_flows.FIXTURE.read_text(encoding="utf-8"))
+    stale = f"{regen_agent_flows.FIXTURE.name} is stale: run `{regen_agent_flows.COMMAND}`"
+    body = api.get(AGENTS, token=admin).json()
+    served = {
+        category["key"]: category["flow"]
+        for category in body["categories"]
+        if category["flow"] is not None
+    }
+    assert fixture["flows"] == served, stale
+    # The app's own agents: a test may register others from its own module.
+    items = [
+        {field: item[field] for field in regen_agent_flows.FIELDS}
+        for item in body["items"]
+        if item["module"].startswith("app.")
+    ]
+    assert fixture["agents"] == items, stale
+    registered = {name for name in catalog.load() if definitions.module_of(name).startswith("app.")}
+    assert [agent["name"] for agent in fixture["agents"]] == sorted(registered), stale
+    assert fixture == regen_agent_flows.document(), stale
+
+
+def test_the_starter_of_an_agent_its_package_misdescribes_is_its_own() -> None:
+    agents = catalog.load()
+    for name, sentence in catalog.STARTER_OF.items():
+        assert catalog.starter(agents[name]) == sentence, name
+        assert not DASH.search(sentence), name
+    assert catalog.starter(agents["posting_reader"]) != catalog.starter(agents["jobs_assess"])
+    assert "Assess" not in catalog.starter(agents["posting_reader"])
+    assert catalog.starter(agents["apply_followup"]) != catalog.starter(agents["apply_form"])
+    assert "two websites at once" in catalog.starter(agents["browser_discovery"])
+    for name in ("profile_titles", "profile_interpret"):
+        assert catalog.starter(agents[name]) != "Its own module, in code", name
 
 
 def test_only_an_admin_reaches_the_tab(
@@ -609,9 +730,12 @@ def test_a_version_saved_above_a_lowered_ceiling_runs_at_the_ceiling(
     assert save(api, admin, "echo", {"wall_time_s": ceiling}).status_code == 201
     # The code then shortens its longest agent: the ceiling comes down with it, and so do the
     # worker's job timeout and stale bound (worker.longest_agent_s).
-    longest = max(catalog.load().values(), key=lambda agent: agent.wall_time_s)
-    shorter = dataclasses.replace(longest, wall_time_s=definitions.ECHO.wall_time_s)
-    monkeypatch.setitem(definitions.AGENTS, longest.name, shorter)
+    # Every agent at the longest wall time (jobs J21: the web search shares the websites').
+    loaded = catalog.load().values()
+    top = max(agent.wall_time_s for agent in loaded)
+    for longest in [agent for agent in loaded if agent.wall_time_s == top]:
+        shorter = dataclasses.replace(longest, wall_time_s=definitions.ECHO.wall_time_s)
+        monkeypatch.setitem(definitions.AGENTS, longest.name, shorter)
     lowered = overrides.ceiling_s()
     assert definitions.ECHO.wall_time_s < lowered < ceiling
     timeouts = _watch_the_runs_clock(monkeypatch)
@@ -694,8 +818,8 @@ def test_every_agent_has_the_ceiling_of_the_job_that_runs_it() -> None:
         "apply_check": agents["apply_decide"] - margin,
         "apply_form": form_agent.APPLY_FORM.wall_time_s,  # the fill's form deadline
         "apply_answer": leases.LEASE_MAX_S["apply_fill"],  # the fill's browser lease
-        "browser_finder": sweep.BROWSER_SEARCH_MAX_S,  # the sweep's own bound
-        "browser_discovery": sweep.BROWSER_SEARCH_MAX_S,
+        "browser_discovery": sweep.BROWSER_SEARCH_MAX_S,  # the sweep's own bound
+        "web_discovery": sweep.BROWSER_SEARCH_MAX_S,  # J21: the same bound
         "profile_extract": engine.RUN_TIME.total_seconds(),  # the ingestion run's deadline
         "document_transcribe": engine.RUN_TIME.total_seconds(),
     }
@@ -718,6 +842,7 @@ def test_every_agent_has_the_ceiling_of_the_job_that_runs_it() -> None:
             "echo",
             "job_chat",
             "jobs_assess",
+            "jobs_match",
             "posting_reader",
             "profile_interpret",
             "profile_titles",
@@ -789,7 +914,7 @@ def test_a_raised_run_gets_its_own_job_bound_and_another_keeps_the_queues(
         return timeout(delay)
 
     async def fake_execute(
-        context: Any, run_id: uuid.UUID, *, wall_time_max_s: float | None = None
+        context: Any, run_id: uuid.UUID, *, wall_time_max_s: float | None = None, **_: Any
     ) -> RunStatus:
         capped.append(wall_time_max_s)
         return RunStatus.done
@@ -875,6 +1000,37 @@ def test_the_recent_runs_name_the_person_of_each_run_to_an_admin_only(
     assert "e2e-other@example.org" not in refused.text
 
 
+def test_a_stored_run_of_a_removed_agent_still_shows_and_the_tab_does_not_fail_on_it(
+    api: Api, admin: str, factory: sessionmaker[Session]
+) -> None:
+    """Browser B22 removed `browser_finder`: its runs stay in the database, the person's run
+    history lists and opens them, and the Agents tab no longer lists it nor fails on them."""
+    with factory() as db:
+        ada = db.scalars(sa.select(User.id).where(User.email == "e2e-admin@example.org")).one()
+    gone = new_run(factory, ada, data={"request": "0" * 32}, agent="browser_finder")
+    with factory() as db, db.begin():
+        db.execute(
+            sa.update(AgentRun)
+            .where(AgentRun.id == gone)
+            .values(status=RunStatus.done, started_at=now(), finished_at=now())
+        )
+    assert "browser_finder" not in catalog.load()
+    history = api.get("/api/agents/runs", token=admin)
+    assert history.status_code == 200, history.text
+    assert [(r["id"], r["agent"]) for r in history.json()["items"]] == [
+        (str(gone), "browser_finder")
+    ]
+    one = api.get(f"/api/agents/runs/{gone}", token=admin)
+    assert one.status_code == 200, one.text
+    assert (one.json()["agent"], one.json()["status"]) == ("browser_finder", "done")
+    listed = api.get(AGENTS, token=admin)
+    assert listed.status_code == 200, listed.text
+    assert "browser_finder" not in [item["name"] for item in listed.json()["items"]]
+    page = api.get(f"{AGENTS}/browser_finder", token=admin)
+    assert page.status_code == 404
+    assert page.json()["detail"] == "No agent has this name."
+
+
 def _run_echo(
     settings: Settings,
     factory: sessionmaker[Session],
@@ -930,7 +1086,14 @@ def test_the_next_run_uses_the_saved_version_and_records_it(
     # The page shows the run's numbers and version, and the options the runner built.
     page = api.get(f"{AGENTS}/echo", token=admin).json()
     shown = page["claude_code"]
-    for key in ("tools", "disallowed_tools", "permission_mode", "setting_sources", "max_turns"):
+    for key in (
+        "tools",
+        "disallowed_tools",
+        "permission_mode",
+        "setting_sources",
+        "max_turns",
+        "max_buffer_size",
+    ):
         assert shown[key] == getattr(options, key), key
     assert shown["allowed_tools"] == options.allowed_tools
     assert shown["strict_mcp_config"] is options.strict_mcp_config is True

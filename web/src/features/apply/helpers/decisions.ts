@@ -6,6 +6,9 @@
 import {
   cancelApplication,
   confirmSubmitted,
+  letAssistantApply,
+  notSentApplication,
+  notSentRetryApplication,
   rejectApplication,
   retryApplication,
   type Application,
@@ -30,6 +33,21 @@ export const DECISIONS = {
     sentence: "Nothing is sent.",
     confirm: "Cancel the application",
     call: cancelApplication,
+  },
+  // A24: after the assistant's first act on a send button the form may have reached the site.
+  cancelAfterSend: {
+    title: "Cancel this application?",
+    sentence:
+      "A send button was already clicked, so the site may have it. Nothing more is sent. Check the site or your mail afterwards.",
+    confirm: "Cancel the application",
+    call: cancelApplication,
+  },
+  notSent: {
+    title: "Mark this application as not sent?",
+    sentence:
+      "Only do this if you checked the site or your mail and found nothing. The application ends, the app never sends it by itself, and you can apply to this posting again.",
+    confirm: "It was not sent",
+    call: notSentApplication,
   },
   submitted: {
     title: "Mark this application as submitted?",
@@ -62,8 +80,64 @@ export const DECISIONS = {
     confirm: "Fill it again",
     call: retryApplication,
   },
+  // A25: the assistant stopped waiting for the person before any send button was clicked.
+  retryAsked: {
+    title: "Try again?",
+    sentence:
+      "The assistant starts again on the site, with what it asked you and your answers so far. It may ask you again.",
+    confirm: "Try again",
+    call: retryApplication,
+  },
+  // A25: the same, after a send button had been clicked before the assistant asked.
+  retryAskedAfterSend: {
+    title: "Try again?",
+    sentence:
+      "The assistant starts again on the site, with what it asked you and your answers so far. A send button had been clicked before, so if that went through, the company may receive two applications.",
+    confirm: "Try again",
+    call: retryApplication,
+  },
+  // A36: the same two retries behind the Resume of a stop at a sign in or an account page.
+  resumeAsked: {
+    title: "Resume?",
+    sentence:
+      "The assistant opens the site again and waits for you to sign in or create the account, with what it asked you and your answers so far. You can watch it in the browser.",
+    confirm: "Resume",
+    call: retryApplication,
+  },
+  resumeAskedAfterSend: {
+    title: "Resume?",
+    sentence:
+      "The assistant opens the site again and waits for you to sign in or create the account, with what it asked you and your answers so far. A send button had been clicked before, so if that went through, the company may receive two applications.",
+    confirm: "Resume",
+    call: retryApplication,
+  },
 } satisfies Record<
   string,
   Confirmation & { call: (applicationId: string) => Promise<Application> }
 >;
 export type DecisionKind = keyof typeof DECISIONS;
+
+/**
+ * A30: the decisions of one click, with no dialog: the sentences beside the button say what it
+ * does ("It was not sent, try again", once the assistant reported that it sent nothing, or
+ * waited at a sign in or account page before it filled anything).
+ */
+export const ONE_CLICK = {
+  notSentRetry: notSentRetryApplication,
+  // A37: "Let the assistant apply", one click: the sentence beside the button says what follows.
+  assistant: letAssistantApply,
+} as const;
+export type Decided = DecisionKind | keyof typeof ONE_CLICK;
+
+/** The call of a decision; the one click names the run the page showed (`arm`), never none. */
+export const callOf =
+  (kind: Decided, arm?: number | null) =>
+  (applicationId: string): Promise<Application> => {
+    if (kind === "assistant") return ONE_CLICK.assistant(applicationId);
+    if (kind !== "notSentRetry") return DECISIONS[kind].call(applicationId);
+    return typeof arm === "number"
+      ? ONE_CLICK[kind](applicationId, arm)
+      : Promise.reject(
+          new Error("The page has not read this application yet."),
+        );
+  };

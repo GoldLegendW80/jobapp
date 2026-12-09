@@ -47,6 +47,16 @@ export function makeJob(
     file_count: 0,
     created_at: "2026-10-09T08:00:00Z",
     updated_at: "2026-10-09T08:00:00Z",
+    outside_criteria: [],
+    list_url: null,
+    page_given_up: false,
+    page_walled: false,
+    page_elsewhere: false,
+    languages: null,
+    languages_missing: [],
+    match_career: null,
+    match_culture: null,
+    blend: null,
     ...overrides,
   };
 }
@@ -95,7 +105,9 @@ function histogram(rows: JobListItem[]) {
 
 /**
  * A fake GET /api/jobs over `rows`: status, type, q (substring of company or title), company,
- * fit range and found dates filter; the cursor is the offset. Every request's query is recorded.
+ * fit range, found dates, criteria (within: no badge, outside: a badge) and listing (only: seen
+ * in a list, without: its page read) filter; the cursor is the offset. Every request's query is
+ * recorded.
  */
 export function fakeJobsApi(
   rows: JobListItem[],
@@ -122,8 +134,17 @@ export function fakeJobsApi(
       const fitMax = params.get("fit_max");
       const from = params.get("found_from");
       const to = params.get("found_to");
+      const places = params.getAll("place").map((p) => p.toLowerCase());
+      const criteria = params.get("criteria");
+      const listing = params.get("listing");
       const base = state.rows.filter(
         (row) =>
+          (listing !== "only" || row.list_url !== null) &&
+          (listing !== "without" || row.list_url === null) &&
+          (criteria !== "within" || !row.outside_criteria.length) &&
+          (criteria !== "outside" || row.outside_criteria.length > 0) &&
+          (!places.length ||
+            places.some((p) => row.location.toLowerCase().includes(p))) &&
           (!types.length || types.includes(row.contract_type)) &&
           (!q || `${row.company} ${row.title}`.toLowerCase().includes(q)) &&
           (!company || row.company.toLowerCase().includes(company)) &&

@@ -12,6 +12,10 @@ proxy must refuse it for the address alone), and counts the UDP datagrams that r
 /count/<key> counts the requests of each key, which GET /counts answers: the off list host of the
 allow list tests (a navigation browserd stops never reaches it).
 
+Browser B28 (api/tests/browser/test_b28_web_fetch_container.py), web_fetch's bounds: GET
+/b28/endless answers an HTML body with no length that goes on to 64 MB unless the reader hangs up,
+and GET /b28/bomb 64 MB of zeros in about 64 KB of gzip (`Content-Encoding: gzip`).
+
 Jobs J15 (j15/, an invented job website, reached as http://jobs.example-robotics.test:8080/j15/
 through the service's alias): GET /j15/search answers results only for the words "engineer" in
 Paris, the relevant posting on their second page alone; every request under /j15/ is logged with
@@ -72,6 +76,13 @@ request is refused), makes the next request of that start page, and only that on
 LinkedIn's security check (b10/linkedin/checkpoint/challenge/) or its sign in page in place (a
 website search refuses every redirect); any other value clears it. Every other request of the
 start page answers as before.
+
+Apply A33 (api/tests/browser/test_a33_native.py): an aggregator's click redirect, GET
+/api/v1/go/<slug> on any host, answers 302 to the address A33_GO keeps for that slug, as the
+aggregator of 2026-11-30 does (the destination comes from its table, never from the request): the
+employer's invented form on the other host `elsewhere` (a33/form.html), or what a guard refuses
+(the app's own service `client`, a private address, a `file:` address, an off list host whose
+requests are counted). Any other slug answers 410.
 """
 
 import http.server
@@ -83,6 +94,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import zlib
 
 ROOT = sys.argv[1]
 SEARCH_WORD = re.compile(r"[a-z0-9]{1,40}")
@@ -125,6 +137,13 @@ B20_SEEN = threading.Condition(J15_LOCK)  # a request logged on a B20 host
 B20_PERSON = threading.Event()  # GET /b20/person: the sign in page's own submit goes
 B20_ATS = "http://ats.b20-hire.test:8080/example-robotics/jobs/42"
 B20_JOB = re.compile(r"/jobs/([0-9]{1,3})")
+A33_GO = {
+    "a33-robot-arm-engineer": "http://elsewhere:8080/a33/form.html?utm_source=jobboard.example",
+    "a33-app": "http://client:8080/",
+    "a33-private": "http://10.0.0.1:8080/",
+    "a33-file": "file:///etc/passwd",
+    "a33-off-list": "http://elsewhere:8080/count/a33-hop",
+}
 # Browser B21 (see the doc): the VIE website's stand in, its addresses and their files.
 B21_HOST = "mon-vie-via.businessfrance.test"
 B21_PAGES = {
@@ -236,12 +255,37 @@ def count_datagrams() -> None:
         DATAGRAMS["count"] += 1
 
 
+B28_BOMB: list = []
+
+
+def b28_bomb() -> bytes:
+    """64 MB of zeros as gzip, made once."""
+    if not B28_BOMB:
+        packer = zlib.compressobj(9, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+        zeros = bytes(1_048_576)
+        parts = [packer.compress(zeros) for _ in range(64)]
+        B28_BOMB.append(b"".join([*parts, packer.flush()]))
+    return B28_BOMB[0]
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
 
     def log_message(self, *args):
         pass
+
+    def b28_endless(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()  # no length: the body ends when the connection does
+        chunk = b"<p>" + b"x" * 65_530 + b"</p>"
+        try:
+            for _ in range(1024):  # 64 MB at most, this server's own bound
+                self.wfile.write(chunk)
+        except OSError:  # the reader hung up
+            pass
+        self.close_connection = True
 
     def send(self, body, ctype="application/json"):
         data = body.encode()
@@ -589,8 +633,30 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send("<title>Elsewhere</title><p>Elsewhere</p>", "text/html")
         if url.path == "/counts":
             return self.send(json.dumps(COUNTS))
+        if url.path == "/b28/endless":
+            return self.b28_endless()
+        if url.path == "/b28/bomb":
+            data = b28_bomb()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return None
         if url.path == "/udp":
             return self.send(json.dumps(DATAGRAMS))
+        if url.path.startswith("/api/v1/go/"):  # A33: an aggregator's click redirect
+            to = A33_GO.get(url.path[len("/api/v1/go/") :])
+            if to is None:
+                return self.send_error(410)
+            self.send_response(302)
+            self.send_header("Location", to)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer-when-downgrade")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
         if url.path == "/redirect":  # a server side 302 (browser B5's allow list test)
             self.send_response(302)
             self.send_header("Location", query.get("to", ["/"])[0])

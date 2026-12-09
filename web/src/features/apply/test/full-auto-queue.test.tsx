@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeAnswer } from "@/test/apply";
@@ -41,7 +42,7 @@ describe("Full auto in the review queue", () => {
       name: /Robotics Engineer 1/,
     });
     expect(card).toHaveTextContent(
-      "A rehearsal ran: the form was filled and checked. Nothing was sent.",
+      "The form was filled and checked, and nothing was sent.",
     );
     within(card).getByRole("img", { name: "The form before the click" });
     const question = within(card).getByRole("region", {
@@ -91,9 +92,7 @@ describe("Full auto in the review queue", () => {
     await user.click(
       within(card).getByRole("button", { name: "No, something is wrong" }),
     );
-    await screen.findByText(
-      "Noted. Nothing was sent, and your next Like is a rehearsal again.",
-    );
+    await screen.findByText("Noted. Nothing was sent.");
     expect(api.rehearsals).toEqual([{ id: item.id, answer: "no" }]);
     expect(api.approves).toEqual([]);
     await screen.findByText(/Your queue is empty/);
@@ -153,16 +152,53 @@ describe("Full auto in the review queue", () => {
 
     await user.click(cancels[0]!);
     const dialog = screen.getByRole("alertdialog");
-    expect(dialog).toHaveTextContent("The hold stops and nothing is sent.");
+    expect(dialog).toHaveTextContent(
+      "Nothing is sent if the app has not started submitting.",
+    );
     await user.click(
       within(dialog).getByRole("button", { name: "Cancel the application" }),
     );
-    await screen.findByText("Cancelled during the hold. Nothing was sent.");
+    await screen.findByText("Cancelled. Nothing was sent.");
     expect(api.cancels).toEqual([item.id]);
     await screen.findByText(/Your queue is empty/);
   });
 
-  it("shows the server's word when a Cancel comes too late", async () => {
+  it("says it may have been sent when the submit started before the Cancel", async () => {
+    const item = queueItem(1, "held", {
+      mode: "full_auto",
+      hold_until: SERVER_NOW,
+    });
+    const api = fakeQueue([item]);
+    api.now = SERVER_NOW;
+    const said = vi.spyOn(toast, "success");
+    const user = userEvent.setup();
+    renderApp(PATH);
+    const card = await screen.findByRole("article", {
+      name: /Robotics Engineer 1/,
+    });
+    await user.click(
+      within(card).getByRole("button", { name: "Cancel application" }),
+    );
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "If it already started, your Cancel stops it, but the site may already have the application.",
+    );
+    // The submit lease armed before the page's next read: the api answers `submit_unknown`.
+    api.items = api.items.map((one) =>
+      one.id === item.id ? { ...one, state: "submitting" } : one,
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Cancel the application" }),
+    );
+    await screen.findByText(
+      "Stopped. It may have been sent: check the site or your mail.",
+    );
+    expect(api.cancels).toEqual([item.id]);
+    expect(said).not.toHaveBeenCalledWith("Cancelled. Nothing was sent.");
+    said.mockRestore();
+  });
+
+  it("shows the server's word when the application already ended", async () => {
     const item = queueItem(1, "held", {
       mode: "full_auto",
       hold_until: SERVER_NOW,
@@ -179,7 +215,7 @@ describe("Full auto in the review queue", () => {
       name: /Robotics Engineer 1/,
     });
     expect(card).toHaveTextContent(
-      "The hold has ended: the app checks everything once more, then submits.",
+      "Full auto checks everything once more, then submits it now.",
     );
     await user.click(
       within(card).getByRole("button", { name: "Cancel application" }),
@@ -291,7 +327,7 @@ describe("Full auto in the review queue", () => {
       name: "Full auto today",
     });
     expect(today).toHaveTextContent(
-      "2 submitted, 1 held, 7 sent to you for review.",
+      "2 submitted, 1 being sent, 7 sent to you for review.",
     );
     const why = within(today).getByRole("list", {
       name: "Why they were sent to you",
@@ -344,7 +380,7 @@ describe("Full auto in the review queue", () => {
       name: /Robotics Engineer 1/,
     });
     expect(card).toHaveTextContent(
-      "Full auto: filled. The app checks it now, then holds it so you can cancel.",
+      "Full auto: filled. The app checks it now, then sends it. You can cancel until it is sent.",
     );
     expect(
       within(card).queryByRole("button", { name: "Approve and submit" }),

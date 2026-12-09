@@ -19,7 +19,6 @@ export const generationBriefSchema = z.object({
 export type GenerationBrief = z.infer<typeof generationBriefSchema>;
 
 export const postingDocumentSchema = documentSchema.extend({
-  approved: z.number().nullable(),
   sent: z.array(z.number()),
   generation: generationBriefSchema.nullable(),
   /** The hiring panel is reviewing or rebuilding it (D29): a CV's letter follows its end. */

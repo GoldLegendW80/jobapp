@@ -82,7 +82,10 @@ describe("account page", () => {
     account();
     const { location, user } = await (async () => {
       const utils = renderApp("/");
-      await screen.findByRole("heading", { level: 1, name: "Jobs" });
+      await screen.findByRole("heading", {
+        level: 1,
+        name: /^Welcome back/,
+      });
       return { ...utils, user: userEvent.setup() };
     })();
     await user.click(
@@ -105,6 +108,19 @@ describe("account page", () => {
       "Websites you are signed in to",
       "Other keys",
     ]);
+    // The cards sit in three groups: the assistants, signing in, the connected services.
+    for (const [group, first] of [
+      ["Your assistants", "Model access"],
+      ["Signing in", "Profile name"],
+      ["Connected services", "Gmail"],
+    ] as const) {
+      expect(
+        within(screen.getByRole("group", { name: group })).getAllByRole(
+          "heading",
+          { level: 2 },
+        )[0],
+      ).toHaveTextContent(first);
+    }
     // No LinkedIn switch, search words or session of its own on the page any more.
     expect(screen.queryByRole("region", { name: "LinkedIn" })).toBeNull();
     expect(screen.queryByLabelText("Search words")).toBeNull();

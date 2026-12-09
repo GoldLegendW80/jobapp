@@ -5,8 +5,11 @@
  * and a reason without one gets a label here.
  * No dashes as separators.
  */
-import type { Approval } from "../api/apply-api";
+import type { Approval, CancelResult } from "../api/apply-api";
+import { agentAsked, agentWaits, showsAsk } from "./agent-wait";
+import { cancelKindOf } from "./apply-section-rules";
 import { blockingFields, documentLine } from "./apply-state";
+import { DECISIONS, type Confirmation } from "./decisions";
 import type {
   DocumentCheck,
   Queue,
@@ -29,6 +32,7 @@ const WAITING = new Set([
 /** The item waits for the person (a Full auto rehearsal waits for its answer); the api lists these first. */
 export const isWaiting = (item: QueueItem) =>
   (WAITING.has(item.state) && !isDeciding(item)) ||
+  agentWaits(item) ||
   item.rehearsal === true ||
   (item.mode === "manual" && item.needs === "session_ended");
 
@@ -68,10 +72,10 @@ export function queuePoll(
   return Number.isFinite(next) ? next : false;
 }
 
-/** The form is filled and its answers can be read and corrected. */
+/** The form is filled and its answers can be read and corrected (not the apply agent's wait, A25). */
 export const isReviewable = (item: QueueItem) =>
   (item.state === "ready" && !isDeciding(item)) ||
-  item.state === "needs_person";
+  (item.state === "needs_person" && !showsAsk(item));
 
 /**
  * An item "Approve all ready" may name (owner, 2026-11-05): a Review first form filled and
@@ -120,12 +124,53 @@ export const OTHER_LEFT_OUT = "It was not approved: open it to see why.";
 /** Reject is the api's for a filled form not yet approved. */
 export const canReject = isReviewable;
 
-/** Cancel stops an item under way before any click (a held one has the countdown's Cancel). */
-export const canCancel = (item: QueueItem) =>
-  item.mode !== "manual" &&
-  (["queued", "filling", "approved", "held"].includes(item.state) ||
-    isDeciding(item)) &&
-  !isHeld(item);
+/** Cancel stops an item at any moment before an end (a held one has the countdown's Cancel). */
+export const canCancel = (item: QueueItem) => {
+  const kind = cancelKindOf(item);
+  return (kind === "cancel" || kind === "cancelAfterSend") && !isHeld(item);
+};
+
+/** "It was not sent": the person's own word ends an item the app could not confirm. */
+export const canSayNotSent = (item: QueueItem) =>
+  cancelKindOf(item) === "notSent";
+
+const CANCEL: Confirmation = {
+  title: "Cancel this application?",
+  sentence: "Nothing is sent, and it leaves the queue.",
+  confirm: "Cancel the application",
+};
+
+/** What the card's Cancel asks: once the assistant acted on a send button, that it may be sent. */
+export const cancelAsk = (item: QueueItem, afterSend = false): Confirmation =>
+  cancelKindOf(item, afterSend) === "cancelAfterSend"
+    ? DECISIONS.cancelAfterSend
+    : CANCEL;
+
+/** Cancel all on the Under way section (A24): each item there that its own Cancel stops. */
+export const cancelAllOf = (items: readonly QueueItem[]) =>
+  items.filter((item) => {
+    const kind = cancelKindOf(item);
+    return kind === "cancel" || kind === "cancelAfterSend";
+  });
+
+/** At least this many: one item has its own Cancel. */
+export const CANCEL_ALL_FROM = 2;
+
+/** "Example Robotics, Data engineer: cancelled, nothing was sent." for one result of Cancel all. */
+export function cancelResultLine(
+  item: { company: string; title: string },
+  result: CancelResult,
+): string {
+  const who = `${item.company}, ${item.title}`;
+  if (!result.stopped)
+    return `${who}: not cancelled. ${result.detail ?? OTHER_NOT_CANCELLED}`;
+  return result.state === "submit_unknown"
+    ? `${who}: stopped, but it may have been sent. Check the site or your mail.`
+    : `${who}: cancelled, nothing was sent.`;
+}
+
+/** A refusal of Cancel all the api sent without a sentence. */
+export const OTHER_NOT_CANCELLED = "Open it to see where it stands.";
 
 /**
  * What the posting's page shows and the card does not: the live view, the run report and the
@@ -139,9 +184,12 @@ export const needsPostingPage = (item: QueueItem) =>
 export const canConfirmSubmitted = (item: QueueItem) =>
   item.state === "submit_unknown";
 
-/** "Try again" after the click, as on the posting's page: a new approval, never the same one. */
+/** "Try again" after the click, as on the posting's page: a new approval, never the same one; and
+ * once the assistant stopped waiting for the person (A25). */
 export const canRetry = (item: QueueItem) =>
-  item.state === "submit_unknown" || item.state === "refused_by_site";
+  item.state === "submit_unknown" ||
+  item.state === "refused_by_site" ||
+  agentAsked(item);
 
 const FITS: Record<string, string> = {
   one_page: "fits on one page",
@@ -152,10 +200,26 @@ const FITS: Record<string, string> = {
 export const needsLook = (check: DocumentCheck) =>
   check.fit !== "one_page" || check.corrections > 0;
 
-/** "CV version 3: fits on one page", "Letter version 2: runs over one page, 1 correction to look at". */
-export function checkLine(kind: string, check: DocumentCheck): string {
+/**
+ * Only Review first asks the person to look at the documents before approving: in Full auto and
+ * one click Apply the Like or the click is the approval of them as they are (owner, 2026-11-09).
+ * And only while there is something to approve: a filled form waiting for it (A32, owner
+ * 2026-11-30: no sentence asks for an approval the person cannot give).
+ */
+export const asksDocumentLook = (item: QueueItem) =>
+  item.mode === "review" && item.state === "ready";
+
+/**
+ * "CV version 3: fits on one page", "Letter version 2: runs over one page, 1 correction to look
+ * at"; without `toLookAt`, the corrections are left out.
+ */
+export function checkLine(
+  kind: string,
+  check: DocumentCheck,
+  toLookAt = true,
+): string {
   const parts = [FITS[check.fit ?? ""] ?? "page not checked yet"];
-  if (check.corrections > 0) {
+  if (toLookAt && check.corrections > 0) {
     parts.push(
       check.corrections === 1
         ? "1 correction to look at"

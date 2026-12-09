@@ -1,6 +1,6 @@
 """Issue #485: a proposal through the documents api, two e2e people. Read, edited by hand (a
 version each save, notes computed, never refused for what it says, the hard limits 422),
-restored and approved like any document; listed with its posting's documents; refused where
+restored like any document; listed with its posting's documents; refused where
 only a CV and a letter make sense (the template and language switch, "Render", the template
 thumbnail, "Write now", the chat); and B's proposal answers 404 to A everywhere."""
 
@@ -99,7 +99,7 @@ def test_a_proposal_is_read_and_listed_with_its_postings_documents(
     assert only["id"] == str(alex["document"])
     assert only["kind"] == "proposal"
     assert only["generation"]["status"] == "waiting"
-    assert only["generation"]["wait_reason"] == "consent"
+    assert only["generation"]["wait_reason"] == "credential"  # no consent is asked
 
 
 def test_a_hand_edit_makes_a_version_with_its_notes_and_queues_no_render(
@@ -131,9 +131,7 @@ def test_a_hand_edit_makes_a_version_with_its_notes_and_queues_no_render(
     assert all(not v["has_pdf"] for v in listed)
 
 
-def test_a_restore_makes_a_version_and_an_approval_marks_one(
-    api: Api, alex: dict[str, Any], queue: RecordingQueue
-) -> None:
+def test_a_restore_makes_a_version(api: Api, alex: dict[str, Any], queue: RecordingQueue) -> None:
     revision = _read(api, alex)["draft_revision"]
     first = _save(api, alex, {"to": CONTACT, "subject": "One", "body": BODY}, revision).json()
     second = _save(
@@ -147,11 +145,6 @@ def test_a_restore_makes_a_version_and_an_approval_marks_one(
     assert restored.json()["latest"]["number"] == 3
     assert restored.json()["latest"]["origin"] == "restored"
     assert second["latest"]["number"] == 2
-    approved = api.post(
-        f"/api/documents/{alex['document']}/versions/3/approve", token=alex["token"]
-    )
-    assert approved.status_code == 200, approved.text
-    assert approved.json()["approved_at"] is not None
     assert queue.jobs == []
 
 

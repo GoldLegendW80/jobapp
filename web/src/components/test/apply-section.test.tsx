@@ -220,6 +220,57 @@ describe("starting", () => {
     expect(api.started).toBe(0);
   });
 
+  it("says the person's other application to the same company with the click's answer, and goes on (A28)", async () => {
+    const api = fakeApply({ application: null });
+    api.startWarnings = [
+      {
+        code: "same_company",
+        sentence:
+          "You also apply to Example Robotics SA with Ingénieur Robotique.",
+      },
+      { code: "never_apply_role", sentence: "Your rules exclude this role." },
+    ];
+    const { user, section } = await openSection();
+    await user.click(
+      await within(section).findByRole("button", { name: "Apply" }),
+    );
+    const said = await within(section).findByRole("list", {
+      name: "Your other applications to this company",
+    });
+    expect(
+      within(said)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
+      "You also apply to Example Robotics SA with Ingénieur Robotique.",
+    ]);
+    // A sentence, never a stop: the application started and nothing asks for a confirmation.
+    expect(api.started).toBe(1);
+    expect(
+      await within(section).findByText(/Waiting for a browser/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(section).not.toHaveTextContent("Your rules exclude this role.");
+    expect(said.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("says nothing of other applications when the click's answer names none", async () => {
+    const api = fakeApply({ application: null });
+    const { user, section } = await openSection();
+    await user.click(
+      await within(section).findByRole("button", { name: "Apply" }),
+    );
+    expect(
+      await within(section).findByText(/Waiting for a browser/),
+    ).toBeInTheDocument();
+    expect(api.started).toBe(1);
+    expect(
+      within(section).queryByRole("list", {
+        name: "Your other applications to this company",
+      }),
+    ).toBeNull();
+  });
+
   it("comes back to a fill in progress and follows it to the review", async () => {
     const api = fakeApply({
       application: fakeApplication("filling"),
@@ -257,6 +308,42 @@ describe("a retry and a wait", () => {
     });
     expect(slot).not.toHaveTextContent("The browser starts soon.");
     expect(within(section).getByText(/tries again later/)).toBeInTheDocument();
+  });
+
+  it("offers Let the assistant apply when the api says the form was left empty (A37), and one click hands it over", async () => {
+    const api = fakeApply({
+      application: fakeApplication("needs_person", {
+        needs: "submit_not_designated",
+        offers_assistant: true,
+      }),
+    });
+    const { section } = await openSection();
+    const button = await within(section).findByRole("button", {
+      name: "Let the assistant apply",
+    });
+    expect(button).toHaveAccessibleDescription(/nothing is sent before you do/);
+    await userEvent.click(button);
+    await waitFor(() => {
+      expect(api.decisions).toEqual(["assistant"]);
+    });
+    expect(api.decisionBodies).toEqual([null]);
+  });
+
+  it("does not offer it when the api does not (a fill that put something in the form)", async () => {
+    fakeApply({
+      application: fakeApplication("needs_person", {
+        needs: "submit_not_designated",
+      }),
+    });
+    const { section } = await openSection();
+    expect(
+      await within(section).findByText(/Your application/),
+    ).toBeInTheDocument();
+    expect(
+      within(section).queryByRole("button", {
+        name: "Let the assistant apply",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("follows the run once the person took the step in the live view", async () => {
@@ -583,7 +670,7 @@ describe("the destructive buttons", () => {
     ],
     [
       "submit_unknown",
-      "It was submitted",
+      "It was sent",
       "Mark this application as submitted?",
       "It cannot be undone, and the app will refuse another application for this posting.",
     ],
@@ -592,6 +679,18 @@ describe("the destructive buttons", () => {
       "Try again",
       "Fill and approve again?",
       "the company may receive two applications",
+    ],
+    [
+      "submit_unknown",
+      "It was not sent",
+      "Mark this application as not sent?",
+      "Only do this if you checked the site or your mail and found nothing.",
+    ],
+    [
+      "refused_by_site",
+      "Cancel application",
+      "Cancel this application?",
+      "Nothing is sent.",
     ],
   ])(
     "%s: %s opens a confirmation with its own sentence and sends nothing until it is confirmed",
@@ -624,6 +723,26 @@ describe("the destructive buttons", () => {
       expect(api.decisions).toEqual([]);
     },
   );
+
+  it("ends an application the app could not confirm on the person's word that it was not sent", async () => {
+    const api = fakeApply({
+      application: fakeApplication("submit_unknown", { mode: "direct" }),
+      answers: filled().slice(0, 2),
+    });
+    const { user, section } = await openSection();
+    await user.click(
+      await within(section).findByRole("button", { name: "It was not sent" }),
+    );
+    await confirm(user, "It was not sent");
+    await waitFor(() => {
+      expect(api.decisions).toEqual(["not-sent"]);
+    });
+    expect(
+      await within(section).findByText(
+        "You said it was not sent, so it ended. The app does not send it again by itself: apply again if you want to.",
+      ),
+    ).toBeInTheDocument();
+  });
 
   it("reads the application again when a decision is refused, and shows where it stands", async () => {
     const api = fakeApply({
@@ -879,20 +998,23 @@ describe("a failing refresh", () => {
     ).toBeVisible();
   });
 
-  it("asks for the documents consent with a link, and writes nothing before", async () => {
+  it("asks for a model credential with a link, and asks no consent", async () => {
     fakeApply({
       application: fakeApplication("queued", {
         mode: "direct",
-        needs: "documents:consent",
+        needs: "documents:credential",
       }),
     });
     const { section } = await openSection();
     expect(
-      await within(section).findByText(/nothing is written before\.$/),
+      await within(section).findByText(
+        /Add a model credential in your account first\.$/,
+      ),
     ).toBeVisible();
     expect(
-      within(section).getByRole("link", { name: "Open your CVs" }),
-    ).toHaveAttribute("href", "/profile#your-cv");
+      within(section).getByRole("link", { name: "Open your account" }),
+    ).toHaveAttribute("href", "/account");
+    expect(within(section).queryByText(/Confirm what is sent/)).toBeNull();
   });
 
   it("says plainly that a writer failed and nothing was sent", async () => {
@@ -957,7 +1079,7 @@ describe("after the click", () => {
     ).toBeNull();
   });
 
-  it("offers It was submitted and Try again when the outcome is unknown", async () => {
+  it("offers It was sent and Try again when the outcome is unknown", async () => {
     const api = fakeApply({
       application: fakeApplication("submit_unknown"),
       answers: filled().slice(0, 2),
@@ -970,7 +1092,7 @@ describe("after the click", () => {
       within(section).getByRole("button", { name: "Try again" }),
     ).toBeInTheDocument();
     await user.click(
-      within(section).getByRole("button", { name: "It was submitted" }),
+      within(section).getByRole("button", { name: "It was sent" }),
     );
     expect(api.decisions).toEqual([]);
     await confirm(user, "Mark as submitted");
@@ -1108,16 +1230,17 @@ describe("Full auto's hold on the job page", () => {
     expect(document.body.textContent).not.toMatch(SEPARATOR);
   });
 
-  it("offers Reject, not Cancel, on a Review first form waiting for the approval", async () => {
+  it("offers Reject and Cancel on a Review first form waiting for the approval", async () => {
     fakeApply({
       application: fakeApplication("ready"),
       answers: filled().slice(0, 2),
     });
     const { section } = await openSection();
     await within(section).findByRole("button", { name: "Reject" });
+    // A24 (owner, 2026-11-26): Cancel at any moment before an end.
     expect(
-      within(section).queryByRole("button", { name: "Cancel application" }),
-    ).toBeNull();
+      within(section).getAllByRole("button", { name: "Cancel application" }),
+    ).toHaveLength(1);
   });
 
   it("counts the hold down on the server's clock, with one Cancel that stops it", async () => {
@@ -1149,11 +1272,14 @@ describe("the submit lease on the job page", () => {
   const SUBMITS =
     "The assistant fills the form again with your approved answers, then submits it.";
   const REHEARSES =
-    "A rehearsal: the assistant fills the form again with your approved answers, then stops without submitting it.";
+    "A trial run: the assistant fills the form again with your approved answers, then stops without submitting it.";
   const WAITS =
-    "Waiting for your browser. The app spaces out submissions to the same site, so this one may wait its turn.";
+    "Your browser starts soon. Then you can watch the assistant send the form here.";
+  const SENDS = "Sending the form. Its result shows here once the app has it.";
+  const PACED =
+    "Waiting for its turn. The app spaces out submissions to the same site, so this one waits a little.";
   const HOLD_WAITS =
-    "After the hold, you can watch the assistant fill the form again here.";
+    "In a moment, you can watch the assistant fill the form again here.";
   /** Another application of the person, approved or held too. */
   const OTHER_APP = "00000000-0000-4000-9000-0000000000a2";
 
@@ -1238,32 +1364,55 @@ describe("the submit lease on the job page", () => {
     },
   );
 
-  it("follows the lease after the click, with nothing left to cancel", async () => {
+  it("follows the lease after the click, and its Cancel says the site may have it", async () => {
     const opened = fakeScreens();
-    fakeApply({
+    const api = fakeApply({
       application: fakeApplication("submitting"),
       answers: filled(),
     });
     holding(APP_ID);
-    const { section } = await openSection();
+    const { user, section } = await openSection();
     await connected(opened);
     const live = await watching(section);
     expect(within(live).getByRole("status")).toHaveTextContent(SUBMITS);
-    for (const name of ["Use the browser myself", "Cancel application"]) {
-      expect(within(section).queryByRole("button", { name })).toBeNull();
+    expect(
+      within(section).queryByRole("button", { name: "Use the browser myself" }),
+    ).toBeNull();
+    await user.click(
+      within(section).getByRole("button", { name: "Cancel application" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "A send button was already clicked, so the site may have it.",
+    );
+    expect(dialog.textContent).not.toMatch(SEPARATOR);
+    await confirm(user, "Cancel the application");
+    await waitFor(() => {
+      expect(api.decisions).toEqual(["cancel"]);
+    });
+    expect(
+      await within(section).findByText(
+        "You stopped it after a send button had been clicked. Check the site or your mail.",
+      ),
+    ).toBeInTheDocument();
+    for (const name of ["It was sent", "It was not sent", "Try again"]) {
+      expect(within(section).getByRole("button", { name })).toBeEnabled();
     }
   });
 
-  it.each(["approved", "submitting"])(
+  it.each([
+    ["approved", WAITS],
+    ["submitting", SENDS],
+  ])(
     "shows only its own submit lease while %s, never another application's",
-    async (state) => {
+    async (state, waits) => {
       const opened = fakeScreens();
       fakeApply({ application: fakeApplication(state), answers: filled() });
       holding(OTHER_APP);
       const { section, client } = await openSection();
       await read(client);
       expect(within(section).getByTestId("live-view-slot")).toHaveTextContent(
-        WAITS,
+        waits,
       );
       expect(opened).toHaveLength(0);
 
@@ -1295,6 +1444,93 @@ describe("the submit lease on the job page", () => {
     ).toBeEnabled();
   });
 
+  it.each([
+    ["host_pace", PACED],
+    [
+      "browser_queue",
+      "Waiting for the browser, which is busy with another task. The live view shows here once it is free.",
+    ],
+    [
+      "browser_unavailable",
+      "The browser cannot be reached just now. The app tries again by itself.",
+    ],
+    [null, WAITS],
+  ])(
+    "says what an approved form waits for from its needs (%s)",
+    async (needs, sentence) => {
+      fakeApply({
+        application: fakeApplication("approved", { needs }),
+        answers: filled(),
+      });
+      const { section, client } = await openSection();
+      await read(client);
+      const slot = await within(section).findByTestId("live-view-slot");
+      expect(slot).toHaveTextContent(sentence);
+      expect(slot.textContent.includes("spaces out")).toBe(
+        needs === "host_pace",
+      );
+    },
+  );
+
+  it.each([
+    [
+      "One click Apply's agent after its first send act",
+      fakeApplication("submitting", { mode: "direct" }),
+      "apply_agent",
+      "The assistant is sending the form. It may still fill a step or two first.",
+    ],
+    [
+      "Review first's agent while it fills",
+      fakeApplication("filling", { mode: "review" }),
+      "apply_review",
+      "The assistant is filling the form. Then you check what it filled and confirm.",
+    ],
+  ])(
+    "shows %s with Use the browser myself, never the wait",
+    async (_, application, purpose, sentence) => {
+      const opened = fakeScreens();
+      fakeApply({ application, answers: filled() });
+      holding(APP_ID, purpose);
+      const { section } = await openSection();
+      const view = await connected(opened);
+      const live = await watching(section);
+      expect(within(live).getByRole("status")).toHaveTextContent(sentence);
+      expect(view.screen.viewOnly).toBe(true);
+      expect(
+        within(section).getByRole("button", {
+          name: "Use the browser myself",
+        }),
+      ).toBeEnabled();
+      expect(section.textContent).not.toMatch(/spaces out|Its result shows/);
+      expect(section.textContent).not.toMatch(SEPARATOR);
+    },
+  );
+
+  it.each(["approved", "submitting"])(
+    "shows Review first's agent watch only once the person confirmed (%s)",
+    async (state) => {
+      const opened = fakeScreens();
+      fakeApply({
+        application: fakeApplication(state, { mode: "review" }),
+        answers: filled(),
+      });
+      holding(APP_ID, "apply_review");
+      const { section } = await openSection();
+      const view = await connected(opened);
+      const live = await watching(section);
+      expect(within(live).getByRole("status")).toHaveTextContent(
+        "The app sends the form you confirmed. The assistant then reads the site's answer.",
+      );
+      expect(view.screen.viewOnly).toBe(true);
+      for (const name of ["Use the browser myself", "Keyboard"]) {
+        expect(within(section).queryByRole("button", { name })).toBeNull();
+      }
+      expect(
+        within(section).queryByLabelText("Type into your browser"),
+      ).toBeNull();
+    },
+  );
+
   it("shows a held item's own lease after its hold, never another application's", async () => {
     const opened = fakeScreens();
     const api = fakeApply({
@@ -1308,7 +1544,9 @@ describe("the submit lease on the job page", () => {
     holding(OTHER_APP);
     const { section, client } = await openSection();
     expect(
-      await within(section).findByText(/The hold has ended/),
+      await within(section).findByText(
+        /checks everything once more, then submits it now/,
+      ),
     ).toBeInTheDocument();
     await read(client);
     expect(within(section).getByTestId("live-view-slot")).toHaveTextContent(

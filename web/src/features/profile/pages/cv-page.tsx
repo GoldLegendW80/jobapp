@@ -5,8 +5,8 @@ import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
+import { StatusPill } from "@/components/blocks/status-pill";
 import { DocumentView } from "@/components/shared/documents/document-view";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBaseCvs } from "@/features/documents/api/use-base-cvs";
@@ -20,8 +20,9 @@ import { CVS_PATH } from "../helpers/anchors";
 const TRAIL = [{ to: CVS_PATH, label: "Profile" }];
 
 /**
- * One base CV on its own page (/profile/cv/:id), below the profile: its name, Make default,
- * Rename and Delete, then for an uploaded CV the copy of its design, then the CV itself.
+ * One base CV on its own page (/profile/cv/:id), below the profile: its name, what it is for
+ * (the default or not), Make default, Rename and Delete, then for an uploaded CV the copy of its
+ * design, then the CV itself.
  */
 export function CvPage() {
   const { id } = useParams();
@@ -75,9 +76,18 @@ export function CvPage() {
         trail={TRAIL}
         title={cv.name}
         description={
-          <span className="flex flex-wrap items-center gap-2">
-            {cv.is_default ? <Badge>Default</Badge> : null}
-            <span>{SOURCE_LABELS[cv.source]}</span>
+          <span className="flex flex-col gap-2">
+            <span>
+              {cv.is_default
+                ? "Your default CV: every CV and letter for a posting starts from it."
+                : "A base CV you can make the default, the one every CV and letter for a posting starts from."}
+            </span>
+            <span className="flex flex-wrap items-center gap-2 text-sm">
+              {cv.is_default ? (
+                <StatusPill tone="accent">Default</StatusPill>
+              ) : null}
+              <span>{SOURCE_LABELS[cv.source]}</span>
+            </span>
           </span>
         }
         actions={<CvActions cv={cv} cvs={cvs} page />}

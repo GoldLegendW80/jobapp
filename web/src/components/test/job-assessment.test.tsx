@@ -171,6 +171,8 @@ function fakeApi(
 
 beforeEach(() => {
   vi.stubGlobal("EventSource", FakeEventSource);
+  // The posting's history, folded by default, as for a person who opened it once.
+  window.localStorage.setItem("advanced:posting-history", "1");
 });
 
 afterEach(() => {

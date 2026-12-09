@@ -14,8 +14,11 @@ Sweeps queue (app.queue.SWEEPS):
   (user, slot) due in the window before the tick (sweep.scheduled_due, app/jobs/schedule.py:
   only users who enabled `search.sweep_schedule`, the default is off) and queues it under the
   job id schedule:<user>:<slot>. A slot fires once (advisory lock and the slot recorded in the
-  sweep); a user already sweeping is skipped and the slot retried by the next ticks of the
-  window.
+  sweep); a user already sweeping gets the slot as a request in the line (jobs J32,
+  app/jobs/searches.py). The saved searches' schedules fire the same way, each slot key holding
+  its search. The tick then starts the line's next run for every active person with none
+  running; one person's error is counted and the tick goes on.
+- run_sweep starts the next run of the person's line when its sweep ends (start_the_line).
 - reap_sweeps: cron every minute, and once at start: fails running sweeps with no heartbeat for
   sweep.STALE_AFTER (worker crash, lost queue message).
 - cron:browser_removals: every minute, the profile directories queued for removal are removed
@@ -23,6 +26,9 @@ Sweeps queue (app.queue.SWEEPS):
 - rescore_tick: cron every 10 seconds (rescore.TICK_SECONDS): the rescore a change of the skills
   section asked for, one person after the other, never two of one person at once
   (app/jobs/rescore.py). No model call: the fit is code.
+- cron:liveness_timer: every minute, the pages of the open postings checked by the worker, a few
+  at a time and one tick at a time (jobs J37, app/jobs/liveness_timer.py `tick`), and the open
+  postings whose stated closing date passed proposed as maybe closed.
 
 Agents queue (app.queue.AGENTS, agents A2, app/agents/runner.py):
 - run_agent(run_id): one agent run, at most MAX_AGENT_RUNS (2) at a time; a third waits in
@@ -32,7 +38,9 @@ Agents queue (app.queue.AGENTS, agents A2, app/agents/runner.py):
   reading run (one for the whole worker, reader.SWEEP_READS_AT_ONCE): about 145 MiB plus 5 x 240
   MiB measured in A2 and A5, within the 1536m limit (two browsers at once, 2026-11-06, and the
   reading, 2026-11-09, not measured on the Jetson yet). Tried once: a run whose worker died is
-  never started again behind the user's back.
+  never started again behind the user's back. A run Anthropic refused as busy before it did
+  anything, or whose turn among its person's starts of the minute has not come, waits `queued`
+  and gets a job of its own at its time (agents A13, `start_again`, app/agents/busy.py).
 - apply_decide(application_id): the decision of one `ready` Full auto item, its check by model
   (`apply_check`, one agent run in this process) first (apply A13c, app/apply/submit.py
   `decision`), queued by the apply tick. Here, not on the apply queue, so a call of up to 120 s
@@ -46,7 +54,9 @@ Agents queue (app.queue.AGENTS, agents A2, app/agents/runner.py):
   one batch of saved postings not read yet as a run_agent job, one such run at a time for the
   whole app, so it holds at most one of the MAX_AGENT_RUNS slots. A sweep reads the postings it
   stored in its own job once its websites ended (reader.SweepReader), never on this queue, one
-  run at a time for every sweep of the worker together (reader.SWEEP_READS_AT_ONCE).
+  run at a time for every sweep of the worker together (reader.SWEEP_READS_AT_ONCE). With
+  nothing to read, the same tick queues a batch of the career and culture reading (jobs J38,
+  app/jobs/match.py `start`), counted in that one run.
 - profile_titles_tick: cron every minute: starts the automatic job title suggestions due after
   a profile save, an accepted Fill my profile item, an upload or a base CV (titles.py `due`).
 - check_model_token(user_id, updated_at, attempt): the check of a saved subscription token, one
@@ -55,7 +65,8 @@ Agents queue (app.queue.AGENTS, agents A2, app/agents/runner.py):
   kept: a lost one is seen as lost by the api once its time on its way has passed.
 - reap_agent_runs: once at start (every run still `running` belonged to the process that died:
   failed as interrupted) and as a cron every minute (runs running far past any limit, runs queued
-  so long that their message must be lost).
+  so long that their message must be lost, and waiting runs whose job is gone from the queue,
+  agents A13, `reap_lost_waits`).
 
 Ingestion queue (app.queue.INGESTION, ingestion G2b, app/ingestion/jobs.py):
 - parse_document(document_id): reads one uploaded document. One at a time (max_jobs 1): the
@@ -86,11 +97,17 @@ Apply queue (app.queue.APPLY, apply A5, app/apply/run.py):
   is one agent run executed inside the fill, in this process, never on the agents queue.
 - apply_submit(application_id): the submit lease of one `approved` application (apply A6,
   app/apply/submit.py): refill, read back, the one click through the gate.
-- apply_tick: cron every 30 seconds: asks a fill for the next `queued` application of every
-  person whose fills do not take every slot (a new one, one waiting for its documents or behind
-  another person's lease, whose ticket lives 60 s), one per free slot so people take turns; and
-  the submit job of every `approved` application (A6) and every `held` one whose hold ended, and the
-  decision of every `ready` Full auto one on the agents queue (A13a and A13c, `submit.due`).
+- apply_tick: cron every 30 seconds: reads every `queued` application's documents as step 2
+  decides on them (`run.turns`, off the event loop) and asks a fill for the oldest ones whose
+  documents are ready of every person whose fills do not take every slot (a new one, or one
+  behind another person's lease, whose ticket lives 60 s), one per free slot so people take
+  turns; an application whose documents are still coming takes no turn, and one whose documents
+  will not come is asked at once without a slot (its fill ends it before any lease); then the
+  tick writes what each one waits for (`run.refresh`: its documents, its turn of the browser or
+  the person's own sessions there), so the queue and the job page read it within one tick; and
+  the submit job of every
+  `approved` application (A6) and every `held` one whose hold ended, and the decision of every
+  `ready` Full auto one on the agents queue (A13a and A13c, `submit.due`).
   The fill's timeout is the `apply_fill` lease's ceiling (BROWSER_LEASE_MAX_S) plus the wait of a
   sign in hand off (BROWSER_SESSION_MAX_S, browser B12a) plus a margin, the submit's the
   `apply_submit` lease's ceiling plus a margin. At start, every application left `filling` by a dead
@@ -141,6 +158,7 @@ from arq import cron, func
 from arq.connections import ArqRedis
 from arq.constants import in_progress_key_prefix, result_key_prefix
 from arq.cron import CronJob
+from arq.jobs import Job, JobStatus
 from arq.worker import Function, Worker
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -148,13 +166,15 @@ from app import queue, worker_health
 from app.agents import catalog as agent_catalog
 from app.agents import definitions, token_check
 from app.agents import runs as agent_runs
+from app.agents.models import RunStatus
 from app.browser import removals as browser_removals
 from app.config import Settings, get_settings, refuse_send_key
 from app.db import build_engine, build_sessionmaker
 from app.documents import render_job
 from app.identity.service import utcnow
 from app.ingestion import jobs as ingestion_jobs
-from app.jobs import reader, rescore, service, sweep
+from app.jobs import liveness_timer, reader, rescore, schedule, searches, service, sweep
+from app.jobs.models import Sweep
 from app.logging_config import configure_logging
 
 logger = logging.getLogger("app.worker")
@@ -190,7 +210,9 @@ AGENT_STALE_QUEUED = timedelta(hours=6)
 STOP_WAIT_S = 12.0
 INGESTION_ADVANCE_SECOND = 20  # the tick of the ingestion chain, once a minute
 DOCUMENTS_RESEND_SECOND = 50  # the render queue's resend, once a minute
-DOCUMENTS_PANEL_TIMEOUT_S = 1_500  # documents.panel.JOB_TIMEOUT_S (D29)
+# documents.panel.JOB_TIMEOUT_S (D29), the job's own: under panel.STALE_S, so the documents tick
+# never takes a live panel for lost (agents A13).
+DOCUMENTS_PANEL_TIMEOUT_S = 1_500
 DOCUMENTS_TICK_SECOND = 5  # the documents tick (D10, D29), once a minute
 DOCUMENTS_TICK_TIMEOUT_S = 50
 
@@ -292,6 +314,65 @@ async def run_sweep(ctx: dict[str, Any], sweep_id: str) -> None:
         browser=websites,
         reader=reader.SweepReader(lambda: agent_context(ctx)),
     )
+    if "redis" in ctx:
+        owner = await asyncio.to_thread(owner_of, sessions_of(ctx), uuid.UUID(sweep_id))
+        await start_the_line(ctx, owner)
+
+
+def owner_of(sessions: sessionmaker[Session], sweep_id: uuid.UUID) -> list[uuid.UUID]:
+    with sessions() as db:
+        row = db.get(Sweep, sweep_id)
+        return [row.user_id] if row is not None else []
+
+
+def _start_next(
+    sessions: sessionmaker[Session], users: list[uuid.UUID], now: datetime
+) -> list[uuid.UUID]:
+    """The next request in the line of each of `users` started (jobs J32, sweep.start_next).
+    One person's error is logged as a count and the others still start."""
+    started, failed = [], 0
+    for user_id in users:
+        with sessions() as db:
+            try:
+                row = sweep.start_next(db, user_id, now)
+                db.commit()
+            except service.SweepRunningError:
+                db.rollback()
+                continue
+            except Exception:
+                db.rollback()
+                failed += 1
+                continue
+            if row is not None:
+                started.append(row.id)
+    if failed:
+        logger.warning("runs of the line not started", extra={"count": failed})
+    return started
+
+
+async def start_the_line(ctx: dict[str, Any], users: list[uuid.UUID]) -> int:
+    """Start and queue the next run waiting in the line of each of `users`: after a sweep ends,
+    and at each schedule tick for everyone (a sweep the reaper ended has no end of its own)."""
+    sessions, clock = sessions_of(ctx), clock_of(ctx)
+    started = await asyncio.to_thread(_start_next, sessions, users, clock())
+    redis: ArqRedis = ctx["redis"]
+    for sweep_id in started:
+        try:
+            await redis.enqueue_job(
+                "run_sweep",
+                str(sweep_id),
+                _job_id=queue.sweep_job_id(sweep_id),
+                _queue_name=queue.SWEEPS,
+            )
+        except Exception:
+            logger.exception("sweep of the line not queued", extra={"sweep_id": str(sweep_id)})
+            await asyncio.to_thread(sweep.fail_sweep, sessions, sweep_id, sweep.QUEUE_DOWN, clock())
+    return len(started)
+
+
+def _waiting(sessions: sessionmaker[Session]) -> list[uuid.UUID]:
+    with sessions() as db:
+        return searches.users_waiting(db)
 
 
 def split_websites(
@@ -365,10 +446,13 @@ async def reap_sweeps(ctx: dict[str, Any]) -> int:
 def _start_scheduled(
     sessions: sessionmaker[Session], now: datetime
 ) -> list[tuple[uuid.UUID, sweep.DueSweep]]:
-    """A running schedule sweep for every (user, slot) due; slots already started and users
-    already sweeping are skipped."""
-    started = []
+    """A running schedule sweep for every (user, slot) due; slots already started are skipped,
+    and a user already sweeping gets the slot in the line. One slot's error is logged as a count
+    and the other slots still start. The runs taken back whose slot left its window go first."""
+    started, failed = [], 0
     with sessions() as db:
+        searches.forget_taken_back(db, now, schedule.WINDOW)
+        db.commit()
         due = sweep.scheduled_due(db, now)
     for item in due:
         with sessions() as db:
@@ -378,8 +462,14 @@ def _start_scheduled(
             except service.SweepRunningError:
                 db.rollback()
                 continue
+            except Exception:
+                db.rollback()
+                failed += 1
+                continue
             if row is not None:
                 started.append((row.id, item))
+    if failed:
+        logger.warning("scheduled slots not started", extra={"count": failed})
     return started
 
 
@@ -400,7 +490,8 @@ async def scheduled_sweeps(ctx: dict[str, Any]) -> int:
             await asyncio.to_thread(sweep.fail_sweep, sessions, sweep_id, sweep.QUEUE_DOWN, clock())
     if started:
         logger.info("scheduled sweeps queued", extra={"count": len(started)})
-    return len(started)
+    lined = await start_the_line(ctx, await asyncio.to_thread(_waiting, sessions))
+    return len(started) + lined
 
 
 # --- agents queue -----------------------------------------------------------------------------
@@ -464,9 +555,57 @@ async def run_agent(
     bound = run_job_timeout_s(wall, default_s)
     async with asyncio.timeout(bound):
         status = await runner.execute(
-            agent_context(ctx), run, wall_time_max_s=bound - AGENT_JOB_MARGIN_S
+            agent_context(ctx),
+            run,
+            wall_time_max_s=bound - AGENT_JOB_MARGIN_S,
+            may_wait=True,
+            paced=True,
         )
+    if status is RunStatus.queued:
+        await start_again(ctx, run)
     return status.value if status is not None else None
+
+
+async def start_again(ctx: dict[str, Any], run_id: uuid.UUID) -> bool:
+    """A run that waits (agents A13, app/agents/busy.py) gets its next run_agent job at the time
+    of its `waiting` step, under an id of its own (its step's seq): the job that ends now still
+    holds the run's first id. The queue refusing it: the run fails as busy, never left queued."""
+    from app.agents import busy, failures
+
+    def waiting() -> tuple[int, Any] | None:
+        with sessions_of(ctx)() as db:
+            return busy.last_wait(db, run_id)
+
+    found = await asyncio.to_thread(waiting)
+    if found is None:
+        return False  # cancelled meanwhile
+    seq, step = found
+    job = None
+    pool = ctx.get("redis")
+    try:
+        at = datetime.fromisoformat(str(step.get("at")))
+        if pool is not None:
+            job = await pool.enqueue_job(
+                "run_agent",
+                str(run_id),
+                _job_id=f"{queue.agent_run_job_id(run_id)}:{seq}",
+                _queue_name=queue.AGENTS,
+                _defer_until=at,
+            )
+    except Exception as exc:
+        logger.warning(
+            "agent run not queued again", extra={"run_id": str(run_id), "error": type(exc).__name__}
+        )
+    if job is not None:
+        return True
+
+    def fail() -> None:
+        with sessions_of(ctx)() as db:
+            if agent_runs.fail_queued(db, run_id, failures.BUSY, clock_of(ctx)()):
+                db.commit()
+
+    await asyncio.to_thread(fail)
+    return False
 
 
 def own_stale_after(saved_wall_time_s: float) -> timedelta:
@@ -490,9 +629,48 @@ def _reap_agent_runs(sessions: sessionmaker[Session], now: datetime, at_start: b
 async def reap_agent_runs(ctx: dict[str, Any], at_start: bool = False) -> int:
     await asyncio.to_thread(agent_catalog.publish_once, sessions_of(ctx), clock_of(ctx)())  # A6
     count = await asyncio.to_thread(_reap_agent_runs, sessions_of(ctx), clock_of(ctx)(), at_start)
+    if not at_start:
+        count += await reap_lost_waits(ctx)
     if count:
         logger.warning("agent runs failed by the reaper", extra={"count": count, "start": at_start})
     return count
+
+
+async def reap_lost_waits(ctx: dict[str, Any]) -> int:
+    """Agents A13: a run waiting `queued` whose time passed `WAIT_LOST_AFTER` ago fails only when
+    its run_agent job (`start_again`'s id) is gone from the queue: a job late behind busy slots
+    still comes. The queue unreadable, none fails; a queued run's own bound (AGENT_STALE_QUEUED)
+    still holds."""
+    from app.agents import busy
+
+    pool = ctx.get("redis")
+    if pool is None:
+        return 0
+    now = clock_of(ctx)()
+
+    def overdue() -> list[tuple[uuid.UUID, int]]:
+        with sessions_of(ctx)() as db:
+            return busy.overdue(db, now - agent_runs.WAIT_LOST_AFTER)
+
+    gone: list[tuple[uuid.UUID, int]] = []
+    try:
+        for run_id, seq in await asyncio.to_thread(overdue):
+            job = Job(f"{queue.agent_run_job_id(run_id)}:{seq}", pool, _queue_name=queue.AGENTS)
+            if await job.status() in (JobStatus.complete, JobStatus.not_found):
+                gone.append((run_id, seq))
+    except Exception as exc:
+        logger.warning("agent waits not checked", extra={"error": type(exc).__name__})
+        return 0
+    if not gone:
+        return 0
+
+    def fail() -> int:
+        with sessions_of(ctx)() as db:
+            count = agent_runs.fail_lost_waits(db, gone, now)
+            db.commit()
+            return count
+
+    return await asyncio.to_thread(fail)
 
 
 async def reap_agent_runs_at_start(ctx: dict[str, Any]) -> int:
@@ -564,6 +742,12 @@ def sweeps_queue(fast: bool = False) -> QueueSpec:
             func(scheduled_sweeps, name="scheduled_sweeps", timeout=240, max_tries=1),
             func(reap_sweeps, name="reap_sweeps", timeout=60, max_tries=1),
             func(rescore_tick, name="rescore_tick", timeout=rescore.TICK_TIMEOUT_S, max_tries=1),
+            func(
+                liveness_timer.tick,
+                name="liveness_timer",
+                timeout=liveness_timer.TICK_TIMEOUT_S,
+                max_tries=1,
+            ),
         ],
         cron_jobs=[
             cron(
@@ -581,9 +765,16 @@ def sweeps_queue(fast: bool = False) -> QueueSpec:
                 second=set(range(0, 60, rescore.TICK_SECONDS)),
                 timeout=rescore.TICK_TIMEOUT_S,
             ),
+            cron(
+                liveness_timer.tick,
+                name="cron:liveness_timer",
+                second=liveness_timer.TICK_SECOND,
+                timeout=liveness_timer.TICK_TIMEOUT_S,
+            ),
         ],
-        # Two users' sweeps at once, plus room for the cron jobs (a long rescore among them).
-        max_jobs=MAX_SWEEPS + 3,
+        # Two users' sweeps at once, plus room for the cron jobs (a long rescore and the liveness
+        # timer's checks among them).
+        max_jobs=MAX_SWEEPS + 4,
         job_timeout_s=SWEEP_JOB_TIMEOUT_S,
         on_start=reap_sweeps,
     )
@@ -614,7 +805,7 @@ def agents_queue() -> QueueSpec:
             func(
                 documents_panel,
                 name="documents_panel",
-                timeout=max(job_timeout_s, DOCUMENTS_PANEL_TIMEOUT_S),
+                timeout=DOCUMENTS_PANEL_TIMEOUT_S,
                 max_tries=1,
                 keep_result=0,
             ),
@@ -974,10 +1165,13 @@ async def documents_panel(ctx: dict[str, Any], panel_id: str) -> str:
 
 
 async def apply_tick(ctx: dict[str, Any]) -> int:
-    """Queues a fill for every application waiting for one, the submit of every approved one
-    (apply A6) and the decision of every `ready` Full auto one on the agents queue (A13c).
-    First it writes the end of every Apply myself session that ended without it (A9,
-    `manual.recover_ended`: a busy posting, a worker restart). Answers a count, nothing else."""
+    """Queues a fill for every application whose turn came (its documents ready) or whose
+    documents will not come, the submit of every approved one (apply A6) and the decision of
+    every `ready` Full auto one on the agents queue (A13c), then writes what each queued
+    application waits for (`run.refresh`). First it writes the end of every Apply myself session
+    that ended without it (A9, `manual.recover_ended`: a busy posting, a worker restart). With
+    Redis, it moves back the items the old document rule stopped (A22, `resend.run`, which finds
+    nothing once done). Answers a count, nothing else."""
     from app.apply import manual as apply_manual
     from app.apply import run as apply_run
     from app.apply import submit as apply_submit_run
@@ -986,13 +1180,25 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
         ended = apply_manual.ended_ids(db)
     if ended and (ctx.get("apply_services") is not None or ctx.get("redis") is not None):
         await apply_manual.recover_ended(apply_services(ctx), ended)
-    with sessions_of(ctx)() as db:
-        due = apply_run.due(db, slots=getattr(ctx.get("settings"), "browser_slots", 1))
-        approved = apply_submit_run.due(db)
-        deciding = apply_submit_run.undecided_of(db, approved)
+    clock = ctx.get("clock")
+    now = clock() if clock is not None else None
+    slots = getattr(ctx.get("settings"), "browser_slots", 1)
+
+    def read() -> tuple[apply_run.Turns, list[uuid.UUID], set[uuid.UUID]]:
+        with sessions_of(ctx)() as db:
+            turns = apply_run.turns(db, now, slots=slots)
+            approved = apply_submit_run.due(db)
+            return turns, approved, apply_submit_run.undecided_of(db, approved)
+
+    # `turns` reads the documents of every queued application: off the loop the fills share.
+    turns, approved, deciding = await asyncio.to_thread(read)
     redis: ArqRedis | None = ctx.get("redis")
     if redis is None:
         return 0
+    from app.apply import resend as apply_resend
+
+    # The items it moves back are `ready` in their own mode again: the next tick decides them.
+    await asyncio.to_thread(apply_resend.run, sessions_of(ctx), clock_of(ctx)())
     # Email dispatch belongs to the API process, whose send key the worker cannot hold.
     from app.apply.models import Application
 
@@ -1006,7 +1212,7 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
         )
     approved = [item for item in approved if item not in email_ids or item in deciding]
     queued = 0
-    for application_id in due:
+    for application_id in turns.due:
         job = await redis.enqueue_job(
             "apply_fill",
             str(application_id),
@@ -1014,6 +1220,7 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
             _queue_name=queue.APPLY,
         )
         queued += job is not None
+    await asyncio.to_thread(apply_run.refresh, sessions_of(ctx), now or clock_of(ctx)(), turns)
     for application_id in approved:
         if application_id in deciding:
             job_id = queue.apply_decide_job_id(application_id)

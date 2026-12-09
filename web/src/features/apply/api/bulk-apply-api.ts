@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 
-import { estimateSchema } from "@/features/documents/api/consent-api";
+import { estimateSchema } from "@/features/documents/api/estimate-api";
 import { noticesSchema } from "@/features/jobs/api/notices-api";
 import { request } from "@/lib/api";
 
@@ -26,6 +26,8 @@ const itemSchema = postingSchema.extend({
   email: z.boolean(),
   seen: z.string(),
   notices: noticesSchema.optional(),
+  /** A28: the person's other applications to the same company, this click's other postings too. */
+  same_company: z.array(z.string()).optional(),
 });
 export type BulkItem = z.infer<typeof itemSchema>;
 

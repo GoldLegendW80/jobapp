@@ -27,7 +27,7 @@ const shots = makeShots("jobs-j3", "jobs");
  *
  * Two data modes:
  * - default: the job folder of E2E_JOBS_DATA (default ../data next to the app folder, Harald's;
- *   the gate gives the folder .github/scripts/synthetic_jobs.py writes) is converted on the Mac
+ *   CI gives the folder .github/scripts/synthetic_jobs.py writes) is converted on the Mac
  *   and imported with the CLI in the api container, as `./deploy.sh jobs import` does.
  *   E2E_JOBS_FILE skips the conversion and imports an already converted document. On a scratch
  *   Compose project:
@@ -292,9 +292,12 @@ test("a new account starts empty, then holds the 433 rows with the CSV counts", 
     page.getByRole("heading", { level: 1, name: "Jobs" }),
   ).toBeVisible();
   await expect(page.getByText("No postings yet")).toBeVisible();
+  // The sidebar opens on Overview, the home; Jobs, where the account helper ends, is current.
+  const mainNav = page.getByRole("navigation", { name: "Main" });
+  await expect(mainNav.getByRole("link").first()).toHaveText("Overview");
   await expect(
-    page.getByRole("navigation", { name: "Main" }).getByRole("link").first(),
-  ).toHaveText("Jobs");
+    mainNav.getByRole("link", { name: "Jobs", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("contentinfo").getByRole("status")).toContainText(
     "Server reachable",
   );
@@ -491,6 +494,9 @@ test("a detail with its posting, files, PDF preview and history; back keeps the 
   ).toBeVisible();
   const files = page.getByRole("list", { name: "Files" });
   await expect(files).toContainText("cv.pdf");
+  await page
+    .getByRole("button", { name: "History and imported fields" })
+    .click();
   await expect(
     page.getByRole("list", { name: "History, newest first" }),
   ).toContainText("Imported");
@@ -604,13 +610,19 @@ test("on a phone the list stands alone, its cards fit, and nothing overflows", a
   expect(errors).toEqual([]);
 });
 
-test("signing in lands on the jobs dashboard", async ({ browser }) => {
+test("signing in lands on the Overview, which counts the postings", async ({
+  browser,
+}) => {
   const other = await newContext(browser);
   try {
     const fresh = await other.newPage();
     await signIn(fresh, EMAIL, PASSWORD);
-    await expect(fresh).toHaveURL(/\/jobs$/);
-    await expect(summary(fresh)).toHaveText(`${TOTAL} postings`);
+    await expect(fresh).toHaveURL(/\/overview$/);
+    await expect(
+      fresh
+        .getByRole("region", { name: "Key figures" })
+        .getByRole("link", { name: /^Postings/ }),
+    ).toContainText(TOTAL.toLocaleString("en-GB"));
   } finally {
     await other.close();
   }

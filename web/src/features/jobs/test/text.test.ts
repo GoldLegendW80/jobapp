@@ -116,6 +116,16 @@ describe("describeEvent", () => {
       "Status changed from Skipped to Found (undone)",
     ],
     [
+      "status",
+      { from: "shortlisted", to: "closed", via: "liveness", check: "http_410" },
+      "Status changed from Shortlisted to Closed (checked by the app: its page no longer exists)",
+    ],
+    [
+      "status",
+      { from: "found", to: "closed", via: "liveness", check: "page_says" },
+      "Status changed from Found to Closed (checked by the app: its page says it is closed)",
+    ],
+    [
       "fit",
       { from: 70, to: 42, manual: true },
       "Fit set by hand from 70 to 42",
@@ -165,6 +175,34 @@ describe("describeEvent", () => {
       "Fit changed from 60 to 72 (posting read)",
     ],
     ["import", { changed: ["notes"] }, "Updated by an import"],
+    ["sweep", { board: "custom" }, "Seen again by a search"],
+    [
+      "sweep",
+      {
+        discovery: {
+          date: "approximate",
+          evidence: { date_shown: "il y a un mois" },
+        },
+      },
+      'Found by a search, dated "il y a un mois" on the posting (approximate date)',
+    ],
+    [
+      "sweep",
+      { discovery: { date: "unknown", evidence: {} } },
+      "Found by a search, the posting gives no date",
+    ],
+    [
+      "sweep",
+      {
+        discovery: { date: "exact", evidence: { published_on: "2026-11-02" } },
+      },
+      "Seen again by a search",
+    ],
+    [
+      "sweep",
+      { discovery: { date: "approximate", evidence: { date_shown: " " } } },
+      "Seen again by a search",
+    ],
     ["brand_new", {}, "Brand new"],
   ])("%s %j", (kind, data, text) => {
     expect(describeEvent(kind, data)).toBe(text);

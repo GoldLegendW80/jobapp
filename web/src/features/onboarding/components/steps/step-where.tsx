@@ -1,5 +1,4 @@
 import { useId } from "react";
-import { Link } from "react-router";
 
 import { AdvancedSection } from "@/components/blocks/advanced-section";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -50,9 +49,9 @@ export function StepWhere({ draft, change, patterns, problem }: PanelProps) {
           }
         >
           {places}
-          <Link className="text-sm underline" to="/settings/search">
-            {WORDING.searchOptions}
-          </Link>
+          <p className="text-sm text-muted-foreground">
+            Once your setup is done, change them in {WORDING.searchOptions}.
+          </p>
         </AdvancedSection>
       ) : (
         <div className="flex flex-col gap-3">

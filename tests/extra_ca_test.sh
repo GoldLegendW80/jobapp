@@ -5,11 +5,9 @@
 #   tests/extra_ca_test.sh
 #
 # Covers: every Dockerfile step that downloads mounts the secret as optional, and nothing keeps it
-# (no ENV, ARG, COPY or ADD of it, the joined bundle removed in the same step); the step images of
-# ops/local-check.sh, cut out of the script and run with a fake docker on PATH, adds the override
-# only when the variable is set, refuses a relative or missing path, never prints the bundle, and
-# its stacks never get it; the builds of deploy.sh and of the deploy workflow, run with the variable
-# set and the same fake, name compose.yml alone. With the Compose CLI (no daemon needed): the
+# (no ENV, ARG, COPY or ADD of it, the joined bundle removed in the same step); the builds of
+# deploy.sh and of the deploy workflow, run with the variable set and a fake docker on PATH, name
+# compose.yml alone. With the Compose CLI (no daemon needed): the
 # override gives every built service the secret, compose.yml alone gives none, and the override
 # without the variable is refused. Every bundle here is invented: no certificate is read.
 set -euo pipefail
@@ -74,65 +72,8 @@ done
 [[ "$mounts" == 7 ]] || fail "expected 7 steps with extra_ca (api 3, renderer, web 2, browser), found $mounts"
 ok "the 7 steps that download (uv, pip, pnpm, Playwright, xcaddy) mount extra_ca as optional, check it was given and remove the joined bundle; no ENV, ARG, COPY or ADD names it"
 
-# --- the step images of the gate ---------------------------------------------------------------
-# stack_files and s_images as ops/local-check.sh defines them, in a folder with a fake ci_env.sh.
-mkdir -p "$SCRATCH/tree/.github/scripts"
-printf '#!/usr/bin/env bash\necho EXAMPLE_SETTING=1\n' >"$SCRATCH/tree/.github/scripts/ci_env.sh"
-chmod +x "$SCRATCH/tree/.github/scripts/ci_env.sh"
-images() { # images <JOBAPP_EXTRA_CA or "unset">: s_images; its output in $SCRATCH/out, its exit code returned
-  local value="$1" rc=0
-  : >"$CALLS"
-  (
-    cd "$SCRATCH/tree"
-    eval "$(sed -n -e '/^stack_files() {/,/^}/p' -e '/^s_images() {/,/^}/p' "$ROOT/ops/local-check.sh")"
-    # shellcheck disable=SC2034 # read by the evaluated s_images
-    PREFIX=jobapp-xcatest WORK="$SCRATCH/tree"
-    # shellcheck disable=SC2030 # each case sets the variable in its own subshell
-    if [[ "$value" == unset ]]; then unset JOBAPP_EXTRA_CA; else export JOBAPP_EXTRA_CA="$value"; fi
-    PATH="$FAKE:$PATH" s_images
-  ) >"$SCRATCH/out" 2>&1 || rc=$?
-  return "$rc"
-}
-build_line='compose --progress plain -p jobapp-xcatest-build -f compose.yml -f tests/ats-stub.compose.yml'
-if [[ "$(uname -s)-$(uname -m)" == Darwin-arm64 ]]; then build_line+=' -f compose.mac.yml'; fi
-build_line+=" -f $SCRATCH/tree/images.yml"
-
-images unset || fail "s_images failed with the variable unset: $(cat "$SCRATCH/out")"
-[[ "$(cat "$CALLS")" == "$build_line build api worker caddy renderer browser" ]] ||
-  fail "unset, the build is not today's: $(cat "$CALLS")"
-images "" || fail "s_images failed with the variable empty: $(cat "$SCRATCH/out")"
-[[ "$(cat "$CALLS")" == "$build_line build api worker caddy renderer browser" ]] ||
-  fail "empty, the build is not today's: $(cat "$CALLS")"
-images "$SCRATCH/bundle.pem" || fail "s_images failed with a readable bundle: $(cat "$SCRATCH/out")"
-[[ "$(cat "$CALLS")" == "$build_line -f compose.extra-ca.yml build api worker caddy renderer browser" ]] ||
-  fail "set, the build does not add compose.extra-ca.yml: $(cat "$CALLS")"
-grep -q '^JOBAPP_EXTRA_CA is set: the builds also trust its bundle' "$SCRATCH/out" || fail "the step does not say it used the bundle: $(cat "$SCRATCH/out")"
-! grep -rq "$CANARY" "$SCRATCH/out" "$CALLS" "$SCRATCH/tree" || fail "the content of the bundle reached the output, the calls or the tree"
-ok "the step images adds compose.extra-ca.yml when JOBAPP_EXTRA_CA is set, builds as before when it is unset or empty, and never prints the bundle"
-
-cp "$SCRATCH/bundle.pem" "$SCRATCH/tree/relative.pem"
-for bad in relative.pem "$SCRATCH/missing.pem" "$SCRATCH"; do
-  rc=0
-  images "$bad" || rc=$?
-  [[ "$rc" == 1 && ! -s "$CALLS" ]] || fail "JOBAPP_EXTRA_CA=$bad: exit $rc, calls: $(cat "$CALLS")"
-  grep -q 'JOBAPP_EXTRA_CA is set but does not name a readable file by its absolute path' "$SCRATCH/out" ||
-    fail "JOBAPP_EXTRA_CA=$bad is refused without its reason: $(cat "$SCRATCH/out")"
-done
-ok "a relative path, a missing file or a folder in JOBAPP_EXTRA_CA fails the step before any build"
-
 # From here on the variable is set, as on a machine behind such a proxy.
-# shellcheck disable=SC2031 # the subshells of images() above leave it to this line
 export JOBAPP_EXTRA_CA="$SCRATCH/bundle.pem"
-stacks="$(
-  eval "$(sed -n -e '/^stack_files() {/,/^}/p' ops/local-check.sh)"
-  # shellcheck disable=SC2034 # read by the evaluated stack_files
-  WORK=/nowhere
-  stack_files
-)"
-[[ "$stacks" != *extra-ca* ]] || fail "the files of the journey stacks name the override: $stacks"
-outside="$(sed '/^s_images() {/,/^}/d' ops/local-check.sh | grep -v '^ *#' | grep -n 'extra[_-]ca' || true)"
-[[ -z "$outside" ]] || fail "ops/local-check.sh names the extra CA outside its step images: $outside"
-ok "the journey stacks of the gate never get the override, with the variable set"
 
 # --- the deploy path -----------------------------------------------------------------------------
 for file in deploy.sh .github/workflows/deploy.yml ops/deploy-checked.sh compose.yml; do

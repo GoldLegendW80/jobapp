@@ -29,11 +29,16 @@ const queueItemSchema = applicationSchema.extend({
   reason: z
     .object({ code: z.string(), sentence: z.string().nullable() })
     .nullable(),
+  // A28: the person's other applications to the same company, in the api's sentences.
+  same_company: z.array(z.string()).optional(),
   // A Full auto rehearsal waiting for "Does this look right?".
   rehearsal: z.boolean().optional(),
   hold_until: z.string().nullable().optional(),
   // Review first's apply agent (A20): confirmed on the job page, where its list is.
   review_agent: z.boolean().optional(),
+  stepped: z.boolean().optional(),
+  // A26: a queued item's place in the person's line for the browser (1: the next).
+  place: z.number().int().nullable().optional(),
 });
 export type QueueItem = z.infer<typeof queueItemSchema>;
 

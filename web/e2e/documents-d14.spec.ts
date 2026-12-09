@@ -117,12 +117,12 @@ test("a changed draft makes a new version and the sent one stays as it was", asy
   const newer = await pdfOf(page.request, cvId, 2);
   expect(newer.bytes.equals(sentPdf)).toBe(false);
 
-  // Approving the sent version is refused, marking it sent again changes nothing.
+  // No version is approved (D33): that route is gone. Marking it sent again changes nothing.
   const approve = await page.request.post(
     `/api/documents/${cvId}/versions/1/approve`,
     { headers: CSRF },
   );
-  expect(approve.status()).toBe(409);
+  expect(approve.status()).toBe(404);
   const again = await page.request.post(
     `/api/documents/${cvId}/versions/1/mark-sent`,
     { headers: CSRF },

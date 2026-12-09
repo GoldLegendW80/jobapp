@@ -85,10 +85,37 @@ def test_the_summary_answer_names_the_counter() -> None:
         "searched",
         # LinkedIn's public job search: the searches it built (2026-10-31).
         "planned",
+        # Jobs J20: the pairs it did not search, the postings of other places it left out, and
+        # its fallback for the browser search.
+        "not_searched",
+        "other_place",
+        "fallback",
+        "fallback_after",
         # And the saved titles and places its search could not carry (jobs J18).
         "titles_left_out",
         "places_left_out",
         "error",
+        # Browser B25: the app's refusals of a website search's actions, per rule.
+        "refusals",
+        # Browser B29: the closes of a website search's tab, by reason, and the media left out.
+        "tab_closed",
+        "tab_closed_reasons",
+        "tab_closed_mib",
+        "media_blocked",
+        # Jobs J30: what happened to what the source reported.
+        "duplicates",
+        "outside",
+        "unwanted",
+        "refused",
+        "opened_by_app",
+        "results_read",
+        "other_contract",
+        # Jobs J31: the postings kept from a card of a list, read since, and the cards refused.
+        "listed",
+        "listed_read",
+        "cards_refused",
+        # Jobs J36: how far the list was paged, absent from an older stats row.
+        "listed_pages",
         # Jobs J9: the frozen source identity and progress.
         "source_id",
         "mode",
@@ -141,9 +168,34 @@ def test_parser_skips_survive_serialization_alongside_rules_and_errors() -> None
         "searches": 0,
         "searched": [],
         "planned": 0,
+        "not_searched": [],
+        "other_place": 0,
+        "fallback": None,
+        "fallback_after": None,
         "titles_left_out": 0,
         "places_left_out": 0,
         "error": "store_failed",
+        # Browser B25: no refusal counted in an older stats row.
+        "refusals": {},
+        # Browser B29: no close of its tab in an older stats row.
+        "tab_closed": 0,
+        "tab_closed_reasons": {},
+        "tab_closed_mib": [],
+        "media_blocked": False,
+        # Jobs J30: nothing of what happened to what it reported in an older stats row.
+        "duplicates": 0,
+        "outside": 0,
+        "unwanted": 0,
+        "refused": {},
+        "opened_by_app": 0,
+        "results_read": None,
+        "other_contract": 0,
+        # Jobs J31: nothing seen only in a list in an older stats row.
+        "listed": 0,
+        "listed_read": 0,
+        "cards_refused": {},
+        # Jobs J36: no paging report in an older stats row.
+        "listed_pages": None,
         # Jobs J9: the frozen source identity and progress, absent from an older stats row.
         "source_id": None,
         "mode": None,

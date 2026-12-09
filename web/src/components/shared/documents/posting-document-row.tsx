@@ -39,7 +39,7 @@ const PREVIEW_WIDTH = 160;
 
 /** Where each wait reason is settled, for the link under the sentence. */
 const WAIT_LINKS: Record<WaitReason, { to: string; label: string } | null> = {
-  consent: { to: "/profile#your-cv", label: "Open your CVs" },
+  consent: null,
   credential: { to: "/account", label: "Open your account" },
   base_cv: { to: "/profile#your-cv", label: "Open your CVs" },
   daily_ceiling: null,
@@ -67,6 +67,7 @@ export function PostingDocumentRow({
   cvReady,
   letterWritten,
   afterPanel = false,
+  held = false,
 }: {
   jobId: string;
   kind: Kind;
@@ -82,6 +83,8 @@ export function PostingDocumentRow({
   letterWritten: boolean;
   /** The CV's hiring panel runs: a letter not written yet follows its end (D29). */
   afterPanel?: boolean;
+  /** The posting's text is needed first (jobs J31): no Write now. */
+  held?: boolean;
 }) {
   const selectId = useId();
   const state = cardState(document, afterPanel);
@@ -119,6 +122,7 @@ export function PostingDocumentRow({
     state.tag === "waiting" &&
     (state.reason === null || !CLICK_REPLACES.has(state.reason));
   const canWrite =
+    !held &&
     (kind === "cv" || cvReady) &&
     (state.tag === "empty" ||
       (state.tag === "waiting" && !clickWouldWait) ||

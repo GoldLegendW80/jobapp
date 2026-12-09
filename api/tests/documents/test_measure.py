@@ -346,7 +346,7 @@ def test_a_connection_that_ends_on_another_machine_is_refused_before_any_stateme
         ({}, False),
         ({"MEASURE_LIVE": "1"}, True),
         ({"MEASURE_LIVE": "1", "CI": ""}, True),
-        ({"MEASURE_LIVE": "1", "CI": "true"}, False),  # the gate exports CI=true
+        ({"MEASURE_LIVE": "1", "CI": "true"}, False),  # CI exports CI=true
         ({"MEASURE_LIVE": "1", "CI": "false"}, False),  # any value of CI: fail closed
         ({"MEASURE_LIVE": "0"}, False),
         ({"MEASURE_LIVE": "true"}, False),
@@ -565,7 +565,7 @@ def test_both_writes_the_letter_from_the_cv_with_what_the_cv_left_of_the_ceiling
     cv, letter = measure.run_pair(env, ALEX, "both", 0)
     assert (cv.writer, cv.status, letter.writer, letter.status) == ("cv", "done", "letter", "done")
     assert letter.figures["first_claims"] == 2
-    assert letter.first_codes == {"employer_not_in_profile": 2}
+    assert letter.first_codes == {"employer_not_in_profile": 2, "letter_under_length": 1}
     with factory() as session:
         ceilings = dict(
             session.execute(

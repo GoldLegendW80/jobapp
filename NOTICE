@@ -86,3 +86,46 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+ai-job-search (https://github.com/ai-job-search-dev/ai-job-search)
+The check of runs copied from the posting (api/app/documents/copied_runs.py) follows the rule of
+its "echo traps" (.claude/skills/job-application-assistant/10-echo-traps.md: five or more words
+of the posting is a lift, its hard terms aside); the check of a finished PDF's text layer
+(api/app/documents/pdf_text.py) follows what its tools/verify_pdf.py checks. Both are written
+anew in this app's own shape; no code of it is copied.
+The comparison of the languages a posting requires with the person's (api/app/jobs/languages.py,
+the `language` code of api/app/jobs/criteria_badge.py and the language notices of
+api/app/jobs/notices.py) follows the rule of its Language Gate
+(.claude/skills/job-application-assistant/04-job-evaluation.md): the role's own requirements count,
+not the language the ad is written in; a required language not declared fails; a declared one
+asked at a level that may be higher is flagged, never passed in silence; anything else passes.
+The career and culture reading of a posting (api/app/jobs/match.py, api/app/jobs/prompts/match.md)
+adapts two dimensions of its evaluation rubric (04-job-evaluation.md: career alignment and
+behavioral or culture fit) and their four bands; the prompt is written anew in this app's words.
+The removal of what a reader cannot see from a posting's text (api/app/jobs/visible_text.py, by
+Unicode category, at every store and over the postings stored before) takes the idea of its code
+gate in front of a model that reads a posting (tools/posting_guard.py: what a reader cannot see
+is removed first); its scan of the lines shaped like an instruction is not taken. Written anew in
+this app's own shape; no code of it is copied.
+
+MIT License
+
+Copyright (c) 2026 Mads Lorentzen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

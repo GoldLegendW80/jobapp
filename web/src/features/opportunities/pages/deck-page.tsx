@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { LoadError } from "@/components/blocks/load-error";
+import { Page, PageBody } from "@/components/blocks/page";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -9,7 +10,8 @@ import { WORDING } from "@/lib/wording";
 
 import { NO_FILTERS, type DeckFilters } from "../api/opportunities-api";
 import { useDeck, type Swipe } from "../api/deck/use-deck";
-import { MODE_SENTENCES, SWIPE_TEXT } from "../helpers/deck/card-text";
+import { SWIPE_TEXT } from "../helpers/deck/card-text";
+import { AfterLike } from "../components/deck/after-like";
 import { DeckBackdrop } from "../components/deck/deck-backdrop";
 import { DeckControls } from "../components/deck/deck-controls";
 import { DeckEmpty } from "../components/deck/deck-empty";
@@ -20,6 +22,7 @@ import { DeckTopBar } from "../components/deck/deck-top-bar";
 import { PassReason } from "../components/deck/pass-reason";
 import { PostingSheet } from "../components/deck/posting-sheet";
 import { SwipeHint } from "../components/deck/swipe-hint";
+import { WhyItFits } from "../components/deck/why-it-fits";
 import { useDeckSignals } from "../hooks/deck/use-deck-signals";
 import { useFinePointer } from "../hooks/deck/use-fine-pointer";
 import { useReducedMotion } from "../hooks/deck/use-reduced-motion";
@@ -49,14 +52,13 @@ function hintSeen(): boolean {
 
 /**
  * /discover, the swipe deck (SPEC-opportunities.md, "The swipe deck"), the product's bright
- * moment: edge to edge under the header, one posting at a time on a stack of cards, best fit
- * first. Like and Pass by a drag (the card follows the finger, tilts, shows its stamp, flies off
+ * moment: one posting at a time on a stack of cards, on a stage in the panel, best fit first. Like and Pass by a drag (the card follows the finger, tilts, shows its stamp, flies off
  * past the threshold or springs back), by the buttons or by the arrow keys (left Pass, right
  * Like, U undoes the last swipe); Undo last brings the card back the way it left. The mode a Like
- * runs in stays in sight above the deck. A Rive heart bursts on an accepted Like (an X on a
+ * runs in stays in sight in the header, and what a Like does in it is said under Like. A Rive heart bursts on an accepted Like (an X on a
  * Pass), a hint shows the gesture on the first visit, and the empty deck celebrates; all of it
  * loads after the deck works, and is left out with reduced motion. The side rail (under the deck
- * on a phone) says what a Like does, the keys and the filters under Advanced. Without a card,
+ * on a phone) says why the posting on top fits, then the keys and the filters under Advanced. Without a card,
  * Pass and Like are gone and Undo last stays only while there is a swipe to undo.
  */
 export function DeckPage() {
@@ -180,21 +182,29 @@ export function DeckPage() {
       : `${done}No more postings to show.`;
 
   return (
-    // The shell pads its main area (app-shell.tsx); the stage cancels it to reach the edges.
-    <div className="-mx-4 -my-6 sm:-mx-6 sm:-my-10 lg:-mx-8">
-      <div className="relative isolate overflow-hidden">
-        <DeckBackdrop signals={signals} motion={motion} />
-        <div className="mx-auto grid w-full max-w-360 gap-x-10 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:px-8">
-          <div className="flex min-h-[calc(100dvh-4rem-var(--bottom-bar,0px))] min-w-0 flex-col gap-4 py-4 sm:gap-6 sm:py-6 lg:py-8">
-            <DeckTopBar mode={deck.mode} left={top ? deck.left : undefined} />
-            <p
-              className="sr-only"
-              aria-live="polite"
-              data-testid="deck-announce"
-            >
-              {announcement}
-            </p>
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center">
+    // A swiped card flies past the stage: clipped here so the page does not scroll sideways.
+    <div className="overflow-x-clip">
+      <Page>
+        <DeckTopBar mode={deck.mode} left={top ? deck.left : undefined} />
+        <p className="sr-only" aria-live="polite" data-testid="deck-announce">
+          {announcement}
+        </p>
+        <PageBody
+          aside={
+            <>
+              {top ? <WhyItFits card={top} /> : null}
+              <DeckRail
+                keys={Boolean(top) && finePointer}
+                filters={filters}
+                sources={sources}
+                onFiltersChange={changeFilters}
+              />
+            </>
+          }
+        >
+          <div className="flex min-w-0 flex-col gap-5">
+            <div className="relative isolate flex min-h-[24rem] flex-col items-center justify-center rounded-2xl px-0 pt-1 pb-3 sm:min-h-[40rem] sm:px-6 sm:py-8">
+              <DeckBackdrop signals={signals} motion={motion} />
               {deck.query.isPending ? (
                 <div
                   role="status"
@@ -203,7 +213,7 @@ export function DeckPage() {
                   <span className="sr-only">Loading your deck</span>
                   <Skeleton
                     aria-hidden="true"
-                    className="absolute inset-x-0 top-0 bottom-8 rounded-3xl"
+                    className="absolute inset-x-0 top-0 bottom-8 rounded-2xl"
                   />
                   <DeckScene
                     scene="Loading"
@@ -220,7 +230,7 @@ export function DeckPage() {
               ) : top ? (
                 <section
                   aria-label={WORDING.deck}
-                  className="flex w-full max-w-[26rem] flex-1 flex-col gap-3"
+                  className="flex w-full max-w-[26rem] flex-col gap-3"
                 >
                   <DeckStack
                     cards={deck.cards}
@@ -234,7 +244,7 @@ export function DeckPage() {
                     onMore={() => {
                       setMoreOpen(true);
                     }}
-                    className="max-h-[40rem] min-h-[26rem] w-full flex-1 sm:min-h-[32rem]"
+                    className="h-[clamp(20rem,calc(100dvh-32rem),27rem)] w-full sm:h-[37rem]"
                   >
                     <DeckScene
                       scene="Reaction"
@@ -285,43 +295,35 @@ export function DeckPage() {
                   />
                 </div>
               )}
+              {top || last ? (
+                <div className="mt-2 w-full sm:mt-4">
+                  <DeckControls
+                    hasCard={Boolean(top)}
+                    canUndo={Boolean(last)}
+                    busy={busy}
+                    likeRefused={likeRefused}
+                    onPass={() => {
+                      swipe("pass");
+                    }}
+                    onLike={() => {
+                      swipe("like");
+                    }}
+                    onUndo={undo}
+                  />
+                </div>
+              ) : null}
+              {top ? (
+                <div className="mt-2 w-full sm:mt-4">
+                  <AfterLike mode={deck.mode} />
+                </div>
+              ) : null}
             </div>
-            {top || last ? (
-              <DeckControls
-                hasCard={Boolean(top)}
-                canUndo={Boolean(last)}
-                busy={busy}
-                likeRefused={likeRefused}
-                onPass={() => {
-                  swipe("pass");
-                }}
-                onLike={() => {
-                  swipe("like");
-                }}
-                onUndo={undo}
-              />
-            ) : null}
             {last?.kind === "pass" ? (
               <PassReason key={last.card.id} postingId={last.card.id} />
             ) : null}
-            {top && deck.mode === "full_auto" ? (
-              // Beside the deck the rail says it; stacked, the words stay under Like.
-              <p className="mx-auto max-w-sm text-center text-sm text-muted-foreground lg:hidden">
-                {MODE_SENTENCES.full_auto}
-              </p>
-            ) : null}
           </div>
-          <aside className="flex min-w-0 flex-col gap-6 pb-10 lg:py-8">
-            <DeckRail
-              mode={deck.mode}
-              keys={Boolean(top) && finePointer}
-              filters={filters}
-              sources={sources}
-              onFiltersChange={changeFilters}
-            />
-          </aside>
-        </div>
-      </div>
+        </PageBody>
+      </Page>
     </div>
   );
 }

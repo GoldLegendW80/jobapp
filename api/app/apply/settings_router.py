@@ -2,19 +2,16 @@
 
 - GET /api/apply/settings: the mode after a Like (`review` or `full_auto`, A13a), the pause
   switch, the fit threshold "Apply automatically from" (`min_fit`, the person's or the default),
-  the Advanced values (the safety ceiling, the hold), and, read only, the two other thresholds
-  ("Show postings from", "Write documents from") from the person's search options. For the Full
-  auto card (A13b): the hold in force (`hold_s`, never below the server's minimum `hold_min_s`),
-  the rehearsals (`rehearsals`, how many the server asks for, and `rehearsals_done`) and
-  `full_auto_since`. `review_before_send` is "Let me review each filled form before it is sent"
-  (issue #738, off by default): unticked, the job page's Apply button fills and sends (`direct`);
-  ticked, it starts Review first. Likes keep `mode_after_like`.
-  PUT changes `mode_after_like`, `paused`, `min_fit`, `review_before_send` and `hold_s` (never
-  below the floor,
-  `APPLY_HOLD_S`, at least 900 s: 422 `hold_too_short`); anything else is a 422. Turning Full
-  auto on records the time (`full_auto_since`); turning it off sends the person's `held` items
-  to the review queue (`full_auto.release`, each under the gate's locks after the switch is
-  committed).
+  the Advanced value (the safety ceiling), and, read only, the two other thresholds ("Show
+  postings from", "Write documents from") from the person's search options. For the Full auto
+  card (A13b): `full_auto_since`; Full auto has no hold and no rehearsal (owner, 2026-11-30).
+  `review_before_send` is "Let me review each filled form before it is sent" (issue #738, off by
+  default): unticked, the job page's Apply button fills and sends (`direct`); ticked, it starts
+  Review first. Likes keep `mode_after_like`.
+  PUT changes `mode_after_like`, `paused`, `min_fit` and `review_before_send`; anything else is a
+  422. Turning Full auto on records the time (`full_auto_since`); turning it off sends the person's
+  `held` items to the review queue (`full_auto.release`, each under the gate's locks after the
+  switch is committed).
 - GET /api/apply/caps: the person's company caps with what each counts now, and `revision`, the
   hash of the list shown. PUT replaces the whole list if `revision` is still the stored one (else
   409 `stale`); 422 `no_company` or `same_company` for a list that cannot be saved.
@@ -55,7 +52,6 @@ SENTENCES = {
     "too_many": f"You can keep at most {caps.CAPS_MAX} caps.",
     "out_of_range": "A cap counts at least 1 application in at least 1 day.",
     "busy": "Your applications are busy with another change. Try again in a moment.",
-    "hold_too_short": full_auto.SENTENCES["hold_too_short"],
     "saved_question_exists": "You already saved this question. Edit its answer in the list.",
 }
 NO_ANSWER = "No such saved answer."
@@ -78,13 +74,9 @@ class SettingsOut(BaseModel):
     min_fit: int
     min_fit_chosen: bool
     safety_ceiling: int
-    hold_s: int
-    hold_min_s: int
     company_days: int
     show_postings_from: int | None
     write_documents_from: int | None
-    rehearsals: int
-    rehearsals_done: int
     full_auto_since: datetime | None
     review_before_send: bool
 
@@ -95,7 +87,6 @@ class SettingsIn(BaseModel):
     mode_after_like: Literal["review", "full_auto"] | None = None
     paused: Annotated[bool, Field(strict=True)] | None = None
     min_fit: Annotated[int, Field(strict=True, ge=0, le=100)] | None = None
-    hold_s: Annotated[int, Field(strict=True, le=86_400)] | None = None
     review_before_send: Annotated[bool, Field(strict=True)] | None = None
 
 
@@ -174,13 +165,9 @@ def _settings_out(db: Session, user: User) -> SettingsOut:
         min_fit=values.min_fit,
         min_fit_chosen=values.min_fit_chosen,
         safety_ceiling=values.safety_ceiling,
-        hold_s=full_auto.hold_s(values),
-        hold_min_s=caps.hold_floor_s(),
         company_days=values.company_days,
         show_postings_from=values.show_postings_from,
         write_documents_from=values.write_documents_from,
-        rehearsals=int(caps._setting("apply_rehearsals")),
-        rehearsals_done=values.rehearsals_done,
         full_auto_since=values.full_auto_since,
         review_before_send=values.review_before_send,
     )
@@ -222,17 +209,14 @@ def read_settings(user: CurrentUser, db: Db) -> SettingsOut:
 def change_settings(
     body: SettingsIn, request: Request, user: CurrentUser, db: Db
 ) -> SettingsOut | JSONResponse:
-    """The mode after a Like, the pause switch, the fit threshold and the hold."""
+    """The mode after a Like, the pause switch, the fit threshold and the review box."""
     now = deps.clock(request)
-    if body.hold_s is not None and body.hold_s < request.app.state.settings.apply_hold_floor_s:
-        return _refusal(422, "hold_too_short")
     caps.save_settings(
         db,
         user.id,
         now,
         paused=body.paused,
         min_fit=body.min_fit,
-        hold_s=body.hold_s,
         review_before_send=body.review_before_send,
     )
     held: list[Any] = []

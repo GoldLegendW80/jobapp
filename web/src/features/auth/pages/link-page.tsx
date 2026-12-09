@@ -182,7 +182,7 @@ function SetPasswordForm({
           ? `Welcome, ${user.name}.`
           : "Your new password is saved.",
       );
-      void navigate("/jobs", { replace: true });
+      void navigate("/overview", { replace: true });
     },
     onError: (error) => {
       if (is404(error)) {

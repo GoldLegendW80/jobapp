@@ -7,7 +7,8 @@ import { admin, fakeSession } from "@/test/auth";
 import { fakeJobsApi, makeDetail, makeJob } from "@/test/jobs";
 import { renderApp } from "@/test/render";
 import { fakeProfile } from "@/test/profile";
-import { emptySweeps, server } from "@/test/server";
+import { fakeSearches } from "@/test/searches";
+import { emptySweeps, mainSearchOnly, server } from "@/test/server";
 
 import type {
   ScheduleState,
@@ -16,6 +17,10 @@ import type {
   SweepSource,
 } from "@/features/jobs/api/sweeps-api";
 import { sweepTiming } from "@/features/jobs/api/sweeps-api";
+import {
+  assistantWordsHandlers,
+  WORDS_SWEEP_ID,
+} from "@/design-system/fixtures/assistant-words";
 
 const ID = "11111111-2222-4333-8444-555555555555";
 
@@ -178,9 +183,14 @@ async function openPastSearches(user = userEvent.setup()) {
 
 async function startSearch(user = userEvent.setup()) {
   await user.click(screen.getByRole("button", { name: "Find jobs" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Edit Main search" }),
+  );
   const setup = await screen.findByRole("dialog", { name: "Find jobs" });
   await user.click(
-    within(setup).getByRole("button", { name: "Save and start search" }),
+    await within(setup).findByRole("button", {
+      name: "Save and start search",
+    }),
   );
 }
 
@@ -241,15 +251,15 @@ describe("Find jobs", () => {
     expect(
       within(progress).getByRole("progressbar", { name: "Websites searched" }),
     ).toHaveAttribute("aria-valuemax", "3");
-    expect(screen.getByRole("button", { name: "Finding jobs" })).toBeDisabled();
+    // It stays usable while a search runs, so another one can wait in the line (jobs J33).
+    expect(screen.getByRole("button", { name: "Finding jobs" })).toBeEnabled();
 
     const dialog = await screen.findByRole("dialog", {
       name: "2 new postings found",
     });
     expect(dialog).toHaveTextContent(
-      "3 websites searched, 120 postings seen, 4 matched your search, 2 new postings.",
+      "3 websites searched. 2 new postings kept; 2 already in your list.",
     );
-    expect(dialog).toHaveTextContent("2 matches already in your list.");
     const links = within(
       within(dialog).getByRole("region", { name: "New postings" }),
     ).getAllByRole("link");
@@ -280,6 +290,7 @@ describe("Find jobs", () => {
   it("opens a new posting from the summary", async () => {
     fakeSweeps({ states: [finished()] });
     server.use(
+      http.get("*/api/jobs/searches", () => HttpResponse.json(mainSearchOnly)),
       http.get("*/api/jobs/:id", () =>
         HttpResponse.json({ detail: "Job not found." }, { status: 404 }),
       ),
@@ -354,10 +365,10 @@ describe("Find jobs", () => {
       .getAllByRole("listitem")
       .map((li) => li.textContent);
     expect(lines).toEqual([
-      "Google Careers, ai engineer, Paris: 3 postings found, 2 new.",
-      "Google Careers, agents: 0 postings found, 0 new. The page looked different from what the app knows, so nothing was kept from it.",
-      "Business France VIE, data: 0 postings found, 0 new. Your browser was in use, so this site waits for the next search.",
-      "Business France VIE, ml: 1 posting found, 1 new. You took your browser back, so this site stopped. What was read is kept, the rest comes at the next search.",
+      "Google Careers, ai engineer, Paris: 3 postings found: 2 new postings kept.",
+      "Google Careers, agents: No posting kept. The page looked different from what the app knows, so nothing was kept from it.",
+      "Business France VIE, data: No posting kept. Your browser was in use, so this site waits for the next search.",
+      "Business France VIE, ml: 1 posting found: 1 new posting kept. You took your browser back, so this site stopped. What was read is kept, the rest comes at the next search.",
       "Business France VIE, cv: not read this time, it comes at the next search.",
     ]);
   });
@@ -471,19 +482,21 @@ describe("Find jobs", () => {
         .getAllByRole("listitem")
         .map((li) => li.textContent),
     ).toEqual([
-      "Google Careers, ai: 0 postings found, 0 new.",
+      "Google Careers, ai: No posting kept.",
       "LinkedIn, pending: not searched this time.",
       "LinkedIn, not attempted: not searched this time.",
       "LinkedIn, waiting: not searched this time.",
-      "LinkedIn, searched: 0 postings found, 0 new.",
-      "Indeed: 3 searches ran: robot engineer in Paris; robot engineer in Lyon; drone pilot. 2 postings found, 0 new. Postings were read on this website, but saving them came with a later update.",
-      "LinkedIn: 2 searches ran: robot engineer in Paris; drone pilot in Paris. 20 saved titles and 1 saved place were left out: a website's search types plain words, the first ones that fit. 1 posting found, 0 new. The app read as many pages of this website as it may this time. What was read is kept.",
-      "LinkedIn: 11 of 21 searches ran. 4 postings found, 4 new. LinkedIn is read slowly, about one request every 10 seconds, so its time in this search ran out. What was read is kept.",
+      "LinkedIn, searched: No posting kept.",
+      "Indeed: 3 searches ran: robot engineer in Paris; robot engineer in Lyon; drone pilot. 2 postings found, none kept. Postings were read on this website, but saving them came with a later update.",
+      "LinkedIn: 2 searches ran: robot engineer in Paris; drone pilot in Paris. 20 saved titles and 1 saved place were left out: a website's search types plain words, the first ones that fit. 1 posting found, none kept. The app read as many pages of this website as it may this time. What was read is kept.",
+      "LinkedIn: 11 of 21 searches ran. 4 postings found: 4 new postings kept. LinkedIn is read slowly, about one request every 10 seconds, so its time in this search ran out. What was read is kept.",
     ]);
     expect(dialog).not.toHaveTextContent(
       /api_board|api_failed|interactive_executor_pending|It stopped early/,
     );
-    expect(dialog).toHaveTextContent("2 boards read, 120 postings seen");
+    expect(dialog).toHaveTextContent(
+      "2 boards read. 2 new postings kept; 2 already in your list.",
+    );
     const failed = within(dialog).getByRole("region", {
       name: "Failed boards",
     });
@@ -577,26 +590,29 @@ describe("Find jobs", () => {
     },
   );
 
-  it("follows the sweep already running on a second start (409)", async () => {
-    fakeSweeps({
+  it("puts the main search in the line on a second start (409), with the words of Run now", async () => {
+    const calls = fakeSweeps({
       start: () =>
         HttpResponse.json(
           { detail: "A sweep is already running.", sweep_id: ID },
           { status: 409 },
         ),
-      states: [
-        makeSweep({ boards_done: 1 }),
-        finished({ new: 0, new_jobs: [] }),
-      ],
     });
+    const searches = fakeSearches();
+    searches.running = ID;
     await openJobs();
     await startSearch();
     expect(
-      await screen.findByText("A search is already running: showing it."),
+      await screen.findByText("Main search waits in line: number 1."),
     ).toBeInTheDocument();
+    expect(calls.start).toBe(1);
+    expect(searches.runs).toEqual(["main"]);
+    const list = await screen.findByRole("list", { name: "Your searches" });
+    const main = within(list).getByRole("listitem", { name: "Main search" });
+    await within(main).findByText(/Waits in line: number 1/);
     expect(
-      await screen.findByRole("dialog", { name: "No new posting" }),
-    ).toBeInTheDocument();
+      screen.queryByText("A search is already running: showing it."),
+    ).toBeNull();
   });
 
   it("explains a search without a ticked website (422)", async () => {
@@ -787,12 +803,39 @@ describe("Past searches", () => {
       within(dialog).getByRole("list", { name: "Last searches" }),
     ).getAllByRole("button");
     expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent(/Automatic, Done/);
+    expect(items[0]).toHaveTextContent(/Main search, automatic, Done/);
     expect(items[0]).toHaveTextContent("3 new");
-    expect(items[1]).toHaveTextContent(/By hand, Failed, 1 board failed/);
+    expect(items[1]).toHaveTextContent(
+      /Main search, by hand, Failed, 1 board failed/,
+    );
     await user.click(items[0]!);
     expect(
       await screen.findByRole("dialog", { name: "2 new postings found" }),
+    ).toBeInTheDocument();
+  });
+
+  it("names the search a summary ran: a saved one by its name, an older sweep by none", async () => {
+    const search = {
+      id: "00000000-0000-4000-8000-000000000001",
+      name: "Remote roles",
+    };
+    fakeSweeps({
+      list: [makeSweep({ status: "done", new: 2, search })],
+      states: [finished({ search })],
+    });
+    await openJobs();
+    const user = userEvent.setup();
+    const dialog = await openPastSearches(user);
+    const [item] = within(
+      within(dialog).getByRole("list", { name: "Last searches" }),
+    ).getAllByRole("button");
+    expect(item).toHaveTextContent(/Remote roles, by hand, Done/);
+    await user.click(item!);
+    const summary = await screen.findByRole("dialog", {
+      name: "2 new postings found",
+    });
+    expect(
+      within(summary).getByText(/^Remote roles: /, { selector: "p" }),
     ).toBeInTheDocument();
   });
 
@@ -820,10 +863,9 @@ describe("Find jobs on an empty list", () => {
       name: "Find jobs",
     });
     await user.click(find);
-    const setup = await screen.findByRole("dialog", { name: "Find jobs" });
-    await user.click(
-      await within(setup).findByRole("button", { name: "Cancel" }),
-    );
+    // It opens on Your searches.
+    await screen.findByRole("list", { name: "Your searches" });
+    await user.keyboard("{Escape}");
     await waitFor(() => {
       expect(find).toHaveFocus();
     });
@@ -835,13 +877,13 @@ describe("Find jobs on an empty list", () => {
     fakeJobsApi([]);
     const user = userEvent.setup();
     const { location } = renderApp("/jobs?find=1");
-    const setup = await screen.findByRole("dialog", { name: "Find jobs" });
+    await screen.findByRole("dialog", { name: "Find jobs" });
     await waitFor(() => {
       expect(location()).toBe("/jobs");
     });
-    await user.click(
-      await within(setup).findByRole("button", { name: "Cancel" }),
-    );
+    // It opens on the main search's form, to add websites.
+    await screen.findByText("Where to search");
+    await user.keyboard("{Escape}");
     // Opened by the address, it gives the focus to the Find jobs on the page.
     await waitFor(() => {
       expect(
@@ -896,14 +938,14 @@ describe("Every search runs the websites alone (owner, 2026-10-28)", () => {
     const [item] = within(
       within(history).getByRole("list", { name: "Last searches" }),
     ).getAllByRole("button");
-    expect(item).toHaveTextContent(/By hand, Done/);
+    expect(item).toHaveTextContent(/by hand, Done/);
     expect(item).not.toHaveTextContent(/websites only/i);
     await user.click(item!);
     const summary = await screen.findByRole("dialog", {
       name: "2 new postings found",
     });
     expect(summary).toHaveTextContent(
-      "2 websites searched, 120 postings seen, 4 matched your search, 2 new postings.",
+      "2 websites searched. 2 new postings kept; 2 already in your list.",
     );
     expect(summary).not.toHaveTextContent("boards read");
     expect(summary).not.toHaveTextContent(/[–—]| - /);
@@ -918,8 +960,147 @@ describe("Every search runs the websites alone (owner, 2026-10-28)", () => {
     const summary = await screen.findByRole("dialog", {
       name: "2 new postings found",
     });
-    expect(summary).toHaveTextContent("2 boards read, 120 postings seen");
+    expect(summary).toHaveTextContent(
+      "2 boards read. 2 new postings kept; 2 already in your list.",
+    );
     expect(summary).not.toHaveTextContent("websites searched");
+  });
+
+  // The audit behind jobs J30: "seen" and "matched" counted only what was kept, older sweeps too.
+  it("says what an older sweep kept, never seen or matched", async () => {
+    const older = (overrides: Partial<SweepSource>): SweepSource => ({
+      kind: "custom",
+      query: "",
+      location: null,
+      mode: "llm_browser",
+      host: "jobs.example.org",
+      result_pages: 1,
+      found: 3,
+      new: 1,
+      skipped_by_rule: 0,
+      items_skipped: 0,
+      error: null,
+      ...overrides,
+    });
+    fakeSweeps({
+      states: [
+        finished({
+          seen: 120,
+          matched: 4,
+          new: 2,
+          duplicates: 2,
+          sources: [
+            older({}),
+            older({
+              kind: "board",
+              mode: "api",
+              host: null,
+              query: "greenhouse:example-robotics",
+              company: "Example Robotics",
+              found: 4,
+            }),
+            older({ host: "careers.example.net", found: 2, new: 0 }),
+          ],
+        }),
+      ],
+    });
+    await openJobs();
+    await startSearch();
+    const summary = await screen.findByRole("dialog", {
+      name: "2 new postings found",
+    });
+    expect(summary).toHaveTextContent(
+      "2 boards read, 1 company board read. 2 new postings kept; 2 already in your list.",
+    );
+    expect(summary).toHaveTextContent(
+      "Example Robotics: 4 postings found: 1 new posting kept.",
+    );
+    expect(summary).toHaveTextContent("2 postings found, none kept.");
+    expect(summary).not.toHaveTextContent(/seen|matched/);
+  });
+
+  it("says when a search kept no new posting", async () => {
+    fakeSweeps({
+      states: [finished({ seen: 30, matched: 0, new: 0, duplicates: 0 })],
+    });
+    await openJobs();
+    await startSearch();
+    const summary = await screen.findByRole("dialog", {
+      name: "No new posting",
+    });
+    expect(summary).toHaveTextContent("2 boards read. No new posting kept.");
+    expect(summary).not.toHaveTextContent(/seen|matched/);
+  });
+
+  // Jobs J30: the true numbers in sentences, and what each assistant said, one click away.
+  it("says what the search kept and why the rest was not, with the assistants' words", async () => {
+    server.use(...assistantWordsHandlers);
+    const website: SweepSource = {
+      kind: "welcome_to_the_jungle",
+      query: "",
+      location: null,
+      mode: "llm_browser",
+      host: "www.welcometothejungle.com",
+      result_pages: 1,
+      found: 5,
+      new: 2,
+      skipped_by_rule: 0,
+      items_skipped: 0,
+      duplicates: 3,
+      outside: 1,
+      unwanted: 1,
+      refused: { title_not_on_page: 2 },
+      opened_by_app: 1,
+      results_read: 80,
+      error: null,
+    };
+    const done = finished({
+      id: WORDS_SWEEP_ID,
+      boards_total: 0,
+      boards_done: 0,
+      boards_ok: 0,
+      boards_failed: [],
+      seen: 5,
+      matched: 5,
+      duplicates: 3,
+      outside: 1,
+      search_scope: scope,
+      sources: [website],
+    });
+    fakeSweeps({ list: [done], states: [done] });
+    await openJobs();
+    const user = userEvent.setup();
+    const history = await openPastSearches(user);
+    await user.click(
+      within(
+        within(history).getByRole("list", { name: "Last searches" }),
+      ).getAllByRole("button")[0]!,
+    );
+    const summary = await screen.findByRole("dialog", {
+      name: "2 new postings found",
+    });
+    expect(summary).toHaveTextContent(
+      "1 website searched. 2 new postings kept, 1 of them outside your criteria; 3 already in your list. " +
+        "1 posting set aside by your unwanted titles and places. " +
+        "2 postings refused by the app's check: each source below says why. " +
+        "The app opened 1 posting itself.",
+    );
+    expect(summary).not.toHaveTextContent("seen");
+    expect(summary).not.toHaveTextContent("matched your search");
+    expect(summary).toHaveTextContent(
+      "2 refused by the app's check: 2 because its title was not on its page.",
+    );
+    expect(summary).toHaveTextContent("The assistant says it read 80 results.");
+    expect(summary).not.toHaveTextContent(/[–—]| - /);
+    const words = await within(summary).findByRole("region", {
+      name: "What the assistants said",
+    });
+    await user.click(
+      within(words).getByRole("button", { name: /^Website search, / }),
+    );
+    expect(
+      await within(words).findByText(/read about 80 results/),
+    ).toBeInTheDocument();
   });
 });
 
@@ -1081,7 +1262,7 @@ describe("Find jobs with job feeds", () => {
       name: "2 new postings found",
     });
     expect(dialog).toHaveTextContent(
-      "1 website searched, 2 job feeds read, 120 postings seen",
+      "1 website searched, 2 job feeds read. 2 new postings kept; 2 already in your list.",
     );
     const feeds = within(dialog).getByRole("region", { name: "Job feeds" });
     expect(feeds).toHaveTextContent("Arbeitnow: 3 postings kept, 2 new.");

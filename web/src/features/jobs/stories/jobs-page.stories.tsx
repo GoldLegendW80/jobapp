@@ -11,6 +11,11 @@ import {
 import { POSTINGS } from "@/design-system/fixtures/postings";
 import { member, fakeSession } from "@/test/auth";
 import { fakeJobsApi } from "@/test/jobs";
+import { fakeSearches } from "@/test/searches";
+import {
+  REMOTE_SEARCH,
+  WAITING_SEARCH,
+} from "@/design-system/fixtures/saved-searches";
 
 const meta = {
   title: "Pages/Jobs/Jobs",
@@ -20,7 +25,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The postings found for the person, scored against their profile: the List view of Jobs. Route /jobs, the first page after signing in. One header for both views (Find jobs, Add a posting, and More actions: the automatic search, past searches, rescoring), the List and Map tabs, then a toolbar: search, Filters, and the status toggles with their counts. From 1024px wide the list and the selected posting sit side by side, each scrolling on its own; the selection is in the address (`/jobs?job=<id>`), the first posting when none. Below, the list alone, a tap opening the posting's page.",
+          "The postings found for the person, scored against their profile: the List view of Jobs. Route /jobs, the first page after signing in. Each row says first what decides: the fit and the blend beside the title, then New, the status, may be closed, what is outside the criteria (a language among them) and seen only in a list, and acts in place with Like, Pass and Apply. One header for both views (Find jobs, Add a posting, and More actions: the automatic search, past searches, rescoring), the List and Map tabs, then a toolbar: search, Filters, and the status toggles with their counts. From 1024px wide the list and the selected posting sit side by side, each scrolling on its own; the selection is in the address (`/jobs?job=<id>`), the first posting when none. Below, the list alone, a tap opening the posting's page.",
       },
     },
   },
@@ -41,6 +46,54 @@ function postings(rows = POSTINGS) {
 export const BrowsePostings: Story = {
   beforeEach: () => {
     postings();
+  },
+};
+
+/** Today, as the story runs, so the first postings read New on any day. */
+const TODAY = new Date().toISOString().slice(0, 10);
+
+/** As a job seeker, I want each row to say first its fit and blend, whether it is new, closed or asks a language I lack, with Like, Pass and Apply on it, so that I tell at a glance which postings deserve my time and act without leaving the list. */
+export const SeeWhichPostingsAreWorthMyTime: Story = {
+  beforeEach: () => {
+    const [first, second, third, ...rest] = POSTINGS;
+    postings([
+      ...(first
+        ? [{ ...first, status: "found", found_on: TODAY, blend: 84 }]
+        : []),
+      ...(second
+        ? [
+            {
+              ...second,
+              status: "found",
+              found_on: TODAY,
+              blend: 71,
+              outside_criteria: [],
+              languages_missing: ["German"],
+            },
+          ]
+        : []),
+      ...(third
+        ? [
+            {
+              ...third,
+              status: "shortlisted",
+              liveness: {
+                verdict: "may_be_closed",
+                reason: "closed_words",
+                checked_at: `${TODAY}T07:00:00Z`,
+              },
+            },
+          ]
+        : []),
+      ...rest,
+    ]);
+  },
+  play: async ({ canvasElement }) => {
+    const list = within(
+      await within(canvasElement).findByRole("list", { name: "Postings" }),
+    );
+    await expect((await list.findAllByText("New")).length).toBeGreaterThan(0);
+    await expect(await list.findByText(/^Blend 84/)).toBeVisible();
   },
 };
 
@@ -87,6 +140,64 @@ export const FilterThePostings: Story = {
   },
 };
 
+/** As a job seeker, I want every posting a search kept, those outside my criteria marked with what is outside, and a filter for them, so that I see every job without taking one for a match. */
+export const SeePostingsOutsideMyCriteria: Story = {
+  beforeEach: () => {
+    const [first, second, ...rest] = POSTINGS;
+    postings([
+      ...(first ? [first] : []),
+      ...(second
+        ? [
+            {
+              ...second,
+              contract_type: "Freelance",
+              work_mode: "remote",
+              outside_criteria: ["contract", "work_mode"],
+            },
+          ]
+        : []),
+      ...rest,
+    ]);
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const list = await page.findByRole("list", { name: "Postings" });
+    await expect(
+      await within(list).findByText(
+        "Outside your criteria: freelance mission, remote",
+      ),
+    ).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: /^Filters/ }));
+  },
+};
+
+/** As a job seeker, I want a posting a search saw only in a list to say so, with the list and its own page, and a filter for them, so that I know its text is the card's before I act on it. */
+export const SeePostingsSeenOnlyInAList: Story = {
+  beforeEach: () => {
+    const [first, second, ...rest] = POSTINGS;
+    postings([
+      ...(first ? [first] : []),
+      ...(second
+        ? [
+            {
+              ...second,
+              list_url: "https://aggregator.example.org/jobs?q=genai",
+            },
+          ]
+        : []),
+      ...rest,
+    ]);
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const list = await page.findByRole("list", { name: "Postings" });
+    await expect(
+      (await within(list).findAllByTestId("listed-mention"))[0],
+    ).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: /^Filters/ }));
+  },
+};
+
 /** As a job seeker, I want to see the postings of one status with their count in one click, so that I can work through my pipeline a stage at a time. */
 export const PickAStatus: Story = {
   beforeEach: () => {
@@ -111,6 +222,46 @@ export const CheckTheAutomaticSearch: Story = {
     await userEvent.click(
       await page.findByRole("button", { name: "More actions" }),
     );
+  },
+};
+
+/** As a job seeker, I want to keep several searches and run the one I need in two clicks, so that each kind of role I look for has its own websites, titles and places. */
+export const RunOneOfMySearches: Story = {
+  beforeEach: () => {
+    postings();
+    fakeSearches({ saved: [REMOTE_SEARCH, WAITING_SEARCH] });
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await page.findByRole("list", { name: "Postings" });
+    await userEvent.click(page.getByRole("button", { name: "Find jobs" }));
+  },
+};
+
+/** As a job seeker, I want to run one of my searches by itself on the days and times I choose, so that each kind of role I look for comes in without my clicking. */
+export const ScheduleOneOfMySearches: Story = {
+  beforeEach: () => {
+    postings();
+    fakeSearches({ saved: [REMOTE_SEARCH, WAITING_SEARCH] });
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await page.findByRole("list", { name: "Postings" });
+    await userEvent.click(page.getByRole("button", { name: "Find jobs" }));
+    await userEvent.click(
+      await body.findByRole("button", {
+        name: `More actions for ${WAITING_SEARCH.name}`,
+      }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: "Schedule" }),
+    );
+    await expect(
+      await body.findByRole("dialog", {
+        name: `Automatic search of ${WAITING_SEARCH.name}`,
+      }),
+    ).toBeVisible();
   },
 };
 

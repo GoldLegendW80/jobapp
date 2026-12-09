@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the pure part of ops/board-sync.py (issue #500) on fixtures: no network, no gh, no git.
 
-Run: python3 tests/board_sync_test.py (tests/dev_setup_test.sh runs it, so the gate does too).
+Run: python3 tests/board_sync_test.py (tests/dev_setup_test.sh runs it).
 """
 
 from __future__ import annotations

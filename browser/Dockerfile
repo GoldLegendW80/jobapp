@@ -11,17 +11,17 @@
 # Debian 13 (trixie), the stable release: on 2026-11-05 the deploy found no Chromium at all for
 # arm64 in Debian 12 (bookworm, oldstable: "Package chromium is not available"), so the browser
 # image did not build and the browser was not deployed (browser B22).
-# Chromium comes from trixie-security. CHROMIUM_VERSION pins it when set (build with
-# --build-arg CHROMIUM_VERSION=<version>); unset, the build installs the archive's current one and
-# prints it ("chromium <version>" in the build log), the version to pin next. trixie-security
-# serves only its latest Chromium, so a pin fails the build once Debian publishes an update: set
-# the Candidate this prints: docker run --rm debian:trixie-slim sh -c
-# 'apt-get update -qq && apt-cache policy chromium'
+# Chromium is the one trixie-security serves (only its latest) when the layer below is built, and
+# a deploy reuses that layer from its build cache (when it is built again: tasks/browser/todo.md,
+# B34). CHROMIUM_VERSION is empty by default and the build prints "chromium <version>"; a value
+# (--build-arg, or this default for the deploy) holds one, and its build fails once Debian
+# publishes an update. No step of the deploy starts Chromium: a broken one shows at the first lease.
 FROM debian:trixie-slim
 
-# The Jetson's build of 2026-11-05 installed this one from trixie-security (its dpkg-query line).
-ARG CHROMIUM_VERSION=156.0.8078.79-1~deb13u1
+ARG CHROMIUM_VERSION=
 ARG PLAYWRIGHT_VERSION=1.55.0
+# web_fetch's HTTP client (browserd/tools/fetch.py, B28): the api's own pin (api/pyproject.toml).
+ARG HTTPX_VERSION=0.28.1
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -45,6 +45,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     fi \
  && python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir "playwright==${PLAYWRIGHT_VERSION}" \
+      "httpx==${HTTPX_VERSION}" \
  && rm -f /tmp/extra-ca.pem
 
 # Users: browserd runs as root with SETUID and SETGID only (compose.yml drops every other

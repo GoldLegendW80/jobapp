@@ -3,10 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MATCH } from "@/design-system/fixtures/posting-match";
 import { admin, fakeSession } from "@/test/auth";
 import { csvJobs, fakeJobDetail, fakeJobsApi, makeDetail } from "@/test/jobs";
 import { renderApp } from "@/test/render";
-import { server } from "@/test/server";
+import { defaultApplySettings, emptySweeps, server } from "@/test/server";
 import { crumb } from "@/test/breadcrumb";
 
 import type { JobFile } from "../api/jobs-api";
@@ -52,6 +53,12 @@ const header = () =>
   screen.getByRole("heading", { level: 1 }).parentElement as HTMLElement;
 /** Status, fit, contract and work mode, at the top of the posting. */
 const badges = () => screen.getByTestId("posting-badges");
+/** Opens the fold that holds the history and the imported fields. */
+async function openRare() {
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "History and imported fields" }));
+}
 /** The side rail, beside the posting on a wide page. */
 const rail = () => document.querySelector("aside") as HTMLElement;
 /** True when `a` comes before `b` in the page. */
@@ -90,6 +97,50 @@ describe("job detail", () => {
     expect(within(badges()).queryByText("On site")).toBeNull();
   });
 
+  // Jobs J30: a posting kept outside the criteria of its search says so in its header.
+  it("says in words what of the posting is outside the criteria of its search", async () => {
+    fakeJobDetail(
+      makeDetail({
+        contract_type: "Stage",
+        work_mode: "hybrid",
+        published_on: "2026-10-01",
+        found_on: "2026-11-26",
+        outside_criteria: ["contract", "work_mode", "older"],
+      }),
+    );
+    // After the detail's fake, whose /api/jobs/:id would answer /api/jobs/searches too.
+    server.use(
+      http.get("*/api/jobs/searches", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: "main",
+              name: "Main search",
+              main: true,
+              revision: 1,
+              criteria: { days: 14 },
+              schedule: emptySweeps.schedule,
+              request: null,
+            },
+          ],
+          running_sweep_id: null,
+        }),
+      ),
+    );
+    await openDetail();
+    expect(
+      await within(header()).findByText(
+        "Outside your criteria: internship, hybrid, older than 14 days",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no criteria badge on a posting within them", async () => {
+    fakeJobDetail(makeDetail({ outside_criteria: [] }));
+    await openDetail();
+    expect(within(header()).queryByTestId("criteria-badge")).toBeNull();
+  });
+
   it("says the contract in words and the fit as Fit and its number, never a code or a bare number", async () => {
     fakeJobDetail(makeDetail({ contract_type: "CDI", fit: 13 }));
     await openDetail();
@@ -103,13 +154,19 @@ describe("job detail", () => {
   it("leads with Your application, Apply first in it, then the posting in the main column and the rest in the side rail", async () => {
     fakeJobDetail(makeDetail({ posting_text: "We build robots." }));
     await openDetail();
+    await openRare();
     const region = (name: string) => screen.getByRole("region", { name });
     const application = region("Your application");
+    // Why it fits comes before the application, so a phone reads what the posting is worth first.
+    expect(before(region("Why it fits"), application)).toBe(true);
     // It opens the rail and comes before the posting in the page, so a phone shows it first.
     expect(rail()).not.toContainElement(application);
     expect(before(application, region("Posting"))).toBe(true);
+    // The documents follow it before the posting's text, and lead the rail on a wide page.
+    expect(rail()).not.toContainElement(region("Documents"));
+    expect(before(application, region("Documents"))).toBe(true);
+    expect(before(region("Documents"), region("Posting"))).toBe(true);
     const inRail = [
-      region("Documents"),
       region("Status and fit"),
       region("Agent assessment"),
       region("Details"),
@@ -141,31 +198,130 @@ describe("job detail", () => {
     ).toBe(true);
   });
 
-  it("shows status and fit, the assessment, notes, files and history at once, without a fold", async () => {
+  it("shows status and fit, the assessment, notes and files at once, and folds only the history and imported fields", async () => {
     fakeJobDetail(makeDetail());
     await openDetail();
-    expect(
-      screen.queryByRole("button", { name: "More about this posting" }),
-    ).toBeNull();
     for (const name of ["Status and fit", "Agent assessment"])
       expect(screen.getByRole("region", { name })).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Notes" })).toBeVisible();
     expect(screen.getByText("No files attached.")).toBeVisible();
     expect(
+      screen.queryByRole("list", { name: "History, newest first" }),
+    ).toBeNull();
+    await openRare();
+    expect(
       screen.getByRole("list", { name: "History, newest first" }),
     ).toBeVisible();
+  });
+
+  it("says why it fits with the fit, the blend, career and culture as figures, and in words what is not read yet", async () => {
+    fakeJobDetail(makeDetail({ fit: 82, blend: 77, match: MATCH }));
+    await openDetail();
+    const card = screen.getByRole("region", { name: "Why it fits" });
+    const figure = (label: string) =>
+      within(card).getByText(label, { selector: "dt" }).nextElementSibling;
+    expect(figure("Fit")).toHaveTextContent("82 out of 100");
+    expect(figure("Blend")).toHaveTextContent("77 out of 100");
+    expect(figure("Career")).toHaveTextContent(
+      `${String(MATCH.career)} out of 100`,
+    );
+    expect(figure("Culture")).toHaveTextContent(
+      `${String(MATCH.culture)} out of 100`,
+    );
+  });
+
+  it("says a figure not computed yet in words", async () => {
+    fakeJobDetail(makeDetail({ fit: null, blend: null, match: null }));
+    await openDetail();
+    const card = screen.getByRole("region", { name: "Why it fits" });
+    expect(within(card).getByText("Not scored yet")).toBeInTheDocument();
+    expect(within(card).getAllByText("Not read yet")).toHaveLength(3);
+  });
+
+  it("offers Like and Pass in the header of an open posting, and neither once it is applied", async () => {
+    fakeJobDetail(makeDetail({ status: "found" }));
+    const app = await openDetail();
+    expect(
+      await screen.findByRole("button", {
+        name: /^Like and prepare for review: /,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pass" })).toBeInTheDocument();
+    app.unmount();
+    fakeJobDetail(makeDetail({ status: "applied" }));
+    await openDetail();
+    expect(screen.queryByRole("button", { name: /^Like/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pass" })).toBeNull();
+  });
+
+  it("says in the header, before the click, that a Like applies in Full auto", async () => {
+    server.use(
+      http.get("*/api/apply/settings", () =>
+        HttpResponse.json({
+          ...defaultApplySettings,
+          mode_after_like: "full_auto",
+        }),
+      ),
+    );
+    fakeJobDetail(makeDetail({ status: "found", title: "Data Engineer" }));
+    await openDetail();
+    const like = await screen.findByRole("button", {
+      name: /^Like and apply: Data Engineer at /,
+    });
+    expect(like).toHaveAttribute("title", expect.stringMatching(/Full auto/));
+  });
+
+  it("shows the career and culture reading under the posting, in the main column", async () => {
+    fakeJobDetail(makeDetail({ match: MATCH }));
+    await openDetail();
+    const region = (name: string) => screen.getByRole("region", { name });
+    const reading = region("Career and culture");
+    expect(rail()).not.toContainElement(reading);
+    expect(before(region("Posting"), reading)).toBe(true);
+    expect(before(reading, region("Notes"))).toBe(true);
+  });
+
+  it("shows no career and culture section for a posting with no reading", async () => {
+    fakeJobDetail(makeDetail());
+    await openDetail();
+    expect(
+      screen.queryByRole("heading", { name: "Career and culture" }),
+    ).toBeNull();
+  });
+
+  it("still opens the posting when its reading cannot be read, with no block", async () => {
+    fakeJobDetail(
+      makeDetail({
+        title: "Data Engineer",
+        match: { ...MATCH, career: 140 },
+      }),
+    );
+    await openDetail();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Data Engineer" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Career and culture" }),
+    ).toBeNull();
   });
 
   it("keeps one h1, the posting's title, and puts every section a level below it", async () => {
     fakeJobDetail(makeDetail({ title: "Applied AI Engineer" }));
     await openDetail();
+    await openRare();
     expect(screen.getAllByRole("heading", { level: 1 })).toEqual([
       screen.getByRole("heading", { name: "Applied AI Engineer" }),
     ]);
     const article = screen.getByRole("article", {
       name: "Applied AI Engineer",
     });
-    for (const name of ["Your application", "Posting", "Notes", "History"])
+    for (const name of [
+      "Why it fits",
+      "Your application",
+      "Posting",
+      "Notes",
+      "History",
+    ])
       expect(
         within(article).getByRole("heading", { level: 2, name }),
       ).toBeInTheDocument();
@@ -509,6 +665,7 @@ describe("job detail", () => {
       }),
     );
     await openDetail();
+    await openRare();
     const history = screen.getByRole("list", { name: "History, newest first" });
     expect(
       within(history)
@@ -531,6 +688,7 @@ describe("job detail", () => {
       }),
     );
     await openDetail();
+    await openRare();
     expect(
       screen.getByRole("region", { name: "Imported fields" }),
     ).toBeInTheDocument();
@@ -573,7 +731,9 @@ describe("job detail", () => {
     let calls = 0;
     const job = makeDetail();
     server.use(
-      http.get("*/api/jobs/:id", () => {
+      // The shell's sidebar reads /api/jobs/searches: only the posting's own reads count.
+      http.get("*/api/jobs/:id", ({ params }) => {
+        if (params.id === "searches") return;
         calls += 1;
         return calls === 1
           ? HttpResponse.json({ detail: "boom" }, { status: 500 })

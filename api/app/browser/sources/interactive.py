@@ -27,23 +27,21 @@ and no time cap (B20: "as long as it takes"): no share of the sweep's time, no l
 page pause and no 7 day pause; the run's Cancel stops it and the lease's idle timer ends one
 nobody uses. LinkedIn still runs last (`run_order`).
 Its postings merge into the website's one result, counted once per canonical address, in one
-place only: an unwanted reading wins over another contract, which wins over a kept one
-(`_Site.place`). Several contract types are checked on what was read (the engine's `kind` of
-the title, location and address), as a website's own filter takes one value, but a posting of
-the contract a website has by nature (B21: the VIE website's) is never dropped as of another
-contract (`nature_contract`). Unwanted titles and unwanted places are dropped after reading, and
-the person's never apply rules mark a stored one skipped (sweep.commit_verified).
+place only: an unwanted reading wins over a kept one (`_Site.place`). Unwanted titles and
+unwanted places are dropped after reading, and the person's never apply rules mark a stored one
+skipped (sweep.commit_verified). A posting of another contract, work mode or age is kept (jobs
+J30, owner 2026-11-26: "Garder avec un badge"): the store marks what is outside the search's
+criteria (app/jobs/criteria_badge.py).
 The agent's first message gets the summary of the person's profile (B21,
 app/profile/fit_summary.py, `FinderAgent.profile`): it reports what fits the profile, the saved
 titles being where it starts searching.
-With the run's commits, the verified batches go through the website's `_Site.verified` on their
-way to the store: a posting given before, an unwanted one and one of another contract are
-counted there and never stored, so a website stores a posting once. An address stored stays
-stored and counted once, whatever a later reading of it says. The summary names the searches
-the agent ran and counts them, from its own tool calls (`FinderSession.searches`): what it typed
-into boxes once it submitted them (browser_type with submit, or a click or Enter next), named by
-the texts typed and the options chosen with them, or an address it opened whose query holds a
-saved title.
+With the run's commits, the verified batches go through the website's `_Site.verified` on their way
+to the store: a posting given before and an unwanted one are counted there and never stored, so a
+website stores a posting once. An address stored stays stored and counted once, whatever a later
+reading of it says. The summary names the searches the agent ran and counts them, from its own tool
+calls (`FinderSession.searches`): what it typed into boxes once it submitted them (browser_type with
+submit, or a click or Enter next), named by the texts typed and the options chosen with them, or an
+address it opened whose query holds a saved title.
 
 A website the person signed in to (B17, app/browser/site_logins.py) is read signed in: the
 scope says so and browserd runs it in the person's own persisted context, the lease being that
@@ -56,7 +54,9 @@ and the website ends `signin_wall` when it found nothing (`_signed_out`).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
+import functools
 import json
 import logging
 import math
@@ -69,16 +69,15 @@ from urllib.parse import urlsplit
 from app.browser import finder
 from app.browser.client import BrowserError, held_in
 from app.browser.leases import StoreUnavailableError
-from app.browser.nature import nature_contract
 from app.browser.sources import (
     ERRORS,
     PAGE_BUDGET_S,
     STOPS_SWEEP,
     Pages,
     SourceError,
+    listed_pages,
 )
 from app.jobs import sweep
-from app.jobs.importer import kind
 from app.jobs.schemas import SEARCHES_LISTED
 from app.profile import matching
 from app.profile.plain_terms import typed_words
@@ -91,6 +90,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("app.browser.sources.interactive")
 
+FREEING_POLL_S = 5.0
+# 150 s in all: browserd's longest end of a lease, its profile measured within MEASURE_S (120 s).
+FREEING_TRIES = 30
 SIGNIN_CODE = "platform_signin"  # guard.SIGNIN, the sources' code of a sign in page
 # What a sign in page is told by (platform_policy.wall), and the code of a website whose search
 # ended on one nobody solved while it was read signed in (`_signed_out`).
@@ -167,7 +169,9 @@ class GuardedTools:
     async def _before(self, name: str) -> None:
         await _permit(self.policy, self.context)
         if not self.reserved:
-            if name != "browser_navigate":
+            # The first call opens the start page; "Anywhere on the web" (jobs J21) has none,
+            # its first may be a fetch (browserd's FIRST_CALLS).
+            if name not in ("browser_navigate", "web_fetch"):
                 raise SourceError("permission_unavailable")
             if self.policy:
                 _refuse(await self.policy.reserve(self.context))
@@ -176,6 +180,10 @@ class GuardedTools:
     async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         await self._before(name)
         return await self.tools.call(name, args)
+
+    async def permit(self) -> None:
+        """Jobs J31: the permission check alone, for a report of a stopped search (no call)."""
+        await _permit(self.policy, self.context)
 
     async def snapshot(self) -> dict[str, Any]:
         await self._before("browser_snapshot")
@@ -188,7 +196,7 @@ class GuardedTools:
                 not isinstance(url, str)
                 or len(url) > 2000
                 or not isinstance(text, str)
-                or len(text) > finder.SNAPSHOT_MAX
+                or len(text) > finder.PAGE_MAX
                 or not finder.canonical(url)
             ):
                 raise SourceError("page_failed")
@@ -198,6 +206,12 @@ class GuardedTools:
     async def wait_for(self, **args: Any) -> dict[str, Any]:
         await self._before("browser_wait_for")
         return await self.tools.wait_for(**args)
+
+    def searching(self) -> None:
+        """The web source's agent searches the web (jobs J21): its lease may go (`WebLease`)."""
+        searching = getattr(self.tools, "searching", None)
+        if searching is not None:
+            searching()
 
 
 def _plain(terms: TermList) -> tuple[list[str], int]:
@@ -216,14 +230,11 @@ class Searches:
     """The search of one website, frozen from the sweep's frozen criteria."""
 
     scope: finder.InteractiveScope
-    contracts: frozenset[str] = frozenset()  # checked after reading, empty when native
     unwanted_titles: re.Pattern[str] | None = None
     unwanted_places: re.Pattern[str] | None = None
     # Saved titles and places the scope could not carry (`_carried`), told in the summary.
     titles_left_out: int = 0
     places_left_out: int = 0
-    # The contract every posting of the website has by nature (`nature_contract`, B21).
-    nature: str | None = None
 
 
 def _carried(
@@ -298,12 +309,10 @@ def searches_for(search: SearchSection, start: str = "") -> Searches:
             criteria=json.dumps(search.model_dump(mode="json", include=CRITERIA)),
             instructions=search.interactive_instructions or "",
         ),
-        frozenset(contracts) if len(contracts) > 1 else frozenset(),
         _unwanted(search.title_exclude),
         _unwanted(getattr(search, "location_exclude", None)),
         titles_dropped + len(titles) - len(carried_titles),
         places_dropped + len(places) - len(carried_places),
-        nature_contract(start),
     )
 
 
@@ -318,9 +327,9 @@ class _Site:
     started: bool = False  # the start page opened and the agent ran
     searches: dict[tuple[str, str | None], None] = field(default_factory=dict)
     found: set[str] = field(default_factory=set)
-    other_contract: set[str] = field(default_factory=set)
     unwanted: set[str] = field(default_factory=set)
     refused: Counter[str] = field(default_factory=Counter)
+    refusals: Counter[str] = field(default_factory=Counter)  # by browserd's rule (B25)
     tokens_seen: bool = False
     # With the run's commits (sweep.Commits): the website's source, and the addresses given to
     # the store (once each; `found` then stays empty, the commits count the source's postings).
@@ -328,26 +337,49 @@ class _Site:
     source_id: str = ""
     host: str = ""
     sent: set[str] = field(default_factory=set)
+    # The sweep's run in Activity (agents A10), recorded by the website's agent run.
+    flow: Any = None
+    # B27: the routes of the search the agent tried, and the reported postings the app opened
+    # itself (FinderSession.routes, opened_by_app).
+    routes: dict[str, None] = field(default_factory=dict)
+    opened_by_app: int = 0
+    # B28: the web searches the agent made, and its fetches that met a security check or a sign
+    # in page, by reason (FinderSession.web_searches, fetch_blocked).
+    web_searches: int = 0
+    fetch_blocked: Counter[str] = field(default_factory=Counter)
+    # B29: the closes of its tab browserd opened again, by reason, the working set in MiB at
+    # each close for memory, and whether images, media and fonts stopped loading after one.
+    tab_closed: Counter[str] = field(default_factory=Counter)
+    tab_closed_mib: list[int] = field(default_factory=list)
+    media_blocked: bool = False
+    # Jobs J30: how many results the agent said it read, its own count (the largest it gave).
+    results_read: int | None = None
+    # Jobs J31: the cards report_listing refused, by reason (the evidence rule).
+    cards_refused: Counter[str] = field(default_factory=Counter)
+    # Jobs J36: what the app's reading of the pages of the postings seen only in a list did
+    # (listed_pages).
+    listed_pages: dict[str, Any] | None = None
+    reads_pages: bool = True  # False on a retry (B24) after an attempt that read them
+
+    def _excluded(self, title: str, location: str) -> str:
+        """The person's unwanted title or place a posting read meets, as a note ("Unwanted
+        title: Stage"), else ""."""
+        titles, places = self.planned.unwanted_titles, self.planned.unwanted_places
+        if titles and (met := titles.search(title)):
+            return f"Unwanted title: {met.group(0)}"
+        if places and (met := places.search(location)):
+            return f"Unwanted place: {met.group(0)}"
+        return ""
 
     def _sort(self, title: str, location: str, url: str) -> set[str]:
-        """Where a posting read goes: unwanted, of another contract, or kept. A posting of the
-        contract the website has by nature (B21: the VIE website's) is of the person's choice."""
-        titles, places = self.planned.unwanted_titles, self.planned.unwanted_places
-        if (titles and titles.search(title)) or (places and places.search(location)):
-            return self.unwanted
-        contract = kind(title, location, url).value if self.planned.contracts else None
-        if (
-            contract is not None
-            and contract not in self.planned.contracts
-            and contract != self.planned.nature
-        ):
-            return self.other_contract
-        return self.found
+        """Where a posting read goes: unwanted (the person's unwanted titles and places), or kept,
+        whatever its contract (jobs J30: the store gives it its badge)."""
+        return self.unwanted if self._excluded(title, location) else self.found
 
     def place(self, url: str, into: set[str]) -> bool:
-        """Put an address in one set only: unwanted wins over another contract, which wins over
-        found (fail closed). False when a stronger reading already holds it."""
-        order = (self.unwanted, self.other_contract, self.found)
+        """Put an address in one set only: unwanted wins over found (fail closed). False when
+        a stronger reading already holds it."""
+        order = (self.unwanted, self.found)
         rank = next(index for index, held in enumerate(order) if held is into)
         if any(url in held for held in order[:rank]):
             return False
@@ -361,25 +393,44 @@ class _Site:
             url = finder.canonical(posting.url) or posting.url
             self.place(url, self._sort(posting.title, posting.location, url))
         self.refused.update(session.refused)
+        self.refusals.update(session.refusals)
         self.searches.update(session.searches)
+        self.routes.update(session.routes)
+        self.opened_by_app += session.opened_by_app
+        self.web_searches += session.web_searches
+        self.fetch_blocked.update(session.fetch_blocked)
+        self.tab_closed.update(session.tab_closed)
+        self.tab_closed_mib = [*self.tab_closed_mib, *session.tab_closed_mib][
+            : finder.TAB_CLOSED_MIB_MAX
+        ]
+        self.media_blocked = self.media_blocked or session.media_blocked
+        if session.results_read is not None:
+            self.results_read = max(self.results_read or 0, session.results_read)
+        self.cards_refused.update(session.cards_refused)
 
     async def verified(self, batch: finder.VerifiedBatch) -> None:
-        """A verified batch on its way to the store (module docstring)."""
+        """A verified batch on its way to the store (module docstring). A page read the person's
+        exclusions set aside still goes to the store with its exclusion (jobs J31): the posting
+        kept from its card, if any, is skipped with it as its note (`sweep._page_read`)."""
         kept: list[finder.VerifiedFinding] = []
+        aside: list[tuple[finder.VerifiedFinding, str]] = []
         for finding in batch.findings:
             url = finding.url  # canonical (finder.FinderSession._verified)
             if url in self.sent:
                 continue  # stored already: counted once, by the commits
-            place = self._sort(finding.title, finding.location, url)
-            if place is self.found:
-                if url not in self.unwanted and url not in self.other_contract:
+            excluded = self._excluded(finding.title, finding.location)
+            if not excluded:
+                if url not in self.unwanted:
                     kept.append(finding)
             else:
-                self.place(url, place)
-        if kept:
+                self.place(url, self.unwanted)
+                if finding.list_url is None:
+                    aside.append((finding, excluded))
+        if kept or aside:
             # Marked before the commit: a commit whose caller is cancelled still lands.
             self.sent.update(finding.url for finding in kept)
-            await self.commits.save(self.source_id, self.host, finder.VerifiedBatch(tuple(kept)))
+            found = finder.VerifiedBatch(tuple(kept)) if kept else None
+            await self.commits.save(self.source_id, self.host, found, aside)
 
     def write(self, entry: dict[str, Any]) -> None:
         entry["result_pages"] = self.pages
@@ -399,8 +450,22 @@ class _Site:
             if self.commits is None:
                 entry["found"] = len(self.found)
             entry["refused"] = dict(self.refused)
-        if self.planned.contracts:
-            entry["other_contract"] = len(self.other_contract)
+            entry["opened_by_app"] = self.opened_by_app
+            entry["routes"] = list(self.routes)
+            entry["web_searches"] = self.web_searches
+            entry["fetch_blocked"] = dict(self.fetch_blocked)
+            if self.refusals:  # browserd's refusals by rule (browser B25)
+                entry["refusals"] = dict(self.refusals)
+            if self.tab_closed:  # B29: its tab closed and opened again
+                entry["tab_closed"] = sum(self.tab_closed.values())
+                entry["tab_closed_reasons"] = dict(self.tab_closed)
+                entry["tab_closed_mib"] = self.tab_closed_mib
+                entry["media_blocked"] = self.media_blocked
+            if self.results_read is not None:
+                entry["results_read"] = self.results_read
+            entry["cards_refused"] = dict(self.cards_refused)
+        if self.listed_pages is not None:
+            entry["listed_pages"] = self.listed_pages
         if self.unwanted:
             entry["unwanted"] = len(self.unwanted)
 
@@ -425,9 +490,10 @@ class _Slots:
     browsers at once, owner 2026-11-06): the next website starts once the one before it holds
     its lease or ended, so they start in run order and as many run as browserd has free slots.
     A website the lease store makes wait while another website of the sweep holds a lease asks
-    again once one of them ends; with none holding one it is `browser_busy`, as before. A stop
-    (STOPS_SWEEP) lets the websites that run end, and those still waiting for a slot do not
-    start (`not_started`)."""
+    again once one of them ends; with none holding one it is `browser_busy` when a lease that is
+    none of the sweep's holds the browser (a fill, a sign in, another person), else it asks again
+    while the browser is freed (`_website`, browser B23). A stop (STOPS_SWEEP) lets the websites
+    that run end, and those still waiting for a slot do not start (`not_started`)."""
 
     def __init__(self, stop: str | None = None) -> None:
         self.holding = 0
@@ -589,6 +655,8 @@ async def _one(
         commits=getattr(plan, "commits", None),
         source_id=entry["source_id"],
         host=entry.get("host") or "",
+        flow=getattr(plan, "flow", None),
+        reads_pages=entry.get("listed_pages") is None,  # jobs J36: once a website and search
     )
     try:
         code = await _website(runner, plan, context, planned.scope, site, deadline, turn)
@@ -623,19 +691,9 @@ async def _website(
     # The website's hosts: its platform's family (B19, finder.lease_hosts), else its own host.
     hosts = finder.lease_hosts(scope.start)
     slots, ready = turn if turn is not None else (_Slots(), asyncio.Event())
-    while True:
-        seen = slots.ended
-        got = await runner.leases.acquire(
-            str(plan.user_id), "sweep", automation=True, hosts=hosts, source_id=context.source_id
-        )
-        if got.lease is not None and got.token is not None:
-            break
-        held = None if got.lease is None else ""
-        await runner._give_back(str(plan.user_id), held, context.source_id)
-        if held is not None or not await slots.wait_end(seen):
-            return "browser_busy"
-        if slots.stop:
-            return "not_started"
+    got = await _take(runner, plan, context, hosts, slots)
+    if isinstance(got, str):
+        return got
     slots.took(ready)
     lease_id = got.lease.lease_id
     paced = platform_policy.platform_for(context)
@@ -660,9 +718,59 @@ async def _website(
             pause=platform_policy.pause_for(paced),
             idle_s=got.lease.idle_s,
         )
-        return await _search(runner.finder, pages, scope, str(plan.user_id), site, runner.base_url)
+        # Jobs J36: after the agent, on this lease, the pages of the postings seen in a list.
+        listed = functools.partial(listed_pages.read, site=site, runner=runner, plan=plan)
+        if not site.reads_pages:
+            listed = None
+        return await _search(
+            runner.finder,
+            pages,
+            scope,
+            str(plan.user_id),
+            site,
+            runner.base_url,
+            listed,
+            runner.memory_closes_max,
+        )
     finally:
         await runner.leases.release(str(plan.user_id), lease_id, reason="sweep_done")
+
+
+async def _take(
+    runner: Runner, plan: Any, context: SourceContext, hosts: Any, slots: _Slots
+) -> Any:
+    """A sweep lease of the person's browser for the source of `context`, in its turn among the
+    sweep's websites (`_Slots`): the lease store's answer holding the lease, or the code that
+    ends the source (`browser_busy`, `not_started`)."""
+    freeing = 0
+    while True:
+        seen = slots.ended
+        got = await runner.leases.acquire(
+            str(plan.user_id), "sweep", automation=True, hosts=hosts, source_id=context.source_id
+        )
+        if got.lease is not None and got.token is not None:
+            return got
+        held = None if got.lease is None else ""
+        await runner._give_back(str(plan.user_id), held, context.source_id)
+        if held is not None:
+            return "browser_busy"
+        if not await slots.wait_end(seen):
+            if freeing >= FREEING_TRIES or await _held_elsewhere(runner, str(plan.user_id)):
+                return "browser_busy"
+            freeing += 1
+            await runner.sleep(FREEING_POLL_S)
+        if slots.stop:
+            return "not_started"
+
+
+async def _held_elsewhere(runner: Runner, user: str) -> bool:
+    """Whether a lease that is none of this sweep's holds the browser, when no website of the
+    sweep holds one: another person's, or one of the person's own (a fill, a sign in, Look),
+    since the sweep's websites give theirs back before they end. False while nothing holds it:
+    browserd still ends the last window (Chromium closing, the profile measured), past the
+    api's own wait for that end (client.END_TIMEOUT_S), and refuses a start until then."""
+    view = await runner.leases.current(user)
+    return view.held_by_other or view.lease is not None or bool(view.leases)
 
 
 # The app's own refusals of an agent's search (B19): browserd's, and the api's of an address
@@ -680,17 +788,28 @@ def outcome(session: finder.FinderSession) -> str | None:
     `security_check`: the agent says it, so it never hides a refusal of the app); else
     `unsupported_interaction` when browserd or the website
     refused one of its actions, `search_refused` when the api refused an address; else
-    `nothing_reported`. Opening a search page by its address, pressing a link or a failed click
-    that it recovered from are how a person searches too: no kind of action is required, and
-    nothing read is no success."""
+    `nothing_reported`. The web source whose plan WebSearch failing lifted before it was searched
+    (`FinderSession.web_search_failed`) ends `web_search_failed` (round 1 of #814). Opening a
+    search page by its address, pressing a link or a failed click that it recovered from are how
+    a person searches too: no kind of action is required, and nothing read is no success.
+    The web source whose agent ended without report_no_postings while its plan was left, its
+    follow ups spent (`FinderSession.plan_unfinished`), ends `plan_unfinished` whatever it
+    reported (jobs J27): its postings are kept, the source is partial, never "searched"."""
+    if session.plan_unfinished():
+        return "plan_unfinished"  # J27: never searched while the plan is left
     if session.found or session.verified_count:
         return None
+    if session.web_search_failed():
+        return "web_search_failed"  # J23: WebSearch failing lifted a plan not searched
     refused = any(session.refused[name] for name in APP_REFUSALS)
     if session.outcome:
         code = finder.NO_POSTINGS[session.outcome]
         if code is not None:
             return "search_refused" if refused else code
         if session.interactions:  # no_match after the agent acted on the website (B20)
+            return None
+        web = session.interactive is not None and session.interactive.web
+        if web and session.web_searches:  # J21: no_match after searching the web
             return None
     if session.refused["unsupported_interaction"]:
         return "unsupported_interaction"
@@ -737,68 +856,103 @@ async def _search(
     user: str,
     site: _Site,
     base_url: str | None = None,
+    listed: Callable[[finder.FinderSession, str], Awaitable[None]] | None = None,
+    memory_closes_max: int = finder.MEMORY_CLOSES_MAX,
 ) -> str | None:
     """The complete run, the first navigation included, with no time cap (B20); a login the
-    search found ended is marked (`_signed_out`)."""
+    search found ended is marked (`_signed_out`). `listed` runs after the agent, its result
+    decided (jobs J36: the pages of the postings seen in a list)."""
     session = None
+    agent_pages: int | None = None
     cap = asyncio.timeout(None)  # B20: no time cap; the run's Cancel stops it
     try:
         async with cap:
-            result: dict[str, Any] = {}
-
-            async def start():
-                nonlocal result
-                result = await pages.tools.call(
-                    "browser_navigate",
-                    {
-                        "url": scope.start,
-                        "_discovery": "native_get",
-                        "_discovery_scope": scope.tool_scope(),
-                    },
+            if scope.web:
+                # J21: the web search opens no start page; its first tool is WebSearch.
+                site.started = True
+                session = finder.FinderSession(
+                    pages,
+                    scope.start,
+                    "",
+                    user_id=user,
+                    interactive=scope,
+                    on_verified=None if site.commits is None else site.verified,
+                    flow=site.flow,
+                    memory_closes_max=memory_closes_max,
                 )
-                return result
+            else:
+                result: dict[str, Any] = {}
 
-            try:
-                await pages._act(start)
-            except SourceError as exc:
-                if exc.code == "page_failed" and result.get("error") == "unsupported_discovery":
+                async def start():
+                    nonlocal result
+                    result = await pages.tools.call(
+                        "browser_navigate",
+                        {
+                            "url": scope.start,
+                            "_discovery": "native_get",
+                            "_discovery_scope": scope.tool_scope(),
+                        },
+                    )
+                    return result
+
+                try:
+                    await pages._act(start)
+                except SourceError as exc:
+                    if exc.code == "page_failed" and result.get("error") == "unsupported_discovery":
+                        return "unsupported_interaction"
+                    return exc.code
+                # The start page may land on another address (Welcome to the Jungle answers `/` on
+                # `/en`, Indeed's on the person's country site): any public address since B20,
+                # browserd's egress proxy holding it.
+                landed = finder.canonical(pages.last_url)
+                if not landed:
                     return "unsupported_interaction"
-                return exc.code
-            # The start page may land on another address (Welcome to the Jungle answers `/` on
-            # `/en`, Indeed's on the person's country site): any public address since B20,
-            # browserd's egress proxy holding it.
-            landed = finder.canonical(pages.last_url)
-            if not landed:
-                return "unsupported_interaction"
-            site.started = True
-            session = finder.FinderSession(
-                pages,
-                scope.start,
-                pages.last_text,
-                user_id=user,
-                interactive=scope,
-                on_verified=None if site.commits is None else site.verified,
-                landed="" if landed == scope.start else landed,
-            )
+                site.started = True
+                # #797: the start page (up to PAGE_MAX) is parsed off the event loop when large.
+                parsed = await finder.parsed_off_loop(landed, pages.last_text)
+                session = finder.FinderSession(
+                    pages,
+                    scope.start,
+                    pages.last_text,
+                    user_id=user,
+                    interactive=scope,
+                    on_verified=None if site.commits is None else site.verified,
+                    landed="" if landed == scope.start else landed,
+                    flow=site.flow,
+                    parsed=parsed,
+                    memory_closes_max=memory_closes_max,
+                )
             ran = await agent(session)
             site.input_tokens += ran.input_tokens
             site.output_tokens += ran.output_tokens
             site.tokens_seen = True
             signed_out = await _signed_out(pages, session, base_url)
-            if session.stopped:
-                return session.stopped
-            if ran.stopped:
-                return "no_credential" if ran.stopped == "no_credential" else "agent_failed"
-            code = outcome(session)
-            return SIGNIN_WALL if signed_out and code is not None else code
+            code = _ended(session, ran, signed_out)
+            if listed is not None:
+                agent_pages = pages.count  # the pages read after the agent are not its website's
+                await listed(session, ran.stopped)
+            return code
     except TimeoutError:
         return "time_budget" if cap.expired() else "agent_failed"
     except SourceError as exc:
         return exc.code
     finally:
-        site.pages = pages.count
+        site.pages = pages.count if agent_pages is None else agent_pages
         if session:
             site.keep(session)
+
+
+def _ended(session: finder.FinderSession, ran: finder.Ran, signed_out: bool) -> str | None:
+    """The website's code once its agent ended (`_search`)."""
+    if session.stopped:
+        return session.stopped
+    if ran.stopped in ("no_credential", "cancelled"):
+        # The person's Cancel of the website's run is never retried (sweep.NOT_RETRIED).
+        return "agent_cancelled" if ran.stopped == "cancelled" else "no_credential"
+    if ran.stopped:
+        return "agent_failed"
+    code = outcome(session)
+    return SIGNIN_WALL if signed_out and code is not None else code
 
 
 ASK_POLL_S = 2.0
@@ -869,3 +1023,224 @@ async def ask_person(pages: Pages, reason: str, tool_scope: dict[str, Any]) -> s
         guarded.page = ("", "")
         return "The person had the browser: read the page again (browser_snapshot)."
     return "The person did not answer: go on another way, or end the website."
+
+
+async def run_web(
+    runner: Runner,
+    plan: Any,
+    stats: sweep.Stats,
+    progress: Callable[[], Awaitable[None]],
+    deadline: float,
+    stop: str | None,
+) -> None:
+    """ "Anywhere on the web" (jobs J21, owner 2026-11-18): the search of the whole web, after the
+    websites, on leases of the person's browser held only around its browserd calls (web_fetch
+    and the pages it opens, `WebLease`), with the same criteria, profile, tools and
+    verification as a website's search and no start page."""
+    search = getattr(plan, "search", None)
+    if search is None or not sweep.has_web(search):
+        return
+    entry = sweep.bind_source(
+        stats,
+        "web",
+        (sweep.WEB_KEY,),
+        {**sweep.web_entry(), "result_pages": 0, "found": 0, "postings": 0, "error": None},
+    )
+    if stop:
+        entry["error"] = "not_started"
+        sweep.finish_source(entry)
+        await progress()
+        return
+    stats.current_board = entry["source_id"]
+    await progress()
+    commits = getattr(plan, "commits", None)
+    if commits is not None:
+        commits.admit(entry["source_id"])
+    try:
+        entry["error"] = await _web(runner, plan, search, entry)
+    except (BrowserError, StoreUnavailableError):
+        entry["error"] = "browser_unavailable"
+    except Exception as error:
+        logger.exception(
+            "web source failed",
+            extra={
+                "sweep_id": str(getattr(plan, "sweep_id", None)),
+                "error_type": type(error).__name__,
+            },
+        )
+        entry["error"] = "agent_failed"
+    if commits is not None and not await commits.settle(entry["source_id"]):
+        entry["error"] = entry["error"] or "store_failed"
+    sweep.finish_source(entry)
+    sweep.release_board(stats, entry.get("source_id"))
+    await progress()
+
+
+async def _web(
+    runner: Runner, plan: Any, search: SearchSection, entry: dict[str, Any]
+) -> str | None:
+    """The web search's one agent run (`run_web`): every saved criterion and the profile, the
+    scope's start WEB_START (never opened), its postings stored as a website's (`_Site`), so a
+    posting another source stored is counted a duplicate there (same address, or the same
+    company, title and place: sweep.commit_verified)."""
+    user = str(plan.user_id)
+    context = SourceContext(
+        user,
+        str(plan.sweep_id) if getattr(plan, "sweep_id", None) else None,
+        entry["source_id"],
+        "custom",
+        finder.WEB_START,
+    )
+    try:
+        planned = searches_for(search, finder.WEB_START)
+    except ValueError:
+        return "unsupported_criteria"
+    if runner.finder is None or not await runner.finder.available(user):
+        return "no_credential"
+    profile = await runner.finder.profile(user)
+    scope = dataclasses.replace(planned.scope, profile=profile, web=True)
+    planned = dataclasses.replace(planned, scope=scope)
+    site = _Site(
+        planned,
+        commits=getattr(plan, "commits", None),
+        source_id=entry["source_id"],
+        host="web",
+        flow=getattr(plan, "flow", None),
+    )
+    from app.browser import platform_policy
+
+    lease = WebLease(runner, plan, context)
+    paced = platform_policy.platform_for(context)
+    web_host = urlsplit(finder.WEB_START).hostname or ""
+    pages = Pages(
+        GuardedTools(lease, runner.interactive_policy, context),
+        math.inf,
+        sleep=runner.sleep,
+        rng=runner.rng,
+        monotonic=runner.monotonic,
+        host=platform_policy.pace_key(paced, web_host, runner.base_url),
+        pacer=runner.pacer,
+        # No lease maximum, no idle bound: a lease is taken again when the agent next needs one.
+        lease_until=math.inf,
+        pause=platform_policy.pause_for(paced),
+    )
+    try:
+        code = await _search(
+            runner.finder,
+            pages,
+            scope,
+            user,
+            site,
+            runner.base_url,
+            memory_closes_max=runner.memory_closes_max,
+        )
+    finally:
+        try:
+            await lease.close()
+        finally:
+            site.write(entry)
+    return code or ("finding_persistence_pending" if site.found else None)
+
+
+# The calls a new lease of the web source may start with (browserd's FIRST_CALLS): they open
+# a page by its address.
+WEB_FIRST_CALLS = frozenset({"browser_navigate", "web_fetch"})
+
+
+class WebLease:
+    """The browser of "Anywhere on the web" (jobs J21, round 1 of #809): held only around its
+    browserd calls. The first call that opens an address takes a sweep lease (`_take`); the
+    agent going back to its web search (`searching`, from `FinderSession.searched_web`) gives
+    it back, so browserd's idle timer never ends it while WebSearch runs, and the browser slot
+    serves an apply meanwhile. A lease browserd ended anyway (idle while the model thought, a
+    sign in that took the slot) is dropped: a call that opens an address takes a new one, any
+    other answers `no_page`, so the agent opens its page again. The tools interface of
+    browserd (`call`, `snapshot`, `wait_for`), under GuardedTools."""
+
+    def __init__(self, runner: Runner, plan: Any, context: SourceContext) -> None:
+        self.runner, self.plan, self.context = runner, plan, context
+        self.hosts = finder.lease_hosts(finder.WEB_START)
+        self.lease_id: str | None = None
+        self.tools: Any = None
+        self.taken = 0  # the leases taken in the run
+        self.calls = 0  # browserd calls in flight
+        self.lock = asyncio.Lock()
+        self.giving: asyncio.Task[None] | None = None
+
+    async def _held(self, opens: bool) -> Any:
+        """The lease's tools, a lease taken when `opens`; None with no lease and no address."""
+        async with self.lock:
+            if self.tools is None:
+                if not opens:
+                    return None
+                got = await _take(self.runner, self.plan, self.context, self.hosts, _Slots())
+                if isinstance(got, str):
+                    raise SourceError(got)
+                self.lease_id = got.lease.lease_id
+                self.tools = self.runner.tools_for(str(self.plan.user_id), self.lease_id, got.token)
+                self.taken += 1
+            self.calls += 1
+            return self.tools
+
+    async def _drop(self, tools: Any = None, idle: bool = False) -> None:
+        """Gives the lease back (`tools`: only while it is still that one's; `idle`: only while
+        no browserd call is in flight)."""
+        async with self.lock:
+            if self.tools is None or (tools is not None and tools is not self.tools):
+                return
+            if idle and self.calls:
+                return
+            lease_id, self.tools, self.lease_id = self.lease_id, None, None
+            if lease_id is not None:
+                await self.runner.leases.release(
+                    str(self.plan.user_id), lease_id, reason="sweep_done"
+                )
+
+    async def _run(self, name: str, call: Callable[[Any], Awaitable[dict[str, Any]]]) -> Any:
+        opens = name in WEB_FIRST_CALLS
+        for _ in range(2 if opens else 1):
+            tools = await self._held(opens)
+            if tools is None:
+                break
+            try:
+                return await call(tools)
+            except BrowserError as exc:
+                if exc.code != "ended":
+                    raise
+            finally:
+                self.calls -= 1
+            with contextlib.suppress(StoreUnavailableError):
+                await self._drop(tools)
+        return {"ok": False, "error": "no_page"}
+
+    async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        return await self._run(name, lambda tools: tools.call(name, args))
+
+    async def snapshot(self) -> dict[str, Any]:
+        return await self._run("browser_snapshot", lambda tools: tools.snapshot())
+
+    async def wait_for(self, **args: Any) -> dict[str, Any]:
+        return await self._run("browser_wait_for", lambda tools: tools.wait_for(**args))
+
+    def searching(self) -> None:
+        """The agent runs a WebSearch: the lease goes back once no browserd call is in flight."""
+        if self.tools is None or self.calls or (self.giving and not self.giving.done()):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self.giving = loop.create_task(self._give())
+
+    async def _give(self) -> None:
+        try:
+            await self._drop(idle=True)
+        except Exception as error:
+            # The lease stays the run's; `close` gives it back at the end.
+            logger.warning("web source lease give back failed: %s", type(error).__name__)
+
+    async def close(self) -> None:
+        """The end of the run: the lease, if held, goes back."""
+        if self.giving is not None:
+            await self.giving
+        await self._drop()

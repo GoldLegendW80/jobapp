@@ -13,6 +13,7 @@ import {
   applicationsKey,
   approvalKey,
   approveApplication,
+  cancelAll,
   cancelApplication,
   confirmApplication,
   refusalOf,
@@ -21,9 +22,11 @@ import {
   type Answer,
   type Application,
   type Approval,
+  type CancelledAll,
 } from "./apply-api";
 import { currentFormOf, emailToOf } from "../helpers/approval-form";
-import { DECISIONS, type DecisionKind } from "../helpers/decisions";
+import { callOf, type Decided, type DecisionKind } from "../helpers/decisions";
+import { sameCompanyOf } from "../helpers/same-company";
 
 const STALE_NOTICE =
   "The form or your documents changed since you looked. Check the answers shown now and approve again.";
@@ -31,11 +34,22 @@ const STALE_NOTICE =
 /**
  * What the person does in the Apply section of a posting: start (Apply or Apply myself), decide
  * after a confirmation, save an answer, approve the form shown. Every outcome shows the server's
- * state; a refusal or a failure also leaves its sentence in `notice`.
+ * state; a refusal or a failure also leaves its sentence in `notice`. `sameCompany`: what the
+ * answer of the last start said of the person's other applications to the company (A28), with
+ * the application it started. `arm`: the run of the detail shown, which the one click names
+ * (A30).
  */
-export function useApplicationActions(jobId: string, id: string | undefined) {
+export function useApplicationActions(
+  jobId: string,
+  id: string | undefined,
+  arm?: number | null,
+) {
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
+  const [sameCompany, setSameCompany] = useState<{
+    applicationId: string;
+    sentences: string[];
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [asking, setAsking] = useState<DecisionKind | null>(null);
   const clearNotice = () => {
@@ -68,14 +82,21 @@ export function useApplicationActions(jobId: string, id: string | undefined) {
 
   const start = useMutation({
     mutationFn: (mode: "apply" | "manual") => startApplication(jobId, mode),
-    onMutate: clearNotice,
+    onMutate: () => {
+      clearNotice();
+      setSameCompany(null);
+    },
     onSuccess: (started) => {
+      setSameCompany({
+        applicationId: started.id,
+        sentences: sameCompanyOf(started.warnings),
+      });
       settle(started);
     },
     onError: failed,
   });
   const decision = useMutation({
-    mutationFn: (kind: DecisionKind) => DECISIONS[kind].call(id as string),
+    mutationFn: (kind: Decided) => callOf(kind, arm)(id as string),
     onMutate: clearNotice,
     onSuccess: (changed) => {
       setAsking(null);
@@ -152,6 +173,7 @@ export function useApplicationActions(jobId: string, id: string | undefined) {
 
   return {
     notice,
+    sameCompany,
     asking,
     setAsking,
     confirming,
@@ -175,6 +197,26 @@ type Handlers<Variables> = Pick<
   UseMutationOptions<Application, Error, Variables>,
   "onMutate" | "onSuccess" | "onError"
 >;
+
+/**
+ * Cancel all (A24), for exactly the applications the confirmation named; whatever the answer,
+ * every read of the apply module is done again.
+ */
+export function useCancelAll<Item extends { id: string }>(
+  handlers: Pick<
+    UseMutationOptions<CancelledAll, Error, Item[]>,
+    "onSuccess" | "onError"
+  >,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (items: Item[]) => cancelAll(items.map((one) => one.id)),
+    ...handlers,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["apply"] });
+    },
+  });
+}
 
 /** Cancel during a Full auto hold; whatever the answer, Apply is read again. */
 export function useCancelHold(applicationId: string, handlers: Handlers<void>) {

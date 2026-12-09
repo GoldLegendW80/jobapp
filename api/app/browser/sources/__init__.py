@@ -12,8 +12,8 @@ websites the person signed in to) and hands over to `run_selected`, which takes 
 of the person's browser per website, paces its pages and stores the verified findings through
 the run's commits (sweep.Commits, jobs J11).
 
-This module also holds what the website search, the finder and Apply share: the snapshot parser
-(`parse_snapshot`, `Node`, `visible_lines`), the page budget (`Pages`) and the pacing per host
+This module also holds what the website search, its agent and Apply share: the snapshot parser
+(`parse_snapshot`, `Node`), the page budget (`Pages`) and the pacing per host
 across people and leases (`Pacer`): before every page, the first of a lease included, the
 search waits until a pause drawn from PAGE_PAUSE_S (uniform, a platform's own range on its key,
 platform_policy.pause_for and pace_key) has passed since the previous page of that host ended,
@@ -237,42 +237,17 @@ def parse_snapshot(text: str) -> Node:
 SKIPPED_ROLES = frozenset({"button", "tooltip", "img", "figure", "switch", "combobox", "option"})
 
 
-def visible_lines(node: Node, stop: Callable[[Node], bool] = lambda n: False) -> list[str]:
-    """The text a reader sees under `node`, one line per element, without hidden icons, buttons,
-    tooltips and images; reading ends at the first node `stop` accepts."""
-    lines: list[str] = []
-    stack = [node]
-    while stack:
-        current = stack.pop()
-        if stop(current):
-            break
-        if current.hidden or current.role in SKIPPED_ROLES:
-            continue
-        line = current.label().strip()
-        if line and current.role != "link":
-            lines.append(line)
-        stack.extend(reversed(current.children))
-    return lines
-
-
-def own_texts(node: Node) -> list[str]:
-    """The visible texts of `node` and of its direct children, in order."""
-    found = [node.label()] if node.label() and not node.hidden else []
-    found += [c.label() for c in node.children if c.label() and not c.hidden]
-    return [text.strip() for text in found if text.strip()]
-
-
 # --- running the websites ----------------------------------------------------------------------
 
 
 class Tools(Protocol):
     """What a source calls: app/browser/tools.py's LeaseTools."""
 
-    async def navigate(self, url: str) -> dict[str, Any]: ...
+    async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]: ...
 
     async def snapshot(self) -> dict[str, Any]: ...
 
-    async def click(self, ref: str, element: str = "") -> dict[str, Any]: ...
+    async def wait_for(self, **args: Any) -> dict[str, Any]: ...
 
 
 Sleep = Callable[[float], Awaitable[None]]
@@ -406,8 +381,11 @@ class Pages:
         self.pauses: list[float] = []
         # The holders of this lease's pages whose host Redis would not take back.
         self.unreleased: set[str] = set()
-        # The last page's snapshot text and address (the finder agent of B9 reads them).
+        # The last page's snapshot text and address (the search agent reads them), its title,
+        # and whether browserd cut that snapshot (B26: whole up to finder.PAGE_MAX on a
+        # discovery's lease, browserd's policy.DISCOVERY_SNAPSHOT_MAX).
         self.last_text, self.last_url = "", ""
+        self.last_title, self.last_cut = "", False
 
     async def _act(
         self, action: Callable[[], Awaitable[dict[str, Any]]], tool: str = "browser_navigate"
@@ -492,13 +470,10 @@ class Pages:
             logger.warning("browser browser_snapshot failed: error=%s", failure_code(shot))
             raise SourceError("page_failed")
         self.last_text, self.last_url = shot["snapshot"], str(shot.get("url") or "")
+        title = shot.get("title")
+        self.last_title = title if isinstance(title, str) else ""
+        self.last_cut = shot.get("cut") is True
         return parse_snapshot(shot["snapshot"]), str(shot.get("url") or "")
-
-    async def open(self, url: str) -> tuple[Node, str]:
-        return await self._act(lambda: self.tools.navigate(url))
-
-    async def click(self, ref: str, element: str) -> tuple[Node, str]:
-        return await self._act(lambda: self.tools.click(ref, element), "browser_click")
 
 
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
@@ -529,8 +504,19 @@ class Runner:
         site_logins: Any = None,
         guest_http: Callable[[], Any] | None = None,
         guest_cooldown: Any = None,
+        linkedin_page: bool = False,
+        listed_pages_s: float = 600.0,
+        memory_closes_max: int = 10,
     ) -> None:
         self.leases, self.tools_for, self.base_url = leases, tools_for, base_url
+        # Jobs J36: the time a website's reading of the pages of its postings seen only in a
+        # list may take after its agent (BROWSER_LISTED_PAGES_S), per website and search.
+        self.listed_pages_s = listed_pages_s
+        # B33: the closes for memory a website's search goes through (BROWSER_MEMORY_CLOSES_MAX).
+        self.memory_closes_max = memory_closes_max
+        # LinkedIn's public job search page in the browser when its public API refused (jobs
+        # J22, linkedin_page): the worker's runner reads it, a runner built without it does not.
+        self.linkedin_page = linkedin_page
         # LinkedIn's public job search (linkedin_guest): a new HTTP transport per sweep; None
         # makes no request at all (tests that do not give one).
         self.guest_http = guest_http
@@ -570,11 +556,23 @@ class Runner:
         stop: str | None = None,
     ) -> None:
         """The websites read in the browser, LinkedIn in API mode left out (`linkedin` searched
-        it): the sweep runs them after its API sources, with the time left."""
-        from app.browser.sources import linkedin_guest
-        from app.browser.sources.interactive import run_selected
+        it): the sweep runs them after its API sources, with the time left. A LinkedIn of the
+        browser search falls back to LinkedIn's public job search (jobs J20): in its place when
+        the person has no LinkedIn sign in, right after it when it ended failed. LinkedIn's
+        public job search refused before it searched every pair falls back to its public page
+        in the browser, signed out, read by code (jobs J22), once they all ended."""
+        from app.browser.sources import linkedin_guest, linkedin_page
+        from app.browser.sources.interactive import run_selected, run_web
 
-        await run_selected(self, linkedin_guest.without_api(plan), stats, progress, deadline, stop)
+        unsigned = await linkedin_guest.unsigned(self, plan, stats)
+        rest = linkedin_guest.without_api(plan, unsigned)
+        await run_selected(self, rest, stats, progress, deadline, stop)
+        await linkedin_guest.fall_back(self, plan, stats, progress, deadline, stop)
+        if self.linkedin_page:
+            await linkedin_page.fall_back(self, plan, stats, progress, deadline, stop)
+        # "Anywhere on the web" (jobs J21), after the websites and LinkedIn's fallbacks, on its
+        # own lease.
+        await run_web(self, plan, stats, progress, deadline, stop)
 
     async def __call__(
         self,
@@ -633,6 +631,9 @@ def runner_for(settings: Any, redis: Any, sessions: Any, agent_context: Any = No
         site_logins=SiteLogins(sessions),
         guest_http=_guest_http,
         guest_cooldown=RedisCooldown(pool),
+        linkedin_page=True,
+        listed_pages_s=settings.browser_listed_pages_s,
+        memory_closes_max=settings.browser_memory_closes_max,
     )
 
 

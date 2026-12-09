@@ -51,6 +51,43 @@ export const jobListItemSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   liveness: livenessSchema.nullable().optional(),
+  // Jobs J30: what of the posting is outside the criteria of the search that found it (contract,
+  // work_mode, older); [] within. Absent from an older api.
+  outside_criteria: z.array(z.string()).default([]),
+  // Jobs J31: the address of the list it was seen in, its own page not read; null for any other
+  // posting and once its page was read. Absent from an older api.
+  list_url: z.string().nullable().default(null),
+  // Jobs J36: seen only in a list, and the app failed to read its own page on 3 different days:
+  // it no longer tries. Absent from an older api.
+  page_given_up: z.boolean().default(false),
+  page_walled: z.boolean().default(false),
+  page_elsewhere: z.boolean().default(false),
+  // Jobs J35: the languages the posting asks for, as the posting reader read them (null: not read
+  // since), and those it requires that the person's profile does not list ("German", "German or
+  // Dutch"). Absent from an older api.
+  languages: z
+    .object({
+      written_in: z.string().nullable().optional(),
+      asked: z
+        .array(
+          z.object({
+            name: z.string(),
+            level: z.string().nullable().optional(),
+            required: z.boolean(),
+            alternatives: z.array(z.string()).default([]),
+            quote: z.string(),
+          }),
+        )
+        .default([]),
+    })
+    .nullable()
+    .default(null),
+  languages_missing: z.array(z.string()).default([]),
+  // Jobs J38: the career and culture scores of the posting's reading (null: none yet), and their
+  // blend with the fit. Served only: no screen shows them yet. Absent from an older api.
+  match_career: z.number().int().nullable().default(null),
+  match_culture: z.number().int().nullable().default(null),
+  blend: z.number().int().nullable().default(null),
 });
 export type JobListItem = z.infer<typeof jobListItemSchema>;
 
@@ -99,6 +136,19 @@ export const jobDetailSchema = jobListItemSchema.extend({
   events: z.array(jobEventSchema),
   events_total: z.number().int().nonnegative(),
   notices: noticesSchema.optional(),
+  // Jobs J38: the whole reading; `current` is false once the posting's text changed since. A reading the web cannot parse reads as none.
+  match: z
+    .object({
+      career: z.number().int().min(0).max(100),
+      culture: z.number().int().min(0).max(100),
+      strengths: z.array(z.string()),
+      gaps: z.array(z.string()),
+      rated_at: z.string(),
+      current: z.boolean(),
+    })
+    .nullable()
+    .optional()
+    .catch(null),
 });
 export type JobDetail = z.infer<typeof jobDetailSchema>;
 
@@ -126,6 +176,33 @@ export function listJobs(
     signal,
     timeoutMs: 15_000,
     validate: (data) => jobListPageSchema.parse(data),
+  });
+}
+
+const facetSchema = z.object({
+  value: z.string(),
+  count: z.number().int().nonnegative(),
+});
+export type Facet = z.infer<typeof facetSchema>;
+export const facetsSchema = z.object({
+  places: z.array(facetSchema),
+  sources: z.array(facetSchema),
+});
+export type Facets = z.infer<typeof facetsSchema>;
+
+export const jobFacetsKey = (query: string) =>
+  [...jobsKey, "facets", query] as const;
+
+/** GET /api/jobs/facets: the places and the websites of the postings under `query`, each over
+ * every filter but its own, most postings first. */
+export function listFacets(
+  query: string,
+  signal?: AbortSignal,
+): Promise<Facets> {
+  return request(`/jobs/facets?${query}`, {
+    signal,
+    timeoutMs: 15_000,
+    validate: (data) => facetsSchema.parse(data),
   });
 }
 
@@ -395,13 +472,29 @@ export async function collectIds(
   query: string,
   cap: number,
   signal?: AbortSignal,
-): Promise<{ ids: string[]; total: number }> {
+): Promise<{ ids: string[]; total: number; listed: string[] }> {
   const ids: string[] = [];
+  const listed: string[] = [];
   let page = await listJobs(query, null, signal);
   for (;;) {
-    for (const item of page.items) if (ids.length < cap) ids.push(item.id);
+    for (const item of page.items)
+      if (ids.length < cap) {
+        ids.push(item.id);
+        if (item.list_url !== null) listed.push(item.id);
+      }
     if (!page.next_cursor || ids.length >= cap) break;
     page = await listJobs(query, page.next_cursor, signal);
   }
-  return { ids, total: page.total };
+  return { ids, total: page.total, listed };
+}
+
+/** PUT /api/jobs/{id}/text (jobs J31b): the text the person pasted for a posting seen only in a
+ * list replaces its card's; 409 `page_read` when its page was read meanwhile. */
+export function setPostingText(id: string, text: string): Promise<JobDetail> {
+  return request(`/jobs/${encodeURIComponent(id)}/text`, {
+    method: "PUT",
+    body: { text },
+    timeoutMs: 30_000,
+    validate: (data) => jobDetailSchema.parse(data),
+  });
 }

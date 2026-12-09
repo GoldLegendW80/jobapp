@@ -28,7 +28,7 @@ from app import worker
 from app.config import Settings
 from app.ingestion import jobs as ingestion_jobs
 from app.jobs import sweep
-from app.jobs.models import Job, Sweep, SweepStatus, SweepTrigger
+from app.jobs.models import Job, Sweep, SweepRequest, SweepStatus, SweepTrigger
 from app.logging_config import JsonFormatter
 from tests.conftest import make_settings
 from tests.jobs.sweep_helpers import (
@@ -661,9 +661,19 @@ def test_the_schedule_cron_enqueues_each_due_slot_once(
                 return len(rows) == 2 and all(r.status is SweepStatus.done for r in rows)
 
         await wait_for(all_done)
-        for user_id, clock in ((alice, "06:17"), (bob, "06:15")):
-            key = queues.schedule_job_id(user_id, f"2026-10-10T{clock} Europe/Paris")
-            assert await sweeps_worker.pool.exists(f"arq:result:{key}")
+        keys = [
+            queues.schedule_job_id(user_id, f"2026-10-10T{clock} Europe/Paris")
+            for user_id, clock in ((alice, "06:17"), (bob, "06:15"))
+        ]
+
+        # arq writes a job's result after the function returns, so after the sweep is done.
+        async def results_written() -> bool:
+            return await sweeps_worker.pool.exists(*[f"arq:result:{k}" for k in keys]) == len(keys)
+
+        deadline = time.monotonic() + 30
+        while not await results_written():
+            assert time.monotonic() < deadline, "arq results not written in time"
+            await asyncio.sleep(0.1)
 
     serve_until(settings, ctx, scenario)
     with factory() as db:
@@ -676,7 +686,7 @@ def test_the_schedule_cron_enqueues_each_due_slot_once(
     }
 
 
-def test_the_schedule_tick_skips_a_user_already_sweeping_and_fails_what_it_cannot_queue(
+def test_the_schedule_tick_puts_a_sweeping_users_slot_in_line_and_fails_what_it_cannot_queue(
     settings: Settings,
     factory: sessionmaker[Session],
     alice: uuid.UUID,
@@ -702,6 +712,14 @@ def test_the_schedule_tick_skips_a_user_already_sweeping_and_fails_what_it_canno
         bobs = db.execute(sa.select(Sweep).where(Sweep.user_id == bob)).scalar_one()
         assert (bobs.status, bobs.error) == (SweepStatus.failed, sweep.QUEUE_DOWN)
         assert db.get(Sweep, manual).status is SweepStatus.running
+        # Alice's slot waits in the line behind her running sweep.
+        [request] = db.execute(sa.select(SweepRequest)).scalars().all()
+        assert (request.user_id, request.saved_search_id, request.trigger) == (
+            alice,
+            None,
+            SweepTrigger.schedule,
+        )
+        assert request.schedule_slot == "2026-10-10T06:17 Europe/Paris"
 
 
 # --- the queue from the api's side ---------------------------------------------------------------

@@ -21,7 +21,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "What the search keeps and leaves out, and when documents are written for a posting: job titles with the assistant's ideas, places, contracts, remote stance, minimum fit, never apply rules and the documents cards. Route /settings/search, beside Applications.",
+          "The search at a glance as saved (job titles, places, minimum fit, automatic search), then what the search keeps and leaves out, and when documents are written for a posting: job titles with the assistant's ideas, places, contracts, remote stance, minimum fit, never apply rules and the documents cards. Route /settings/search, beside Applications.",
       },
     },
   },
@@ -124,6 +124,46 @@ export const LookBackAtPastSearchSettings: Story = {
     await userEvent.click(
       await page.findByRole("button", { name: /history/i }),
     );
+  },
+};
+
+/** As a job seeker, I want to set how long my letters are, so that each new letter is as long as I like to send. */
+export const SetTheLengthOfMyLetters: Story = {
+  beforeEach: () => {
+    camilleSearch();
+    server.use(
+      http.get("*/api/documents/settings", () =>
+        HttpResponse.json({
+          no_dash_separators: true,
+          banned_phrases: ["synergy"],
+          starter_phrases: false,
+          starter_list: ["passionate about", "proven track record"],
+          letter_words: 300,
+        }),
+      ),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const length = await within(canvasElement).findByRole("spinbutton", {
+      name: "Letter length",
+    });
+    length.scrollIntoView({ block: "center" });
+  },
+};
+
+/** As a job seeker, I want to be told when a letter length cannot be kept, so that I choose one the writer can aim at. */
+export const ChooseALengthTheWriterCanAimAt: Story = {
+  beforeEach: () => {
+    camilleSearch();
+  },
+  play: async ({ canvasElement }) => {
+    const length = await within(canvasElement).findByRole("spinbutton", {
+      name: "Letter length",
+    });
+    length.scrollIntoView({ block: "center" });
+    await userEvent.clear(length);
+    await userEvent.type(length, "900");
+    await userEvent.tab();
   },
 };
 

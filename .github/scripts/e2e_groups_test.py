@@ -174,7 +174,14 @@ class CheckTest(unittest.TestCase):
         self.assertIn("module-a.spec.ts is run 2 times", problems[0])
 
     def test_a_prefix_with_no_spec_covers_nothing(self) -> None:
-        self.assertEqual(self.prefixed([]).problems(), [])
+        # It covers no spec, and a group config that runs none is a problem of its own.
+        repo = self.prefixed([])
+        self.assertFalse(
+            [name for name in e2e_groups.specs_in_ci(repo.root) if "module" in name]
+        )
+        problems = repo.problems()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("module-all.config.ts runs no spec", problems[0])
 
     def test_command_line_exit_status_and_message(self) -> None:
         good = self.repo(specs=[n for n in ON_DISK if n != "manual"])
@@ -201,60 +208,56 @@ class CheckTest(unittest.TestCase):
         )
 
 
-class LocalCheckGroupTest(unittest.TestCase):
-    """A journey group that only ops/local-check.sh runs: every web/e2e/<group>-all.config.ts
-    is one, found by the script (issue #279), with no line to add anywhere."""
+class GroupConfigTest(unittest.TestCase):
+    """A journey group the workflow does not run: every web/e2e/<group>-all.config.ts is one
+    (issue #279), with no line to add anywhere."""
 
     CONFIG = "e2e/mail-all.config.ts"
 
-    def repo(self, script: str | None, specs: list[str]) -> Repo:
+    def repo(self, specs: list[str], config: bool = True) -> Repo:
         made = Repo(specs=[*ON_DISK, *specs])
         self.addCleanup(made.tmp.cleanup)
-        (made.root / "web" / self.CONFIG).write_text(
-            'const SPEC_PREFIX = "mail-";\n', encoding="utf-8"
-        )
-        if script is not None:
-            (made.root / "ops").mkdir()
-            (made.root / "ops/local-check.sh").write_text(script, encoding="utf-8")
+        if config:
+            (made.root / "web" / self.CONFIG).write_text(
+                'const SPEC_PREFIX = "mail-";\n', encoding="utf-8"
+            )
         return made
 
     def config(self, repo: Repo, name: str, text: str) -> None:
         (repo.root / "web/e2e" / name).write_text(text, encoding="utf-8")
 
     def test_a_spec_of_a_group_config_is_accounted_for(self) -> None:
-        # The script's text does not matter: it finds the configs, it does not list them.
-        for script in ("", '  mail) echo "-c e2e/mail-all.config.ts" ;;\n'):
-            repo = self.repo(script, ["mail-m1", "mail-m4"])
-            self.assertEqual(repo.problems(), [], script)
-            self.assertEqual(
-                e2e_groups.specs_in_local_check(repo.root),
-                ["mail-m1.spec.ts", "mail-m4.spec.ts"],
-            )
-            self.assertEqual(
-                e2e_groups.local_check_configs(repo.root), ["e2e/mail-all.config.ts"]
-            )
+        repo = self.repo(["mail-m1", "mail-m4"])
+        self.assertEqual(repo.problems(), [])
+        self.assertEqual(
+            e2e_groups.specs_in_groups(repo.root),
+            ["mail-m1.spec.ts", "mail-m4.spec.ts"],
+        )
+        self.assertEqual(
+            e2e_groups.group_only_configs(repo.root), ["e2e/mail-all.config.ts"]
+        )
 
     def test_a_new_group_config_needs_no_list(self) -> None:
-        repo = self.repo("", ["mail-m1", "other-a", "other-b"])
+        repo = self.repo(["mail-m1", "other-a", "other-b"])
         self.config(repo, "other-all.config.ts", 'const SPEC_PREFIX = "other-";\n')
         self.assertEqual(repo.problems(), [])
         self.assertEqual(
-            e2e_groups.local_check_configs(repo.root),
+            e2e_groups.group_only_configs(repo.root),
             ["e2e/mail-all.config.ts", "e2e/other-all.config.ts"],
         )
         # A config whose name does not end in -all.config.ts is no group.
-        repo = self.repo("", ["mail-m1", "other-a"])
+        repo = self.repo(["mail-m1", "other-a"])
         self.config(repo, "other.config.ts", 'const SPEC_PREFIX = "other-";\n')
         problems = repo.problems()
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("other-a.spec.ts is in no e2e group", problems[0])
 
-    def test_without_the_local_check_the_spec_is_in_no_group(self) -> None:
-        problems = self.repo(None, ["mail-m1"]).problems()
+    def test_without_its_group_config_the_spec_is_in_no_group(self) -> None:
+        problems = self.repo(["mail-m1"], config=False).problems()
         self.assertEqual(len(problems), 1)
         self.assertIn("mail-m1.spec.ts is in no e2e group", problems[0])
 
-    def test_a_config_the_workflow_runs_is_not_the_local_checks_own(self) -> None:
+    def test_a_config_the_workflow_runs_is_not_a_group_of_its_own(self) -> None:
         workflow = (
             WORKFLOW
             + "      - run: pnpm exec playwright test -c e2e/mail-all.config.ts\n"
@@ -262,12 +265,10 @@ class LocalCheckGroupTest(unittest.TestCase):
         repo = Repo(workflow=workflow, specs=[*ON_DISK, "mail-m1"])
         self.addCleanup(repo.tmp.cleanup)
         self.config(repo, "mail-all.config.ts", 'const SPEC_PREFIX = "mail-";\n')
-        (repo.root / "ops").mkdir()
-        (repo.root / "ops/local-check.sh").write_text("", encoding="utf-8")
-        self.assertEqual(e2e_groups.local_check_configs(repo.root), [])
+        self.assertEqual(e2e_groups.group_only_configs(repo.root), [])
         self.assertEqual(repo.problems(), [])
 
-    def test_a_group_config_the_local_check_cannot_run_is_a_problem(self) -> None:
+    def test_a_group_config_that_cannot_be_a_group_is_a_problem(self) -> None:
         empty = 'const SPEC_PREFIX = "nothing-";\n'
         cases = {
             "apps-all.config.ts": "cannot be a journey group",
@@ -279,18 +280,18 @@ class LocalCheckGroupTest(unittest.TestCase):
             "empty-all.config.ts": "runs no spec",
         }
         for name, message in cases.items():
-            repo = self.repo("", ["mail-m1"])
+            repo = self.repo(["mail-m1"])
             self.config(repo, name, empty)
             problems = repo.problems()
             self.assertEqual(len(problems), 1, (name, problems))
             self.assertIn(message, problems[0], name)
         for name in ("a-all.config.ts", "d6-all.config.ts", "two-words-all.config.ts"):
-            repo = self.repo("", ["mail-m1", "z-a"])
+            repo = self.repo(["mail-m1", "z-a"])
             self.config(repo, name, 'const SPEC_PREFIX = "z-";\n')
             self.assertEqual(repo.problems(), [], name)
 
     def test_a_spec_run_by_both_or_also_excluded_is_a_problem(self) -> None:
-        repo = self.repo("", ["mail-m1"])
+        repo = self.repo(["mail-m1"])
         excluded = {**EXCLUDED, "mail-m1.spec.ts": "why"}
         self.assertTrue(
             any("pick one" in problem for problem in repo.problems(excluded))
@@ -304,8 +305,6 @@ class LocalCheckGroupTest(unittest.TestCase):
         (both.root / "web" / self.CONFIG).write_text(
             'const SPEC_PREFIX = "mail-";\n', encoding="utf-8"
         )
-        (both.root / "ops").mkdir()
-        (both.root / "ops/local-check.sh").write_text("", encoding="utf-8")
         self.assertTrue(any("pick one" in problem for problem in both.problems()))
 
 
@@ -313,8 +312,8 @@ class ThisRepositoryTest(unittest.TestCase):
     ROOT = Path(__file__).resolve().parents[2]
 
     def test_every_group_config_is_a_group_and_the_reverse(self) -> None:
-        # Every web/e2e/*-all.config.ts is run, by the workflow or by the local check alone, and
-        # the local check runs no config that is not on disk.
+        # Every web/e2e/*-all.config.ts is a group, run by the workflow or by hand alone, and no
+        # group is a config that is not on disk.
         on_disk = sorted(
             f"e2e/{p.name}" for p in (self.ROOT / "web/e2e").glob("*-all.config.ts")
         )
@@ -323,12 +322,12 @@ class ThisRepositoryTest(unittest.TestCase):
             (self.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         )
         in_workflow = set(e2e_groups.CONFIG.findall(workflow))
-        local = e2e_groups.local_check_configs(self.ROOT)
+        local = e2e_groups.group_only_configs(self.ROOT)
         self.assertEqual(sorted(set(local) | (in_workflow & set(on_disk))), on_disk)
         self.assertFalse(set(local) & in_workflow)
         self.assertLessEqual(in_workflow, set(on_disk))
         # Each local group runs every spec under its prefix, and the workflow none of them.
-        specs = set(e2e_groups.specs_in_local_check(self.ROOT))
+        specs = set(e2e_groups.specs_in_groups(self.ROOT))
         expected = {
             name
             for config in local

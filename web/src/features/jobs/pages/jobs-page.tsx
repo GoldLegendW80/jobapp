@@ -49,8 +49,9 @@ import { useSelection } from "../hooks/use-selection";
 /** Below Tailwind's `lg` (1024px): the list alone, without the detail pane. */
 const NARROW_QUERY = "(max-width: 1023px)";
 
-/** The two panes fill the screen under the app's sticky header (4rem) and a margin. */
-const PANES = "h-[calc(100dvh-6rem)] min-h-[30rem]";
+/** The panes take what the panel leaves under the toolbar, 24rem at least; the group is laid over
+ * the box so its content never stretches the box. */
+const PANES = "relative min-h-[24rem] flex-1";
 
 /**
  * /jobs, the home page, the List view of Jobs: a toolbar (search, status toggles with their
@@ -104,6 +105,7 @@ export function JobsPage() {
 
   return (
     <JobsFrame
+      fill
       query={query}
       description={
         <span role="status" aria-live="polite" className="tabular-nums">
@@ -130,7 +132,10 @@ export function JobsPage() {
       )}
 
       {empty ? null : (
-        <div aria-busy={list.isFetching && !isFetchingNextPage}>
+        <div
+          aria-busy={list.isFetching && !isFetchingNextPage}
+          className="flex min-h-0 flex-1 flex-col"
+        >
           {list.isPending ? (
             <Panes
               wide={wide}
@@ -246,10 +251,11 @@ function Panes({
   const measure = useCallback((element: HTMLDivElement | null) => {
     if (element && element.getBoundingClientRect().width > 0) setLaidOut(true);
   }, []);
-  // The group sizes itself to its box (an inline 100%): the box is as tall as the screen allows.
+  // The group sizes itself to its box (an inline 100%): the box takes the height the panel leaves.
   return wide ? (
     <div className={PANES}>
       <ResizablePanelGroup
+        className="absolute inset-0"
         orientation="horizontal"
         elementRef={measure}
         disabled={!laidOut}

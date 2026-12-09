@@ -55,13 +55,18 @@ ask for it, and the agents of definitions.py ask for none):
   BINDING_GONE without a model call.
 - **A private run** (`private_io`). A `tool_call` event holds the tool's name and the size of
   its arguments, a `tool_result` event its error state and the size of the answer, never a
-  value; a tool name the model made up is not stored either (only the agent's own tools and
-  Claude Code's built-in names are names this code knows). The run's `output` holds counts
-  (`_State.counts`), never the answer. Nothing of the run is live, whatever `live_text` and
-  AGENTS_LIVE_TEXT say: no partial message is asked for and Redis is never written. What a
-  failure of such a run raised is logged by its type alone. The `text` events are stored as
-  for any run (the model's own words, scrubbed and shortened the same way): whoever owns the
-  documents deletes them with the document.
+  value, but for the app's own tools (browser B25, owner 2026-11-17, "a search run tells the
+  truth"): a call keeps a `preview` of its arguments that is safe to show (`preview_args`: the
+  address of a navigation without its user name, password or fragment, a find's pattern, a
+  ref, key or switch; of a typed text, a script or a list only its length), and an error keeps
+  its text, at most TOOL_ERROR_MAX characters (the app's tools answer an error in words their
+  code wrote, never a page). A tool name the model made up is not stored either (only the
+  agent's own tools and Claude Code's built-in names are names this code knows). The run's
+  `output` holds counts (`_State.counts`), never the answer. Nothing of the run is live,
+  whatever `live_text` and AGENTS_LIVE_TEXT say: no partial message is asked for and Redis is
+  never written. What a failure of such a run raised is logged by its type alone. The `text`
+  events are stored as for any run (the model's own words, scrubbed and shortened the same
+  way): whoever owns the documents deletes them with the document.
 - **A final hook** (`on_final`). Called once this runner has committed the run's final status
   and let go of everything of the run (no transaction open, no lock held, the scratch
   directory and the credential gone), so the hook can take any lock from the top of its own
@@ -126,6 +131,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -133,12 +139,14 @@ import uuid
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+import sqlalchemy as sa
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
@@ -159,7 +167,7 @@ from claude_agent_sdk import (
 )
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agents import chat, credentials, definitions, live, overrides, runs, sdk_options
+from app.agents import busy, chat, credentials, definitions, live, overrides, runs, sdk_options
 from app.agents import tools as app_tools
 from app.agents.backend import Backend, BackendFactory, BackendRequest
 from app.agents.crypto import DecryptError, Keyring
@@ -190,7 +198,7 @@ from app.agents.failures import (
 )
 from app.agents.failures import is_box_failure as is_box_failure
 from app.agents.failures import is_provider_failure as is_provider_failure
-from app.agents.models import CredentialKind, RunStatus
+from app.agents.models import AgentRun, CredentialKind, RunStatus
 from app.agents.sdk_options import ENV_KEEP as ENV_KEEP
 from app.agents.sdk_options import FORBIDDEN_TOOLS as FORBIDDEN_TOOLS
 from app.agents.sdk_options import TURN_BUDGETED as TURN_BUDGETED
@@ -221,13 +229,33 @@ ARGS_MAX = 1_000
 REDACTED = "[redacted]"
 # In place of a tool name the model made up, in the events and the log of a private run.
 NOT_STORED = "[not stored]"
+# The calls a private run remembers the tool name of, for their results (Recorder.called).
+CALLED_MAX = 256
 # The key of a run's input that holds its token budget, and what Claude Code is told when the
 # gate stops a run on it, or because it could not tell whether the budget was reached.
 BUDGET_KEY = "token_budget"
 BUDGET_STOP = "The run reached its token budget."
 BUDGET_UNSURE = "The run's token count could not be confirmed."
+# B28: the run made its WEB_SEARCHES_MAX web searches (sdk_options).
+WEB_SEARCHES_SPENT = (
+    f"No more web searches in this run (at most {sdk_options.WEB_SEARCHES_MAX}): go on with the "
+    "pages you found."
+)
+
 # Argument names whose values are never stored in a tool call event.
 _SECRET_ARG = ("secret", "token", "password", "api_key", "apikey", "authorization", "cookie")
+# What a private run keeps of an app tool's call and error (browser B25, `preview_args`): the
+# arguments shown as they are (an address, a pattern) and those shown when they are one short
+# word (a ref, a key, an action), at most PREVIEW_KEYS of them; any other string by its length.
+TOOL_ERROR_MAX = 500
+PREVIEW_ADDRESS_ARGS = frozenset({"url"})
+PREVIEW_PATTERN_ARGS = frozenset({"pattern"})
+PREVIEW_WORD_ARGS = frozenset({"ref", "key", "action", "kind", "element"})
+PREVIEW_ADDRESS_MAX = 500
+PREVIEW_PATTERN_MAX = 200
+PREVIEW_KEYS = 8
+_PREVIEW_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
+_PREVIEW_WORD = re.compile(r"[A-Za-z0-9_]{1,40}")
 
 
 @dataclass
@@ -335,6 +363,78 @@ def summarize_args(args: Any, secret: str | None = None) -> dict[str, Any]:
             out["..."] = "more arguments not shown"
             break
         out[name] = shown
+    return out
+
+
+def _safe_query(query: str) -> str:
+    """A query with the value of each parameter whose name says secret, token, password, ...
+    replaced (`_SECRET_ARG`), else as it is."""
+    if not any(marker in query.lower() for marker in _SECRET_ARG):
+        return query
+    pairs = parse_qsl(query, keep_blank_values=True)
+    return urlencode(
+        [(k, REDACTED if any(m in k.lower() for m in _SECRET_ARG) else v) for k, v in pairs]
+    )
+
+
+def safe_address(value: Any, secret: str | None = None) -> str | None:
+    """An address as a private run may show it (browser B25): http or https only, its host and
+    port without the user name and password, its path and query kept (`_safe_query`), its
+    fragment dropped, at most PREVIEW_ADDRESS_MAX characters; or a path on the page's own site
+    (the search agent's navigate joins it to the page) the same way. None for anything else."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parts = urlsplit(str(scrub(value.strip(), secret)))
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    query = _safe_query(parts.query)
+    if not parts.scheme and not parts.netloc and parts.path.startswith("/"):
+        return _clip(urlunsplit(("", "", parts.path, query, "")), PREVIEW_ADDRESS_MAX)
+    if parts.scheme.lower() not in {"http", "https"} or not host:
+        return None
+    netloc = f"[{host}]" if ":" in host else host
+    if port is not None:
+        netloc += f":{port}"
+    address = urlunsplit((parts.scheme.lower(), netloc, parts.path, query, ""))
+    return _clip(address, PREVIEW_ADDRESS_MAX)
+
+
+def preview_args(args: Any, secret: str | None = None) -> dict[str, Any]:
+    """What a private run keeps of an app tool's arguments, safe to show in Activity (browser
+    B25): an address (`safe_address`), a pattern (at most PREVIEW_PATTERN_MAX characters), a
+    word argument when it is one short word, a number or a switch; of any other string (a typed
+    text, a script, a reason) its length as `<name>_length`, of a list its count as
+    `<name>_count`, and nothing of an object. Names the code adds (a leading underscore) and
+    names that are not plain identifiers are left out; at most PREVIEW_KEYS entries."""
+    if not isinstance(args, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for key, value in args.items():
+        name = str(key)
+        if len(out) >= PREVIEW_KEYS:
+            break
+        if not _PREVIEW_NAME.fullmatch(name) or any(m in name.lower() for m in _SECRET_ARG):
+            continue
+        if name in PREVIEW_ADDRESS_ARGS:
+            address = safe_address(value, secret)
+            if address is not None:
+                out[name] = address
+            elif isinstance(value, str):
+                out[f"{name}_length"] = len(value)
+        elif name in PREVIEW_PATTERN_ARGS and isinstance(value, str):
+            out[name] = shorten(value, PREVIEW_PATTERN_MAX, secret)
+        elif isinstance(value, bool) or (isinstance(value, int | float) and abs(value) < 1e9):
+            out[name] = value
+        elif isinstance(value, str):
+            word = name in PREVIEW_WORD_ARGS and _PREVIEW_WORD.fullmatch(value)
+            if word and (not secret or secret not in value):
+                out[name] = value
+            else:
+                out[f"{name}_length"] = len(value)
+        elif isinstance(value, list | tuple):
+            out[f"{name}_count"] = len(value)
     return out
 
 
@@ -497,6 +597,11 @@ class Budget:
         return True
 
 
+# Claude Code saves a tool's text answer longer than this to a file no agent can open (Read is
+# forbidden): a tool answers less (jobs J43, reader.PART_MAX).
+MCP_OUTPUT_CHARS = 50_000
+
+
 def build_env(
     kind: CredentialKind, secret: str, scratch: Path, base_url: str | None = None
 ) -> dict[str, str]:
@@ -522,6 +627,8 @@ def build_env(
             "CLAUDE_AGENT_SDK_CLIENT_APP": "jobapp/0.1",
             # A sign in hand off waits in one tool call: BROWSER_SESSION_MAX_S (at most 7200 s).
             "MCP_TOOL_TIMEOUT": str((7200 + 600) * 1000),
+            # At most 3 UTF-8 bytes a code unit: no answer under the 50,000 characters passes it.
+            "MAX_MCP_OUTPUT_TOKENS": str(3 * MCP_OUTPUT_CHARS),
         }
     )
     if kind is CredentialKind.anthropic_api_key:
@@ -540,6 +647,8 @@ def make_gate(
     allowed: frozenset[str],
     on_denied: Callable[[str], Awaitable[None]],
     budget: Budget | None = None,
+    web_search: Callable[[dict[str, Any], str | None], str | None] | None = None,
+    web_searches_max: int | None = sdk_options.WEB_SEARCHES_MAX,
 ) -> Gate:
     """The PreToolUse hook: any tool outside the allow list is denied by this code, whatever
     the options or the model say (hooks run first, and a hook deny holds in every mode).
@@ -556,7 +665,23 @@ def make_gate(
 
     The gate fails closed: when it cannot tell that the message of the call is counted (the
     wait of `Budget.counted` ended, or the hook named no call), it stops the run as well,
-    instead of letting the call through on a count that may be behind."""
+    instead of letting the call through on a count that may be behind.
+
+    `web_search` (browser B28): Claude Code's WebSearch is allowed only with it, at most
+    WEB_SEARCHES_MAX times a run (the definition's `web_searches_max`; None, no cap of the app's,
+    Claude Code's own default of 200 a session holding, jobs J21); before each search it is asked
+    with the search's input and the tool call's id, and answers None, or the refusal the model
+    reads (the definition's `web_search` hook)."""
+    searches = 0
+
+    def refuse(reason: str) -> dict[str, Any]:
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }
+        }
 
     def stop(reason: str) -> dict[str, Any]:
         return {
@@ -581,16 +706,18 @@ def make_gate(
             if budget.used_up:
                 budget.refused = True
                 return stop(BUDGET_STOP)
+        if name == sdk_options.WEB_SEARCH and web_search is not None:
+            nonlocal searches
+            if web_searches_max is not None and searches >= web_searches_max:
+                return refuse(WEB_SEARCHES_SPENT)
+            searches += 1
+            raw = input_data.get("tool_input")
+            refusal = web_search(raw if isinstance(raw, dict) else {}, tool_use_id)
+            return refuse(refusal) if refusal else {}
         if name in allowed:
             return {}
         await on_denied(name)
-        return {
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": f"The tool {name} is not available to this agent.",
-            }
-        }
+        return refuse(f"The tool {name} is not available to this agent.")
 
     return gate
 
@@ -605,9 +732,12 @@ def build_options(
     partial_messages: bool = False,
     model: str | None = None,
     turn_budget: int | None = None,
+    web_search: bool = False,
 ) -> ClaudeAgentOptions:
     """`model` is the one chosen for the run's credential (AgentDefinition.model_for); the
-    definition's own when none is given."""
+    definition's own when none is given. `web_search` (B28): Claude Code's WebSearch is offered
+    and allowed too, and Claude Code's own cap of searches is the definition's
+    `web_searches_max` (WEB_SEARCHES_MAX; left unset when None, jobs J21)."""
     if turn_budget is not None and (type(turn_budget) is not int or turn_budget < 1):
         raise ValueError("turn_budget must be a positive integer")
     turns = definition.max_turns
@@ -616,15 +746,19 @@ def build_options(
     return ClaudeAgentOptions(
         # tools, disallowed_tools, permission_mode, strict_mcp_config, setting_sources and
         # thinking: the same for every agent (sdk_options.py, shown by the Agents tab).
-        **sdk_options.fixed(),
+        **sdk_options.fixed(web_search),
         system_prompt=definition.system_prompt,
-        allowed_tools=tools.allowed_names,
+        allowed_tools=tools.allowed_names + ([sdk_options.WEB_SEARCH] if web_search else []),
         mcp_servers={app_tools.SERVER: tools.server},
         model=model or definition.model,
         max_turns=turns,
         effort=definition.effort,  # type: ignore[arg-type]
         cwd=str(workdir),
-        env=env,
+        env=(
+            {**env, sdk_options.WEB_SEARCHES_ENV: str(definition.web_searches_max)}
+            if web_search and definition.web_searches_max is not None
+            else env
+        ),
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[gate])]},  # type: ignore[list-item]
         stderr=stderr,
         # StreamEvent messages next to the complete ones (the text deltas of the live answer).
@@ -641,6 +775,53 @@ def make_scratch(settings: Settings, run_id: uuid.UUID) -> Path:
 
 
 # --- events -------------------------------------------------------------------------------------
+
+# Jobs J21: the longest WebSearch query a private run's event keeps.
+WEB_QUERY_MAX = 200
+# Claude Code's WebSearch answer (CLI 2.1.286 and 2.1.325 alike): a `Links: [...]` line of JSON
+# objects per search it ran, each result with its "url".
+_LINKS_LINE = re.compile(r"^Links: (\[.*\])\s*$", re.MULTILINE)
+
+
+def web_search_results(text: str) -> int:
+    """How many results a WebSearch answer lists (its links), 0 when it lists none or its shape
+    is not Claude Code's (counted, never stored)."""
+    count = 0
+    for found in _LINKS_LINE.finditer(text):
+        try:
+            links = json.loads(found.group(1))
+        except ValueError:
+            continue
+        if isinstance(links, list):
+            count += sum(1 for link in links if isinstance(link, dict) and link.get("url"))
+    return count
+
+
+# Jobs J28: the results of one WebSearch answer told to the definition, the first ones.
+WEB_LINKS_MAX = 100
+
+
+def web_search_links(text: str) -> tuple[tuple[str, str], ...]:
+    """The results of a WebSearch answer, (title, address) in answer order, at most
+    WEB_LINKS_MAX: each JSON object of a `Links:` line with a string "url" ("" for a title that
+    is not a string); none when its shape is not Claude Code's (told to the definition, never
+    stored)."""
+    found: list[tuple[str, str]] = []
+    for line in _LINKS_LINE.finditer(text):
+        try:
+            links = json.loads(line.group(1))
+        except ValueError:
+            continue
+        if not isinstance(links, list):
+            continue
+        for link in links:
+            url = link.get("url") if isinstance(link, dict) else None
+            if isinstance(url, str) and url:
+                title = link.get("title")
+                found.append((title if isinstance(title, str) else "", url))
+                if len(found) >= WEB_LINKS_MAX:
+                    return tuple(found)
+    return tuple(found)
 
 
 @dataclass
@@ -661,6 +842,10 @@ class Recorder:
     # value, and only the tool names this code knows are stored.
     private: bool = False
     known_tools: frozenset[str] = frozenset(FORBIDDEN_TOOLS)
+    # AgentDefinition.step_detail: a preview of an app tool's call and the text of its error.
+    detail: bool = False
+    # The tool name of each recent call by its id, so that its result knows whose it is.
+    called: dict[str, str] = field(default_factory=dict, repr=False)
     # A run with a token budget: what it has counted so far goes on the run row with each of
     # its events (runs.record_tokens), so that a run which never records its own end (the
     # worker is killed, a reaper fails the run) still says what it had used by then.
@@ -679,14 +864,30 @@ class Recorder:
         ones); any other could be a piece of what the run read."""
         return name if not self.private or name in self.known_tools else NOT_STORED
 
+    def app_tool(self, name: str) -> bool:
+        """Whether a stored tool name is one of the agent's own app tools (not Claude Code's)."""
+        return name.startswith(f"mcp__{sdk_options.SERVER}__") and name in self.known_tools
+
     def tool_call(self, block: ToolUseBlock) -> dict[str, Any]:
         """The `tool_call` event of a tool use block."""
+        if len(self.called) >= CALLED_MAX:
+            self.called.pop(next(iter(self.called)))
+        self.called[block.id] = self.tool_name(block.name)
         if self.private:
-            return {
-                "id": block.id,
-                "name": self.tool_name(block.name),
-                "input_size": size_of(block.input),
-            }
+            name = self.tool_name(block.name)
+            data: dict[str, Any] = {"id": block.id, "name": name}
+            data["input_size"] = size_of(block.input)
+            if self.detail and self.app_tool(name):
+                preview = preview_args(block.input, self.secret)
+                if preview:
+                    data["preview"] = preview
+            elif self.detail and name == sdk_options.WEB_SEARCH:
+                # Jobs J21: the query of Claude Code's web search, the agent's own words,
+                # bounded (Activity: "Web search: <query>").
+                query = block.input.get("query") if isinstance(block.input, dict) else None
+                if isinstance(query, str) and query.strip():
+                    data["preview"] = {"query": shorten(query.strip(), WEB_QUERY_MAX, self.secret)}
+            return data
         return {
             "id": block.id,
             "name": block.name,
@@ -698,6 +899,15 @@ class Recorder:
         data: dict[str, Any] = {"id": block.tool_use_id, "is_error": bool(block.is_error)}
         if self.private:
             data["size"], data["blocks"] = result_size(block.content)
+            if (
+                self.detail
+                and block.is_error
+                and self.app_tool(self.called.get(block.tool_use_id, ""))
+            ):
+                # The app's tools answer an error in words their code wrote (browser B25).
+                data["error"] = shorten(result_text(block.content), TOOL_ERROR_MAX, self.secret)
+            if self.detail and self.called.get(block.tool_use_id) == sdk_options.WEB_SEARCH:
+                data["results"] = web_search_results(result_text(block.content))
         else:
             data["content"] = shorten(result_text(block.content), TOOL_RESULT_MAX, self.secret)
         return data
@@ -766,6 +976,21 @@ class Recorder:
 # --- the run ------------------------------------------------------------------------------------
 
 
+def _passing(
+    hook: definitions.WebSearchHook, run_id: uuid.UUID, passed: set[str]
+) -> Callable[[dict[str, Any], str | None], str | None]:
+    """The gate's WebSearch hook for run `run_id`: `hook`, and the id of each call it lets
+    through kept in `passed` (jobs J23: only their answers are the search engine's)."""
+
+    def searched(found: dict[str, Any], call: str | None) -> str | None:
+        refusal = hook(run_id, found, call)
+        if refusal is None and call:
+            passed.add(call)
+        return refusal
+
+    return searched
+
+
 @dataclass
 class _State:
     model: str | None = None
@@ -784,11 +1009,39 @@ class _State:
     text_chars: int = 0
     tool_calls: int = 0
     tool_errors: int = 0
+    # B28: tells the definition that WebSearch is not offered after all, when Claude Code's
+    # first message (`init`) does not list it; None once told, or when it was never offered.
+    web_search_unlisted: Callable[[], None] | None = None
+    # Jobs J23: tells the definition whether each WebSearch answer was an error; None when the
+    # run was never offered WebSearch. Only the answers of the calls the gate let through
+    # (`web_search_passed`, by call id): a refusal of the gate (WEB_SEARCHES_SPENT, the
+    # definition's own) is no failure of the search engine.
+    # Jobs J28: with the answer's results (title, address), `web_search_links`.
+    web_search_answered: Callable[[bool, str, tuple[tuple[str, str], ...]], None] | None = None
+    web_search_passed: set[str] = field(default_factory=set)
+    # Jobs J27: the follow up messages that continued the session (`_follow_up`).
+    follow_ups: int = 0
+    # Agents A13: when Anthropic's rate limit event, refusing the run, said its limit resets.
+    resets_at: datetime | None = None
+    # Jobs J27: every result of the run, one per query. Measured in Claude Code 2.1.286: a
+    # result's `usage` and `num_turns` are its own query's, while `total_cost_usd` is the
+    # session's total so far; the run's tokens and turns are the sums, its cost the last one.
+    results: list[ResultMessage] = field(default_factory=list)
+
+    def took(self, message: ResultMessage) -> None:
+        """Keep a result once: the counting reader and the handler both see it."""
+        if not any(seen is message for seen in self.results):
+            self.results.append(message)
+        self.result = message
+
+    @property
+    def turns(self) -> int:
+        return sum(_int(result.num_turns) for result in self.results)
 
     def counts(self) -> dict[str, int]:
         """The run in numbers only: what a private run stores as its output."""
         return {
-            "turns": _int(self.result.num_turns) if self.result is not None else 0,
+            "turns": self.turns,
             "text_blocks": self.text_blocks,
             "text_chars": self.text_chars,
             "tool_calls": self.tool_calls,
@@ -808,6 +1061,22 @@ async def _handle(message: Any, state: _State, recorder: Recorder) -> None:
     elif isinstance(message, AssistantMessage):
         # (A run with a token budget has counted this message already, when it came off the
         # stream: `_drive`. Nothing is counted here, behind the event writes.)
+        if message.error:
+            # Claude Code's own message for an API error (model `<synthetic>`): its text is the
+            # CLI's words for the error, never the model's, so it is no text of the run (a run
+            # refused as busy with it did nothing, agents A13) and goes in the error's step.
+            words = " ".join(b.text for b in message.content if isinstance(b, TextBlock))
+            if message.error == "billing_error":
+                state.no_credit = True
+            data = {"error": str(message.error)}
+            if words:
+                data["text"] = shorten(words, TEXT_MAX, recorder.secret)
+            await recorder.emit("api_error", data)
+            for block in message.content:
+                if isinstance(block, ToolUseBlock):  # never seen: counted, as any call
+                    state.tool_calls += 1
+                    await recorder.emit("tool_call", recorder.tool_call(block))
+            return
         state.model = message.model or state.model
         for block in message.content:
             if isinstance(block, TextBlock):
@@ -825,34 +1094,58 @@ async def _handle(message: Any, state: _State, recorder: Recorder) -> None:
             elif isinstance(block, ToolUseBlock):
                 state.tool_calls += 1
                 await recorder.emit("tool_call", recorder.tool_call(block))
-        if message.error:
-            if message.error == "billing_error":
-                state.no_credit = True
-            await recorder.emit("api_error", {"error": str(message.error)})
     elif isinstance(message, UserMessage):
         if isinstance(message.content, list):
             for block in message.content:
                 if isinstance(block, ToolResultBlock):
                     state.tool_errors += bool(block.is_error)
+                    answered = state.web_search_answered
+                    if (
+                        answered is not None
+                        and recorder.called.get(block.tool_use_id) == sdk_options.WEB_SEARCH
+                        and block.tool_use_id in state.web_search_passed
+                    ):
+                        failed = bool(block.is_error)
+                        links = () if failed else web_search_links(result_text(block.content))
+                        answered(failed, block.tool_use_id, links)
                     await recorder.emit("tool_result", recorder.tool_result(block))
     elif isinstance(message, ResultMessage):
-        state.result = message
+        state.took(message)
         # The kind goes with the amount: the browser words the amount by kind (a cost, or an
         # estimate on a subscription) and has it in the same step, without waiting for the
         # run's detail to be read again (issue #80: the label flickered until then).
-        await recorder.emit(
-            "usage", {**usage_of(message), "credential_kind": state.credential_kind}
-        )
+        usage = {**usage_of(message), "credential_kind": state.credential_kind}
+        if state.follow_ups:
+            # Jobs J27: a follow up's query. Its tokens and turns are that query's own, its
+            # cost the session's total so far (the CLI's); the step log words them so.
+            usage["follow_ups"] = state.follow_ups
+        await recorder.emit("usage", usage)
     elif isinstance(message, SystemMessage):
         if message.subtype == "init":
             data = message.data
             state.model = str(data.get("model") or "") or state.model
+            listed, unlisted = data.get("tools"), state.web_search_unlisted
+            state.web_search_unlisted = None  # the first `init` only
+            if (
+                unlisted is not None
+                and isinstance(listed, list)
+                and sdk_options.WEB_SEARCH not in listed
+            ):
+                unlisted()
             await recorder.emit(
                 "init",
                 {"model": data.get("model"), "tools": list(data.get("tools") or [])},
             )
     elif isinstance(message, RateLimitEvent):
-        await recorder.emit("rate_limit", {"status": message.rate_limit_info.status})
+        info = message.rate_limit_info
+        if info.status == "rejected" and isinstance(info.resets_at, int | float):
+            with contextlib.suppress(OverflowError, OSError, ValueError):
+                state.resets_at = datetime.fromtimestamp(info.resets_at, UTC)
+        limit: dict[str, Any] = {"status": info.status}
+        if info.status == "rejected" and state.resets_at is not None:
+            # Anthropic's own delay, for a caller that waits outside the run (busy.provider_at).
+            limit["resets_at"] = state.resets_at.isoformat()
+        await recorder.emit("rate_limit", limit)
 
 
 def _int(value: Any) -> int:
@@ -882,16 +1175,18 @@ def _cost(value: Any) -> Decimal | None:
     return cost.quantize(Decimal("0.000001")) if cost.is_finite() and cost >= 0 else None
 
 
-def _tokens(result: ResultMessage | None) -> tuple[int | None, int | None]:
-    if result is None or not result.usage:
+def _tokens(state: _State) -> tuple[int | None, int | None]:
+    """The run's tokens: the sum over its results, each giving its own query's usage."""
+    used = [usage_of(result) for result in state.results if result.usage]
+    if not used:
         return None, None
-    usage = usage_of(result)
-    total_in = (
+    total_in = sum(
         usage["input_tokens"]
         + usage["cache_creation_input_tokens"]
         + usage["cache_read_input_tokens"]
+        for usage in used
     )
-    return total_in, usage["output_tokens"]
+    return total_in, sum(usage["output_tokens"] for usage in used)
 
 
 def _minutes(seconds: float) -> str:
@@ -910,7 +1205,7 @@ def outcome_of(
     """How the run ended. `stopped` is what `_run_stream` returned; `model` the one chosen for
     the run's credential (the definition's own when none is given)."""
     result = state.result
-    input_tokens, output_tokens = _tokens(result)
+    input_tokens, output_tokens = _tokens(state)
     usage = {
         "model": state.model or model or definition.model,
         "input_tokens": input_tokens,
@@ -1014,7 +1309,7 @@ async def _drive_counting(messages: Any, budget: Budget, state: _State, recorder
                 elif isinstance(message, ResultMessage):
                     # What the run used in all: kept even when the run is cut while its
                     # events are still being written.
-                    state.result = message
+                    state.took(message)
                 queue.put_nowait(message)
         finally:
             queue.put_nowait(end)
@@ -1029,6 +1324,48 @@ async def _drive_counting(messages: Any, budget: Budget, state: _State, recorder
             reader.cancel()
         # Awaited inside the caller's `aclosing`: the stream's `finally` runs in the reader.
         await asyncio.gather(reader, return_exceptions=True)
+
+
+# Jobs J27: the most follow up messages one run is continued with when its agent ends its turn
+# with work its definition says is left (AgentDefinition.follow_up); past them the run ends,
+# and its definition labels the end (the web source: `plan_unfinished`).
+FOLLOW_UPS_MAX = 2
+
+
+def _follow_up(
+    definition: definitions.AgentDefinition,
+    run_id: uuid.UUID,
+    state: _State,
+    recorder: Recorder,
+) -> Callable[[], Awaitable[str | None]]:
+    """The backend's `follow_up` of a run (jobs J27): after a clean turn (a success result, no
+    budget, no credit error), the definition's follow up message, at most FOLLOW_UPS_MAX times,
+    each recorded as a `follow_up` event (numbers only: the message names the person's
+    search); the definition still asking past them is recorded once as `unfinished`. A run
+    with a token budget is never continued: its events are handled behind the stream
+    (`_drive_counting`), so the definition could be asked before it heard every answer."""
+
+    async def follow_up() -> str | None:
+        result = state.result
+        if (
+            result is None
+            or result.is_error
+            or result.subtype != "success"
+            or state.budget is not None
+            or state.no_credit
+        ):
+            return None
+        text = definition.follow_up(run_id)
+        if not text:
+            return None
+        if state.follow_ups >= FOLLOW_UPS_MAX:
+            await recorder.emit("unfinished", {"follow_ups": state.follow_ups})
+            return None
+        state.follow_ups += 1
+        await recorder.emit("follow_up", {"attempt": state.follow_ups, "of": FOLLOW_UPS_MAX})
+        return text
+
+    return follow_up
 
 
 async def _watch_cancel(context: RunContext, run_id: uuid.UUID) -> None:
@@ -1099,16 +1436,82 @@ async def _run_stream(
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def _claim(context: RunContext, run_id: uuid.UUID) -> tuple[Any, int] | None:
+@dataclass(frozen=True)
+class _Claimed:
+    run: Any
+    seq: int
+    refused: tuple[datetime, ...] = ()  # when Anthropic refused it as busy before (A13)
+
+
+@dataclass(frozen=True)
+class _Waits:
+    """How a run Anthropic refuses may wait (agents A13, `execute`)."""
+
+    may_wait: bool = False
+    paced: bool = False
+    until: datetime | None = None
+
+
+def _claim(context: RunContext, run_id: uuid.UUID, paced: bool) -> _Claimed | str | None:
+    """The run, now running; "waits" when `paced` and its turn among the person's starts on the
+    agents queue has not come (agents A13, `busy.start_at`: its `waiting` step is written); None
+    when it is not queued."""
     with context.sessions() as db:
-        run = runs.claim(db, run_id, context.clock())
+        now = context.clock()
+        refused = tuple(busy.refusals(db, run_id))
+        if paced:
+            user_id = db.scalar(
+                sa.select(AgentRun.user_id).where(
+                    AgentRun.id == run_id, AgentRun.status == RunStatus.queued
+                )
+            )
+            if user_id is None:
+                return None
+            runs.lock_user(db, user_id)
+            queued = db.get(AgentRun, run_id, populate_existing=True)
+            if queued is None or queued.status is not RunStatus.queued:
+                db.rollback()
+                return None
+            limits = busy.bounds(context.settings)
+            turn = busy.start_at(db, queued, now, limits)
+            if turn is not None:
+                step = busy.wait_step(busy.PACE, turn, "held", len(refused) + 1, limits, paced)
+                held = runs.hold_queued(db, run_id, step, now)
+                db.commit()
+                return "waits" if held else None
+        run = runs.claim(db, run_id, now)
         if run is None:
             db.rollback()
             return None
         seq = runs.next_seq(db, run_id)
-        runs.append_event(db, run_id, seq, "status", {"status": "running"}, context.clock())
+        runs.append_event(db, run_id, seq, "status", busy.running(paced), now)
         db.commit()
-        return run, seq + 1
+        return _Claimed(run, seq + 1, refused)
+
+
+def _wait_again(
+    context: RunContext,
+    run_id: uuid.UUID,
+    seq: int,
+    claimed: _Claimed,
+    state: _State,
+    how: _Waits,
+) -> datetime | None:
+    """A run Anthropic refused before it did anything goes back to `queued` with its `waiting`
+    step (agents A13); None when its tries or its time are used up, and it fails as before."""
+    now = context.clock()
+    limits = busy.bounds(context.settings)
+    provider = (state.resets_at - now).total_seconds() if state.resets_at is not None else None
+    at = busy.plan(claimed.refused, now, provider, limits, how.until)
+    if at is None:
+        return None
+    step = busy.wait_step(busy.BUSY, at, "refused", len(claimed.refused) + 2, limits, how.paced)
+    with context.sessions() as db:
+        if not runs.requeue(db, run_id, seq, step, now):
+            db.rollback()
+            return None
+        db.commit()
+    return at
 
 
 @dataclass(frozen=True)
@@ -1309,28 +1712,98 @@ def _mark_verified(context: RunContext, user_id: uuid.UUID, secret: _Secret) -> 
 
 
 async def execute(
-    context: RunContext, run_id: uuid.UUID, *, wall_time_max_s: float | None = None
+    context: RunContext,
+    run_id: uuid.UUID,
+    *,
+    wall_time_max_s: float | None = None,
+    may_wait: bool = False,
+    paced: bool = False,
+    wait_until: datetime | None = None,
 ) -> RunStatus | None:
     """Run one queued run to its end (module docstring). None when it was not queued.
+
+    `may_wait` (agents A13): the caller starts the run again when this answers `queued`, at the
+    time of its last `waiting` step: a run Anthropic refused as busy before it did anything then
+    waits instead of failing, for a try that starts by `wait_until` when it is given. `paced`:
+    the agents queue's own start, counted among the person's starts of the minute and waiting
+    its turn there.
 
     From the moment the credential is decrypted to the end of this call, it is replaced in
     every log record of the process, whoever logs (app/logging_config.py): the SDK, the HTTP
     client and the queue log on their own, outside the scrub of what the run stores."""
+    how = _Waits(may_wait, paced and may_wait, wait_until)
     with contextlib.ExitStack() as held:
-        return await _execute(context, run_id, held, wall_time_max_s)
+        return await _execute(context, run_id, held, wall_time_max_s, how)
+
+
+async def execute_waiting(
+    context: RunContext, run_id: uuid.UUID, until: datetime | None = None
+) -> RunStatus | None:
+    """`execute` for a caller that runs the agent in its own process and holds no browser lease
+    nor lock (the hiring panel): a run Anthropic refused before it did anything waits here,
+    `queued`, and starts again at its time, for a try that starts by `until` (the caller's own
+    bound), else it fails as before. None when it was not queued, or was cancelled while it
+    waited. Cancelled itself (the job ends) while the run waits: the run fails as stopped."""
+    try:
+        while True:
+            status = await execute(context, run_id, may_wait=True, wait_until=until)
+            if status is not RunStatus.queued:
+                return status
+            if not await _wait_turn(context, run_id):
+                return None
+    except asyncio.CancelledError:
+        # Whether it landed in the wait or in the end of a try that queued the run again.
+        with contextlib.suppress(Exception):
+            await asyncio.shield(asyncio.to_thread(_stop_waiting, context, run_id))
+        raise
+
+
+def _wait_until(context: RunContext, run_id: uuid.UUID) -> datetime | None:
+    """The time of a queued run's last `waiting` step; None when it no longer waits."""
+    with context.sessions() as db:
+        status = db.scalar(sa.select(AgentRun.status).where(AgentRun.id == run_id))
+        found = busy.last_wait(db, run_id) if status is RunStatus.queued else None
+    if found is None:
+        return None
+    try:
+        return datetime.fromisoformat(str(found[1].get("at")))
+    except ValueError:
+        return None
+
+
+async def _wait_turn(context: RunContext, run_id: uuid.UUID) -> bool:
+    """Wait for the run's time by the context's clock, looking every `cancel_poll_s` whether it
+    is still queued (a Cancel ends the wait at once). True once its time came."""
+    while True:
+        at = await asyncio.to_thread(_wait_until, context, run_id)
+        if at is None:
+            return False
+        if context.clock() >= at:
+            return True
+        await asyncio.sleep(context.cancel_poll_s)
+
+
+def _stop_waiting(context: RunContext, run_id: uuid.UUID) -> None:
+    with context.sessions() as db:
+        if runs.fail_queued(db, run_id, runs.STOPPED, context.clock()):
+            db.commit()
 
 
 async def _execute(
     context: RunContext,
     run_id: uuid.UUID,
     held: contextlib.ExitStack,
-    wall_time_max_s: float | None = None,
+    wall_time_max_s: float | None,
+    how: _Waits,
 ) -> RunStatus | None:
-    claimed = await asyncio.to_thread(_claim, context, run_id)
+    claimed = await asyncio.to_thread(_claim, context, run_id, how.paced)
     if claimed is None:
         logger.info("agent run skipped: not queued", extra={"run_id": str(run_id)})
         return None
-    run, seq = claimed
+    if isinstance(claimed, str):
+        logger.info("agent run waits its turn", extra={"run_id": str(run_id)})
+        return RunStatus.queued
+    run, seq = claimed.run, claimed.seq
     recorder = Recorder(context, run_id, seq)
     started = time.monotonic()
     state = _State()
@@ -1360,6 +1833,7 @@ async def _execute(
             # version: one saved in between does not outlive the job.
             definition = replace(definition, wall_time_s=wall_time_max_s)
         recorder.private = definition.private_io
+        recorder.detail = definition.step_detail
         # The definition's model until the credential says which one the run uses.
         model = definition.model
         data = dict(run.input or {})
@@ -1380,6 +1854,10 @@ async def _execute(
             recorder.on_done = _chat_reply(context, run_id)
         else:
             prompt = definition.prompt(data, run.job_id)
+        # The fake backend's stream may name what the definition says of this run (jobs J23).
+        variables.update(definition.stream_variables(data))
+        # The fake's `before_try` and `from_try` (A13).
+        variables["try"] = str(len(claimed.refused) + 1)
         binding: Mapping[str, Any] | None = None
         if definition.bind is not None:
             # What the run works on, decided here, in code, before a tool or a model call.
@@ -1432,16 +1910,38 @@ async def _execute(
         # Live text needs a store (AGENTS_LIVE_TEXT, Redis) and an agent that allows it: never
         # one that reads private documents.
         live_store = context.live_store if definition.live else None
+        # B28: Claude Code's web search, for an agent whose definition asks for it and a
+        # credential kind it runs on (sdk_options.WEB_SEARCH_KINDS).
+        hook = definition.web_search
+        searching = hook is not None and secret.kind.value in sdk_options.WEB_SEARCH_KINDS
+        # Told to the definition once, here, from this same decision (its `web_search` route is
+        # needed only when the tool was offered), and again, False, when Claude Code does not
+        # list it after all (`_handle`).
+        told = definition.web_search_offered
+        told(run_id, searching)
+        if searching:
+            state.web_search_unlisted = lambda: told(run_id, False)
+            answered = definition.web_search_answered
+            state.web_search_answered = lambda failed, call, links: answered(
+                run_id, failed, call, links
+            )
         options = build_options(
             definition,
             tools,
             build_env(secret.kind, secret.value, scratch, context.settings.model_api_base_url),
             scratch / "work",
-            make_gate(frozenset(tools.allowed_names), denied, state.budget),
+            make_gate(
+                frozenset(tools.allowed_names),
+                denied,
+                state.budget,
+                _passing(hook, run_id, state.web_search_passed) if searching and hook else None,
+                definition.web_searches_max,
+            ),
             stderr=stderr_lines.append,
             partial_messages=live_store is not None,
             model=model,
             turn_budget=data.get("turn_budget") if definition.name in TURN_BUDGETED else None,
+            web_search=searching,
         )
         if live_store is not None:
             state.live_text = live.LiveText(
@@ -1464,6 +1964,7 @@ async def _execute(
             # Fake backend only: the input's recorded stream, else the one named after the agent.
             script=data.get("script") or definition.name,
             variables=variables,
+            follow_up=_follow_up(definition, run_id, state, recorder),
         )
         backend = context.backend_factory()
         try:
@@ -1480,14 +1981,29 @@ async def _execute(
                 status=RunStatus.failed,
                 error=error_of(exc),
                 model=state.model or model,
-                input_tokens=_tokens(state.result)[0],
-                output_tokens=_tokens(state.result)[1],
+                input_tokens=_tokens(state)[0],
+                output_tokens=_tokens(state)[1],
                 cost_usd=_cost(state.result.total_cost_usd) if state.result else None,
             )
             return RunStatus.failed
         finally:
             del options, request, prompt
         outcome = outcome_of(state, definition, stopped, model)
+        tokens = _tokens(state)
+        if (
+            how.may_wait
+            and outcome.error == BUSY
+            and busy.untouched(state.tool_calls, state.denied, state.text_blocks, *tokens)
+        ):
+            at = await asyncio.to_thread(
+                _wait_again, context, run_id, recorder.seq, claimed, state, how
+            )
+            if at is not None:
+                outcome = None  # not ended: the run is queued again, its end comes later
+                logger.info(
+                    "agent run waits: Anthropic busy", extra={**log, "until": at.isoformat()}
+                )
+                return RunStatus.queued
         if state.budget is not None and state.budget.unsure:
             logger.error("agent run stopped: its token count could not be confirmed", extra=log)
         if (

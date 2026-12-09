@@ -193,11 +193,11 @@ describe("the public home page", () => {
     expect(names).toEqual(["Home", "Privacy", "Terms", "Sign in"]);
   });
 
-  it("sends a signed in visitor to /jobs", async () => {
+  it("sends a signed in visitor to /overview", async () => {
     fakeSession(admin);
     const { location } = renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
-    expect(location()).toBe("/jobs");
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
+    expect(location()).toBe("/overview");
   });
 
   it("still shows when the session check fails because the api is down", async () => {

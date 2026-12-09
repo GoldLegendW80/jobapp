@@ -1,6 +1,6 @@
 import { Check, FileText, Mail, SearchX } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
@@ -30,6 +30,7 @@ import {
 import { formatCount } from "@/lib/format";
 import { useTitle } from "@/hooks/use-title";
 import { WORDING } from "@/lib/wording";
+import { CVS_PATH } from "@/features/profile/helpers/anchors";
 
 import {
   failureSentence,
@@ -63,7 +64,8 @@ import {
  * first, with names, descriptions and what helps choose (columns, photo, easy for hiring
  * software to read), filters, and the letter on hover or tap. Opened from a document
  * (`?document=<id>`), each offers "Use for this document", which switches that document (a base
- * CV's template is what the CVs written from it afterwards take).
+ * CV's template is what the CVs written from it afterwards take). Opened alone, the header leads
+ * to the CVs, where a look is chosen for a document.
  */
 export function TemplatesPage() {
   useTitle("Templates");
@@ -90,6 +92,16 @@ export function TemplatesPage() {
           document
             ? `Choose the look of ${documentName(document)}. The words stay the same.`
             : "The looks a CV and its letter can take. Open a document and choose Template to use one."
+        }
+        actions={
+          documentId !== "" ? undefined : (
+            <Button asChild variant="outline">
+              <Link to={CVS_PATH}>
+                <FileText aria-hidden="true" />
+                Open my CVs
+              </Link>
+            </Button>
+          )
         }
       />
       <PageBody>

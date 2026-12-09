@@ -53,7 +53,8 @@ import { clearAttempts, newContext, watchErrors } from "./stack";
  * - Apply to the selected postings (owner, 2026-11-06: "in the job list and map, i want being
  *   able with the multi select to apply at all selected"): three postings ticked on the Jobs
  *   list, one confirmation that names the two it applies to and leaves out the third, marked as
- *   applied, with its reason; one click on "Apply to 2", the selection cleared, and the agent
+ *   applied, with its reason, and says under each of the two the other, at the same company
+ *   (A28, never a stop); one click on "Apply to 2", the selection cleared, and the agent
  *   sends each of the two exactly once, the third never.
  *
  * Locally, as apply-all.config.ts says (the fake forms compose file, AGENTS_FAKE_BACKEND=1 on
@@ -151,13 +152,6 @@ async function ready(browser: Browser, tag: string): Promise<Who> {
     data: { kind: "anthropic_api_key", secret: KEY },
   });
   expect(saved.status()).toBe(200);
-  const asked = await page.request.get("/api/documents/consent");
-  const { version } = (await asked.json()) as { version: number };
-  const accepted = await page.request.post("/api/documents/consent", {
-    headers: CSRF,
-    data: { version },
-  });
-  expect(accepted.status()).toBe(200);
   const built = await page.request.post("/api/documents/base-cvs", {
     headers: CSRF,
     data: { from: "profile", script: "documents_base_journey" },
@@ -401,6 +395,17 @@ test("Apply to the selected postings: one confirmation, each sent once, one left
     await expect(listed).toContainText(
       `${company}, ${title}CV and letter ready.`,
     );
+  // A28: one company, so each says the other, open ones first; both are still applied to.
+  const others = listed.getByRole("list", {
+    name: "Your other applications to this company",
+  });
+  await expect(others).toHaveCount(2);
+  await expect(others.first().getByRole("listitem").first()).toHaveText(
+    `You also apply to ${company} with ${titles[1]}.`,
+  );
+  await expect(others.last().getByRole("listitem").first()).toHaveText(
+    `You also apply to ${company} with ${titles[0]}.`,
+  );
   const left = dialog.getByRole("list", { name: "Not applied to (1)" });
   await expect(left).toContainText(
     `${company}, ${titles[2]}This posting is marked as applied.`,

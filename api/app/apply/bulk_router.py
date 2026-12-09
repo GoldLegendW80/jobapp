@@ -5,7 +5,9 @@ with the multi select to apply at all selected"; SPEC-apply, "API").
   what one click on "Apply to N" would do, read only. In the order given, until `LIMIT` postings
   are to apply: each posting the click would start (`items`: its company, title, the documents
   it lacks, which the click writes first, with their estimate, whether it is an e-mail
-  application, `seen`, what the confirmation shows of it, and its `notices`), each one it would not
+  application, `seen`, what the confirmation shows of it, its `notices`, and `same_company`: the
+  person's other applications to the same company, the other postings of this click among them,
+  said and never a reason to leave it out, apply A28), each one it would not
   (`left_out`, with the code and the sentence of the refusal its own Apply click meets), and the
   rest (`beyond`, not read: "select the others after"); the person's review box in force, the
   total estimate of the writing and the note on its cost.
@@ -56,12 +58,12 @@ from sqlalchemy.orm import Session
 
 from app.agents import credentials
 from app.agents.models import CredentialKind
-from app.apply import caps, gate, guardrails, likes, service
+from app.apply import caps, gate, guardrails, likes, same_company, service
 from app.apply.models import Mode
 from app.apply.router import BUSY, NO_STORE, RefusalOut
 from app.browser import linkedin_guard
 from app.db import get_session
-from app.documents import consent, estimate, store
+from app.documents import estimate, store
 from app.documents import freeze as documents
 from app.documents.base_router import EstimateOut, _estimate_out
 from app.documents.models import Kind
@@ -131,6 +133,7 @@ class ItemOut(PostingOut):
     email: bool  # an application by e-mail: Review first, the person sends it
     seen: str
     notices: list[NoticeOut] = []  # what to know before the click (app/jobs/notices.py)
+    same_company: list[str] = []  # the person's other applications there, this click's too (A28)
 
 
 class LeftOut(PostingOut):
@@ -252,11 +255,17 @@ def _posting(db: Session, user_id: uuid.UUID, posting_id: uuid.UUID) -> Job | No
 @router.post("/api/apply/bulk/preview", response_model=PreviewOut)
 def preview(body: PreviewIn, request: Request, user: CurrentUser, db: Db) -> PreviewOut:
     """What Apply to the selected postings would do, read only (module docstring)."""
-    review = caps.settings_of(db, user.id).review_before_send
+    values = caps.settings_of(db, user.id)
+    review = values.review_before_send
     mode = _mode(review)
+    now = deps.clock(request)
+    counted = same_company.others(db, user.id, now, values)
+    # The postings this click starts, as the other applications each of them is said beside.
+    clicked: list[same_company.Other] = []
+    named: dict[uuid.UUID, caps.Names | None] = {}
     credential = credentials.get(db, user.id)
     kind = CredentialKind(credential.kind) if credential is not None else None
-    model, priced = consent.model_for(kind), pricing.priced(kind)
+    model, priced = estimate.model_for(kind), pricing.priced(kind)
     items: list[ItemOut] = []
     left_out: list[LeftOut] = []
     beyond: list[PostingOut] = []
@@ -298,6 +307,13 @@ def preview(body: PreviewIn, request: Request, user: CurrentUser, db: Db) -> Pre
             continue
         keys.add(planned.key)
         roles.add(role)
+        named[posting.id] = company = same_company.names_of(
+            posting.company, planned.ats, planned.form_url
+        )
+        if company is not None:
+            clicked.append(
+                same_company.Other(None, posting.id, posting.company, posting.title, company, now)
+            )
         figures = likes.writing_estimate(db, user.id, posting.id, kinds) if kinds else None
         if figures is not None:
             writing.append(figures)
@@ -311,9 +327,15 @@ def preview(body: PreviewIn, request: Request, user: CurrentUser, db: Db) -> Pre
             )
         )
         shown.append(posting)
-    said = notices.notices_of(db, user.id, shown, notices.today_of(deps.clock(request)))
+    said = notices.notices_of(db, user.id, shown, notices.today_of(now))
     for item in items:
         item.notices = [NoticeOut.model_validate(notice) for notice in said[item.posting_id]]
+        # A sent one the posting's own notice already tells (`applied_before`) is not told twice.
+        told = {n.job_id for n in item.notices if n.code == "applied_before"}
+        found = same_company.matching(named[item.posting_id], item.posting_id, clicked + counted)
+        item.same_company = same_company.sentences(
+            [one for one in found if one.sent_on is None or one.posting_id not in told]
+        )
     db.rollback()
     return PreviewOut(
         review_before_send=review,

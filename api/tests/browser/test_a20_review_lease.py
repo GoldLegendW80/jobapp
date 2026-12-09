@@ -23,9 +23,14 @@ from browserd.tools import actions, routes  # noqa: E402
 
 from tests.browser.test_a19_agent_lease import FIELD, SUBMIT, tab  # noqa: E402
 
+# A39: the page of a middle step, as FACTS_JS reads it: these tables test the names alone
+# (api/tests/browser/test_a39_step_that_sends.py tests the page).
+MIDDLE = {"later_step": True, "fields": 2, "required_boxes": 0, "send_after": True, "cut": False}
+
 
 def step(name: str, **rest: Any) -> dict[str, Any]:
-    return {"names": [name], "tag": "button", "type": "submit", "in_form": True, **rest}
+    return {"names": [name], "tag": "button", "type": "submit", "in_form": True,
+            "wizard": MIDDLE, **rest}  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -142,7 +147,7 @@ def test_the_api_and_browserd_know_the_same_purposes() -> None:
 def untyped(name: str, **rest: Any) -> dict[str, Any]:
     """FACTS_JS of a `<button>` with no type attribute in a form: its `type` reads "submit"."""
     return {"names": [name], "tag": "button", "type": "submit", "typed": False, "in_form": True,
-            **rest}  # fmt: skip
+            "wizard": MIDDLE, **rest}  # fmt: skip
 
 
 INSIDE = {"names": ["Add another"], "tag": "span", "type": "", "in_control": True}

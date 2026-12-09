@@ -7,6 +7,7 @@ import { fakeAnswer, leftAnswer } from "@/test/apply";
 import { fakeQueue, queueItem } from "@/test/apply-queue";
 import { fakeSession, member } from "@/test/auth";
 import { connected, fakeScreens, fakeWindows, windowIn } from "@/test/browser";
+import { makeDetail } from "@/test/jobs";
 import { renderApp } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -44,7 +45,7 @@ describe("the review queue page", () => {
       }),
       queueItem(2, "queued", {
         title: "Field Engineer",
-        needs: "documents:consent",
+        needs: "documents:writing",
         documents: {},
       }),
     ]);
@@ -96,6 +97,54 @@ describe("the review queue page", () => {
     ).toBeNull();
     expect(document.title).toMatch(/^Applications ·/);
     expect(document.body.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("asks a look at the documents in Review first only", async () => {
+    const documents = {
+      cv: { number: 2, fit: "one_page", corrections: 0 },
+      letter: { number: 2, fit: "overflow", corrections: 2 },
+    };
+    // documents_review true as an api before 2026-11-09 sent it for every mode.
+    fakeQueue([
+      queueItem(1, "filling", {
+        mode: "direct",
+        title: "Field Engineer",
+        documents,
+        documents_review: true,
+      }),
+      queueItem(2, "held", {
+        mode: "full_auto",
+        title: "Robotics Engineer",
+        hold_until: "2026-11-09T10:15:00Z",
+        documents,
+        documents_review: true,
+      }),
+      queueItem(3, "ready", {
+        title: "Data Engineer",
+        documents,
+        documents_review: true,
+      }),
+    ]);
+    renderApp(PATH);
+
+    const underWay = await screen.findByRole("region", {
+      name: /Under way \(2\)/,
+    });
+    for (const title of [/Field Engineer/, /Robotics Engineer/]) {
+      const sent = within(underWay).getByRole("article", { name: title });
+      expect(sent).not.toHaveTextContent("Review these documents");
+      expect(sent).not.toHaveTextContent("to look at");
+      const letter = within(sent).getByRole("link", {
+        name: "Letter version 2: runs over one page",
+      });
+      expect(letter.closest("li")).not.toHaveClass("text-warning");
+    }
+    const review = card("Data Engineer");
+    expect(review).toHaveTextContent("Review these documents before approval.");
+    const letter = within(review).getByRole("link", {
+      name: "Letter version 2: runs over one page, 2 corrections to look at",
+    });
+    expect(letter.closest("li")).toHaveClass("text-warning");
   });
 
   it("edits an answer, then approves the form as it is now", async () => {
@@ -398,6 +447,46 @@ describe("the review queue page", () => {
     await screen.findByText(/Your queue is empty/);
   });
 
+  it("a Reject of a run that traced a step act says the site may have it, and the toast too", async () => {
+    const api = fakeQueue([queueItem(3, "ready", { stepped: true })]);
+    api.rejectedAs = "submit_unknown";
+    const user = userEvent.setup();
+    renderApp(PATH);
+    const ready = await screen.findByRole("article", {
+      name: /Robotics Engineer 3/,
+    });
+    await user.click(within(ready).getByRole("button", { name: "Reject" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "A step was already clicked, so the site may have it.",
+    );
+    expect(dialog).not.toHaveTextContent("Nothing is sent, and");
+    await user.click(within(dialog).getByRole("button", { name: "Reject" }));
+    await screen.findByText(
+      "Stopped Robotics Engineer 3 at Example Robotics. It may have been sent: check the site or your mail.",
+    );
+    expect(
+      screen.queryByText(
+        "Rejected Robotics Engineer 3 at Example Robotics. Nothing was sent.",
+      ),
+    ).toBeNull();
+  });
+
+  it("a Cancel of a ready item whose run traced a step act says the site may have it", async () => {
+    fakeQueue([queueItem(1, "ready", { stepped: true })]);
+    const user = userEvent.setup();
+    renderApp(PATH);
+    const ready = await screen.findByRole("article", {
+      name: /Robotics Engineer 1/,
+    });
+    await user.click(
+      within(ready).getByRole("button", { name: "Cancel application" }),
+    );
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "A send button was already clicked, so the site may have it.",
+    );
+  });
+
   it("shows the api's sentence when a decision is refused", async () => {
     const api = fakeQueue([queueItem(1, "ready")]);
     api.next = {
@@ -439,6 +528,120 @@ describe("the review queue page", () => {
     expect(api.cancels).toEqual([item.id]);
   });
 
+  it("cancels after a send button with the sentence that it may have been sent", async () => {
+    const item = queueItem(1, "submitting", { mode: "direct" });
+    const api = fakeQueue([item]);
+    const user = userEvent.setup();
+    renderApp(PATH);
+    const sending = await screen.findByRole("article", {
+      name: /Robotics Engineer 1/,
+    });
+    await user.click(
+      within(sending).getByRole("button", { name: "Cancel application" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "A send button was already clicked, so the site may have it.",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Cancel the application" }),
+    );
+    expect(
+      await screen.findByText(
+        "Stopped Robotics Engineer 1 at Example Robotics. It may have been sent: check the site or your mail.",
+      ),
+    ).toBeInTheDocument();
+    expect(api.cancels).toEqual([item.id]);
+    // It waits for the person's word now, with "It was not sent" among its decisions.
+    const waiting = await screen.findByRole("region", {
+      name: "Waiting for you (1)",
+    });
+    const unknown = within(waiting).getByRole("article", {
+      name: /Robotics Engineer 1/,
+    });
+    expect(unknown).toHaveTextContent(
+      "You stopped it after a send button had been clicked. Check the site or your mail.",
+    );
+    await user.click(
+      within(unknown).getByRole("button", { name: "It was not sent" }),
+    );
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask).toHaveTextContent(
+      "Only do this if you checked the site or your mail and found nothing.",
+    );
+    await user.click(
+      within(ask).getByRole("button", { name: "It was not sent" }),
+    );
+    await screen.findByText(/Your queue is empty/);
+    expect(api.decisions).toEqual([{ id: item.id, action: "not-sent" }]);
+    expect(document.body.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("cancels all under way after one confirmation naming each and what may have been sent", async () => {
+    const queued = queueItem(1, "queued", { title: "Field Engineer" });
+    const sending = queueItem(2, "submitting", {
+      mode: "direct",
+      title: "Data Engineer",
+    });
+    const held = queueItem(3, "held", {
+      mode: "full_auto",
+      title: "Platform Engineer",
+      hold_until: "2099-01-01T00:00:00Z",
+    });
+    const ready = queueItem(4, "ready", { title: "Agents Engineer" });
+    const api = fakeQueue([queued, sending, held, ready]);
+    const user = userEvent.setup();
+    renderApp(PATH);
+    const underWay = await screen.findByRole("region", {
+      name: /Under way \(3\)/,
+    });
+    await user.click(
+      within(underWay).getByRole("button", { name: "Cancel all (3)" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Cancel 3 applications?");
+    const named = within(dialog).getByRole("list", {
+      name: "Applications to cancel",
+    });
+    const rows = within(named).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Example Robotics, Field EngineerNot sent yet.",
+      "Example Robotics, Data EngineerMay already have been sent: a send button was clicked.",
+      "Example Robotics, Platform EngineerNot sent yet.",
+    ]);
+    expect(dialog.textContent).not.toMatch(SEPARATOR);
+    // An item that ends meanwhile is left out by the api, with its sentence.
+    api.items = api.items.filter((one) => one.id !== held.id);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Cancel all 3" }),
+    );
+    const said = await screen.findByRole("list", { name: "Cancel all" });
+    expect(
+      within(said)
+        .getAllByRole("listitem")
+        .map((line) => line.textContent),
+    ).toEqual([
+      "Example Robotics, Field Engineer: cancelled, nothing was sent.",
+      "Example Robotics, Data Engineer: stopped, but it may have been sent. Check the site or your mail.",
+      "Example Robotics, Platform Engineer: not cancelled. This application can no longer be stopped or rejected.",
+    ]);
+    expect(api.cancelAlls).toEqual([[queued.id, sending.id, held.id]]);
+    expect(api.cancels).toEqual([]);
+    expect(api.items.map((one) => one.id)).toEqual([sending.id, ready.id]);
+  });
+
+  it("offers no Cancel all for one item under way: its own Cancel stops it", async () => {
+    fakeQueue([queueItem(1, "filling"), queueItem(2, "ready")]);
+    renderApp(PATH);
+    const underWay = await screen.findByRole("region", {
+      name: /Under way \(1\)/,
+    });
+    await within(underWay).findByRole("button", { name: "Cancel application" });
+    expect(
+      within(underWay).queryByRole("button", { name: /Cancel all/ }),
+    ).toBeNull();
+  });
+
   it("says what the page is for, and promises no review that one click Apply does not make", async () => {
     fakeQueue([queueItem(1, "ready")]);
     renderApp(PATH);
@@ -453,7 +656,7 @@ describe("the review queue page", () => {
     );
   });
 
-  it("offers It was submitted and Try again on an item the app could not confirm, each after a confirmation", async () => {
+  it("offers It was sent and Try again on an item the app could not confirm, each after a confirmation", async () => {
     const item = queueItem(1, "submit_unknown");
     const api = fakeQueue([item, queueItem(2, "submit_unknown")]);
     const user = userEvent.setup();
@@ -466,7 +669,7 @@ describe("the review queue page", () => {
 
     // "Not yet" sends nothing.
     await user.click(
-      within(unknown).getByRole("button", { name: "It was submitted" }),
+      within(unknown).getByRole("button", { name: "It was sent" }),
     );
     let dialog = await screen.findByRole("alertdialog", {
       name: "Mark this application as submitted?",
@@ -478,7 +681,7 @@ describe("the review queue page", () => {
     expect(api.decisions).toEqual([]);
 
     await user.click(
-      within(unknown).getByRole("button", { name: "It was submitted" }),
+      within(unknown).getByRole("button", { name: "It was sent" }),
     );
     dialog = await screen.findByRole("alertdialog");
     await user.click(
@@ -514,7 +717,7 @@ describe("the review queue page", () => {
     ]);
   });
 
-  it("offers Try again, not It was submitted, on an item the site refused", async () => {
+  it("offers Try again, not It was sent, on an item the site refused", async () => {
     const item = queueItem(1, "refused_by_site");
     const api = fakeQueue([item]);
     const user = userEvent.setup();
@@ -524,7 +727,7 @@ describe("the review queue page", () => {
     });
     expect(refused).toHaveTextContent("The site showed errors after the click");
     expect(
-      within(refused).queryByRole("button", { name: "It was submitted" }),
+      within(refused).queryByRole("button", { name: "It was sent" }),
     ).toBeNull();
     within(refused).getByRole("link", { name: "Open the posting" });
     await user.click(
@@ -562,7 +765,7 @@ describe("the review queue page", () => {
       "This application changed meanwhile. Read it again.",
     );
     expect(
-      within(unknown).getByRole("button", { name: "It was submitted" }),
+      within(unknown).getByRole("button", { name: "It was sent" }),
     ).toBeEnabled();
   });
 
@@ -893,8 +1096,161 @@ describe("the live views of the applications under way", () => {
     within(filling).getByRole("button", { name: "Use the browser myself" });
     expect(
       within(views).getByRole("region", { name: live("Robotics Engineer 2") }),
-    ).toHaveTextContent("Waiting for your browser.");
+    ).toHaveTextContent(
+      "Your browser starts soon. Then you can watch the assistant send the form here.",
+    );
   });
+
+  /** Opens Watch the browser under Under way, and answers its list of views. */
+  async function watchTheBrowser() {
+    renderApp(PATH);
+    const under = await screen.findByRole("region", { name: /^Under way/ });
+    await userEvent
+      .setup()
+      .click(within(under).getByRole("button", { name: "Watch the browser" }));
+    return within(under).findByRole("list", {
+      name: "Applications in your browser",
+    });
+  }
+
+  it.each([
+    [
+      "One click Apply's agent, sending",
+      queueItem(1, "submitting", { mode: "direct" }),
+      "apply_agent",
+      "The assistant is sending the form. It may still fill a step or two first.",
+    ],
+    [
+      "One click Apply's agent, filling",
+      queueItem(1, "filling", { mode: "direct" }),
+      "apply_agent",
+      "The assistant is filling the form. It sends it by itself once it is filled.",
+    ],
+    [
+      "Review first's agent, filling",
+      queueItem(1, "filling", { mode: "review" }),
+      "apply_review",
+      "The assistant is filling the form. Then you check what it filled and confirm.",
+    ],
+  ])(
+    "shows %s with Use the browser myself",
+    async (_, item, purpose, sentence) => {
+      const opened = fakeScreens();
+      server.use(
+        http.get("*/api/browser", () =>
+          HttpResponse.json(
+            browserOf({ ...FILL_ACTIVE, purpose, application_id: item.id }),
+          ),
+        ),
+      );
+      fakeQueue([item]);
+      const views = await watchTheBrowser();
+      await connected(opened);
+      const view = within(views).getByRole("region", {
+        name: live("Robotics Engineer 1"),
+      });
+      expect(await within(view).findByRole("status")).toHaveTextContent(
+        sentence,
+      );
+      expect(
+        within(view).getByRole("button", { name: "Use the browser myself" }),
+      ).toBeEnabled();
+      expect(view.textContent).not.toMatch(/Waiting|spaces out/);
+    },
+  );
+
+  it.each(["approved", "submitting"])(
+    "shows Review first's agent watch only once the person confirmed (%s)",
+    async (state) => {
+      const opened = fakeScreens();
+      const item = queueItem(1, state, { mode: "review" });
+      server.use(
+        http.get("*/api/browser", () =>
+          HttpResponse.json(
+            browserOf({
+              ...FILL_ACTIVE,
+              purpose: "apply_review",
+              application_id: item.id,
+            }),
+          ),
+        ),
+      );
+      fakeQueue([item]);
+      const views = await watchTheBrowser();
+      const { screen: drawn } = await connected(opened);
+      const view = within(views).getByRole("region", {
+        name: live("Robotics Engineer 1"),
+      });
+      expect(await within(view).findByRole("status")).toHaveTextContent(
+        "The app sends the form you confirmed. The assistant then reads the site's answer.",
+      );
+      expect(drawn.viewOnly).toBe(true);
+      for (const name of ["Use the browser myself", "Keyboard"]) {
+        expect(within(view).queryByRole("button", { name })).toBeNull();
+      }
+      expect(
+        within(view).queryByLabelText("Type into your browser"),
+      ).toBeNull();
+    },
+  );
+
+  it("shows an approved form's submit lease watch only", async () => {
+    const opened = fakeScreens();
+    const item = queueItem(1, "approved");
+    server.use(
+      http.get("*/api/browser", () =>
+        HttpResponse.json(
+          browserOf({
+            ...FILL_ACTIVE,
+            purpose: "apply_submit",
+            application_id: item.id,
+          }),
+        ),
+      ),
+    );
+    fakeQueue([item]);
+    const views = await watchTheBrowser();
+    const { screen: drawn } = await connected(opened);
+    const view = within(views).getByRole("region", {
+      name: live("Robotics Engineer 1"),
+    });
+    expect(await within(view).findByRole("status")).toHaveTextContent(
+      "The assistant fills the form again with your approved answers, then submits it.",
+    );
+    expect(drawn.viewOnly).toBe(true);
+    expect(
+      within(view).queryByRole("button", { name: "Use the browser myself" }),
+    ).toBeNull();
+  });
+
+  it.each([
+    [
+      "host_pace",
+      "Waiting for its turn. The app spaces out submissions to the same site, so this one waits a little.",
+    ],
+    [
+      "browser_queue",
+      "Waiting for the browser, which is busy with another task. The live view shows here once it is free.",
+    ],
+    [null, "Your browser starts soon."],
+  ])(
+    "says what an approved form without its lease waits for (%s)",
+    async (needs, sentence) => {
+      const opened = fakeScreens();
+      fakeQueue([queueItem(1, "approved", { needs })]);
+      const views = await watchTheBrowser();
+      const view = within(views).getByRole("region", {
+        name: live("Robotics Engineer 1"),
+      });
+      await waitFor(() => {
+        expect(view).toHaveTextContent(sentence);
+      });
+      expect(view.textContent.includes("spaces out")).toBe(
+        needs === "host_pace",
+      );
+      expect(opened).toHaveLength(0);
+    },
+  );
 
   it.each([
     ["Apply myself", queueItem(1, "filling", { mode: "manual" })],
@@ -910,5 +1266,155 @@ describe("the live views of the applications under way", () => {
       screen.queryByRole("button", { name: "Watch the browser" }),
     ).toBeNull();
     expect(opened).toHaveLength(0);
+  });
+});
+
+describe("the three groups of the page", () => {
+  /** The person's newest applications as `GET /api/applications` answers, and their postings. */
+  function fakeRecent(items: ReturnType<typeof queueItem>[], fail = false) {
+    server.use(
+      http.get("*/api/applications", () =>
+        fail
+          ? HttpResponse.json({ detail: "Try again later." }, { status: 503 })
+          : HttpResponse.json({ items }),
+      ),
+      http.get("*/api/jobs/:id", ({ params }) => {
+        const found = items.find((one) => one.posting_id === params.id);
+        // Any other address (the searches, the sweeps) goes on to its own handler.
+        if (!found) return undefined;
+        return HttpResponse.json(
+          makeDetail({
+            id: found.posting_id,
+            title: found.title,
+            company: found.company,
+          }),
+        );
+      }),
+    );
+  }
+
+  it("counts each group, and lists what ended last with its end and what happened", async () => {
+    const waiting = queueItem(1, "ready");
+    const going = queueItem(2, "queued", { needs: "browser_line", place: 1 });
+    fakeQueue([waiting, going]);
+    const sent = queueItem(3, "submitted", {
+      title: "Data engineer",
+      submitted_at: "2026-10-16T09:00:00Z",
+    });
+    const cancelled = queueItem(4, "cancelled", {
+      title: "Platform engineer",
+      error_code: "cancelled_by_person",
+    });
+    fakeRecent([waiting, going, sent, cancelled]);
+    renderApp(PATH);
+
+    const ended = await screen.findByRole("region", { name: "Ended (2)" });
+    expect(section(/^Waiting for you \(1\)$/)).toBeInTheDocument();
+    expect(section(/^Under way \(1\)$/)).toBeInTheDocument();
+    const figures = [
+      ...document.querySelectorAll("[data-slot=key-figure]"),
+    ].map((figure) => figure.textContent);
+    expect(figures).toEqual(["Waiting for you1", "Under way1", "Ended2"]);
+
+    const rows = within(
+      within(ended).getByRole("list", { name: "Ended applications" }),
+    ).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    const [first, second] = rows as [HTMLElement, HTMLElement];
+    await within(first).findByRole("link", { name: "Data engineer" });
+    expect(first).toHaveTextContent("Applied. The form was submitted.");
+    expect(first).toHaveTextContent("Sent");
+    expect(first).toHaveTextContent("16 Oct 2026");
+    expect(
+      within(first).getByRole("link", { name: "Data engineer" }),
+    ).toHaveAttribute("href", `/jobs/${sent.posting_id}`);
+    await within(second).findByRole("link", { name: "Platform engineer" });
+    expect(second).toHaveTextContent("Cancelled by you. Nothing was sent.");
+    // Ended rows are no cards: the queue's articles stay the two live ones.
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    // The live groups come before Ended.
+    const regions = screen
+      .getAllByRole("region")
+      .map((one) => one.getAttribute("aria-labelledby"))
+      .map((id) => document.getElementById(id ?? "")?.textContent ?? "");
+    expect(
+      regions.findIndex((name) => name.startsWith("Ended")),
+    ).toBeGreaterThan(
+      regions.findIndex((name) => name.startsWith("Under way")),
+    );
+    expect(document.body.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("shows the stage of each card beside its title", async () => {
+    fakeQueue([
+      queueItem(1, "submit_unknown"),
+      queueItem(2, "queued", { needs: "browser_line", place: 3 }),
+    ]);
+    renderApp(PATH);
+    const unknown = await screen.findByRole("article", {
+      name: /Robotics Engineer 1/,
+    });
+    expect(unknown).toHaveTextContent("May have been sent");
+    expect(card("Robotics Engineer 2")).toHaveTextContent("Place 3 in line");
+  });
+
+  it("puts the card's primary action first, Cancel after it", async () => {
+    fakeQueue([queueItem(1, "needs_person", { needs: "agent_asked" })]);
+    renderApp(PATH);
+    const asked = await screen.findByRole("article", {
+      name: /Robotics Engineer 1/,
+    });
+    await within(asked).findByRole("button", { name: "Try again" });
+    const names = within(asked)
+      .getAllByRole("button")
+      .map((one) => one.textContent);
+    expect(names.indexOf("Cancel application")).toBeGreaterThan(
+      names.indexOf("Try again"),
+    );
+    expect(names.indexOf("Try again")).toBeGreaterThanOrEqual(0);
+  });
+
+  it("shows ten ended applications, then ten more on a click", async () => {
+    fakeQueue([]);
+    const ended = Array.from({ length: 12 }, (_, n) =>
+      queueItem(n + 1, "submitted"),
+    );
+    fakeRecent(ended);
+    const user = userEvent.setup();
+    renderApp(PATH);
+    const region = await screen.findByRole("region", { name: "Ended (12)" });
+    // The empty queue still says so, above what ended.
+    expect(screen.getByText(/Your queue is empty/)).toBeInTheDocument();
+    expect(within(region).getAllByRole("listitem")).toHaveLength(10);
+    await user.click(
+      within(region).getByRole("button", { name: "Show 2 more" }),
+    );
+    expect(within(region).getAllByRole("listitem")).toHaveLength(12);
+    expect(within(region).queryByRole("button", { name: /Show/ })).toBeNull();
+  });
+
+  it("says when the ended applications could not be read, with Retry, and keeps the queue", async () => {
+    fakeQueue([queueItem(1, "ready")]);
+    fakeRecent([], true);
+    renderApp(PATH);
+    await screen.findByRole("article", { name: /Robotics Engineer 1/ });
+    const region = await screen.findByRole(
+      "region",
+      { name: "Ended" },
+      { timeout: 5000 },
+    );
+    expect(region).toHaveTextContent(
+      "Your ended applications could not be loaded.",
+    );
+    within(region).getByRole("button", { name: "Retry" });
+    expect(screen.getByText("Not read yet")).toBeInTheDocument();
+  });
+
+  it("leads to the application settings", async () => {
+    fakeQueue([]);
+    renderApp(PATH);
+    expect(
+      await screen.findByRole("link", { name: "Application settings" }),
+    ).toHaveAttribute("href", "/settings/applications");
   });
 });

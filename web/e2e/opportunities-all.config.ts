@@ -9,10 +9,11 @@ import { defineConfig, devices } from "@playwright/test";
  *
  *   opportunities-o2   the swipe deck: Like into the queue, Pass, undo, isolation (task O2)
  *   opportunities-o4   seniority, industries, pay and preferences, the bonus a rescore adds (task O4)
- *   opportunities-o5   the first login wizard: a new member's seven steps, Back, a reload, the card (task O5)
+ *   opportunities-o5   the first login wizard: a new member's ten steps, Back, a reload, no way out before Start (O5, UI8)
  *
- * A task of the module adds its spec as opportunities-o<n>.spec.ts and it runs here: the local
- * check (ops/local-check.sh, group opportunities) names this config, not the specs, and
+ * A task of the module adds its spec as opportunities-o<n>.spec.ts and it runs here: the group
+ * runs with this config, not a list of specs (ops/agent-test.sh --playwright -c
+ * e2e/opportunities-all.config.ts against a stack started as below), and
  * .github/scripts/e2e_groups.py reads SPEC_PREFIX below to know which files that covers.
  *
  *   ATS_FORMS_STUB_PORT=8100 HTTP_PORT=8095 docker compose -p jobapp-o2 -f compose.yml \

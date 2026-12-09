@@ -11,8 +11,8 @@ The stage of a task is computed from GitHub facts only, so the command is safe t
   Building        open, an agent works on it (--building, or the card already said so)
   In review       its pull request has no verdict yet
   Fix & re-check  the latest verdict asks for changes, or a commit came after the approval
-  Approved        approved on its current head, waits for the gate
-  Gating          in the batch the gate is checking (--gating, and the batch file of ops/ship.sh)
+  Approved        approved on its current head, waits for the merge
+  Gating          named by --gating, or in a batch file .local-check/ship.lock/batch (below)
   Merged          on main, not in the deployed commit yet
   Live            in the commit the Jetson runs (JOBAPP-VERIFY commit= of the last deploy)
   Dropped         closed without being done
@@ -26,9 +26,9 @@ Without --apply nothing is written to the board (a dry run that still writes the
 --setup (only with --apply) replaces the options of the Status and Module fields (their values
 are then set again by this same run). The snapshot (tasks.csv, daily.csv, history.csv, meta.csv) goes to --out,
 by default .local-check/board/ of the main checkout (git ignored); a dashboard reads it.
-The batch ops/ship.sh gates is read from .local-check/ship.lock/batch of the main checkout
-(one pull request number per line) when that file exists and ship.lock/pid names a running
-process (the lock of a killed ship is ignored), in addition to --gating.
+A batch file .local-check/ship.lock/batch of the main checkout (one pull request number per
+line) is read when it exists and ship.lock/pid names a running process, in addition to
+--gating. ops/ship.sh wrote it until 2026-12-08 and no script writes it since.
 
 Time bound: every gh and git call has a timeout (CALL_SECONDS, LOG_SECONDS), a call that times
 out is retried by gql like a 502, and no call or retry starts after --deadline seconds (default
@@ -122,9 +122,7 @@ SPEC_LABEL = "spec-card"
 CLAIM_LABEL = "building"
 CALL_SECONDS = 60  # one gh api graphql, gh run list or git call
 LOG_SECONDS = 60  # gh run view --log
-DEADLINE_SECONDS = (
-    240  # the whole run (ops/ship.sh kills it after SHIP_SYNC_SECONDS, 300)
-)
+DEADLINE_SECONDS = 240  # the whole run
 
 
 # --- the pure part: facts in, stages out ---------------------------------------------------------
@@ -431,8 +429,8 @@ def running(pid: int) -> bool:
 
 
 def read_batch(path: str) -> set[int]:
-    """The pull request numbers of the batch file ops/ship.sh writes (none when it is absent, or
-    when the pid file next to it names no running process: the lock of a killed ship)."""
+    """The pull request numbers of a batch file, which no script writes since 2026-12-08 (none
+    when it is absent, or when the pid file next to it names no running process)."""
     try:
         with open(os.path.join(os.path.dirname(path), "pid")) as f:
             pid = int(f.read().strip())
@@ -655,7 +653,7 @@ def git(*args: str) -> str:
 
 
 def main_checkout() -> str:
-    """The main checkout of the repository (where .local-check lives, as for ops/ship.sh)."""
+    """The main checkout of the repository (where .local-check, the snapshot's folder, lives)."""
     try:
         common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
@@ -790,9 +788,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument(
         "--setup", action="store_true", help="replace the Status and Module options"
     )
-    ap.add_argument(
-        "--gating", default="", help="pull request numbers in the gate batch"
-    )
+    ap.add_argument("--gating", default="", help="pull request numbers shown as Gating")
     ap.add_argument("--building", default="", help="issue numbers an agent works on")
     ap.add_argument(
         "--out", default=os.path.join(state, "board"), help="the snapshot folder"

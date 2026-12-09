@@ -1,10 +1,4 @@
-import {
-  Activity,
-  LogOut,
-  Settings,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react";
+import { IdCard, LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { Link, NavLink } from "react-router";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -23,15 +17,18 @@ import { useAuth } from "@/features/auth/helpers/auth-context";
 import { initials } from "./initials";
 
 /**
- * The account menu at the right of the header: Account, Settings, Activity (the assistant's
- * runs, at every width), Admin for an admin on a phone (a wide screen has it in the header), and
- * Sign out.
+ * The account menu at the right of the header: Account, Profile and Admin for an admin on a phone
+ * (a wide screen has them in the sidebar), Settings, and Sign out. Activity is in the main
+ * navigation.
  */
 export function UserMenu({
   user,
   adminLink = false,
+  profileLink = false,
 }: {
   user: User;
+  /** Show Profile here: the phone's tab bar has no room for it. */
+  profileLink?: boolean;
   /** Show Admin here: the header shows no navigation (a phone) and the user is an admin. */
   adminLink?: boolean;
 }) {
@@ -41,16 +38,18 @@ export function UserMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="surface"
-          className="h-11 max-w-60 gap-2 pr-1.5 pl-1.5 sm:pr-4"
+          variant="ghost"
+          className="h-11 max-w-60 gap-2.5 pr-1.5 pl-1 sm:pr-4"
           aria-label={`Account menu, ${label}`}
         >
-          <Avatar aria-hidden="true">
-            <AvatarFallback className="text-xs font-medium">
+          <Avatar aria-hidden="true" className="size-9">
+            <AvatarFallback className="bg-frame text-xs font-semibold text-brand">
               {initials(user)}
             </AvatarFallback>
           </Avatar>
-          <span className="hidden truncate sm:inline">{label}</span>
+          <span className="hidden truncate text-[15px] font-semibold sm:inline">
+            {label}
+          </span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -70,17 +69,19 @@ export function UserMenu({
             Account
           </Link>
         </DropdownMenuItem>
+        {profileLink ? (
+          <DropdownMenuItem asChild>
+            <Link to="/profile">
+              <IdCard aria-hidden="true" />
+              Profile
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem asChild>
           <Link to="/settings/search">
             <Settings aria-hidden="true" />
             Settings
           </Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <NavLink to="/runs">
-            <Activity aria-hidden="true" />
-            Activity
-          </NavLink>
         </DropdownMenuItem>
         {adminLink ? (
           <DropdownMenuItem asChild>

@@ -1,0 +1,33 @@
+{
+ "source": "Playwright 1.64 local Chromium, locator('body').ariaSnapshot({mode: 'ai'}), the format of browserd's snapshot_for_ai, on tests/ats_forms/a41/ served at 127.0.0.1",
+ "pairs": [
+  {
+   "name": "wizard step 1 to 2",
+   "before": "- generic [ref=e1]:\n  - heading \"Robot Arm Engineer\" [level=1] [ref=e2]\n  - form \"Application\" [ref=e3]:\n    - 'group \"Step 1 of 3: about you\" [ref=e4]':\n      - text: Full name\n      - textbox \"Full name\" [ref=e6]: Adaline Example\n      - text: Email\n      - textbox \"Email\" [active] [ref=e7]: e2e-a41@example.org\n      - button \"Next\" [ref=e8]\n    - alert",
+   "before_url": "http://careers.a41-robotics.test:8080/forms/a41/wizard.html",
+   "after": "- generic [active] [ref=e1]:\n  - heading \"Robot Arm Engineer\" [level=1] [ref=e2]\n  - form \"Application\" [ref=e3]:\n    - 'group \"Step 2 of 3: your questions\" [ref=e9]':\n      - text: What is your notice period?\n      - textbox \"What is your notice period?\" [ref=e11]\n      - text: Why Example Robotics?\n      - textbox \"Why Example Robotics?\" [ref=e12]\n      - button \"Next\" [ref=e13]\n    - alert",
+   "after_url": "http://careers.a41-robotics.test:8080/forms/a41/wizard.html"
+  },
+  {
+   "name": "wizard step 2 to 3",
+   "before": "- generic [ref=e1]:\n  - heading \"Robot Arm Engineer\" [level=1] [ref=e2]\n  - form \"Application\" [ref=e3]:\n    - 'group \"Step 2 of 3: your questions\" [ref=e9]':\n      - text: What is your notice period?\n      - textbox \"What is your notice period?\" [ref=e11]: One month\n      - text: Why Example Robotics?\n      - textbox \"Why Example Robotics?\" [active] [ref=e12]: Your robots.\n      - button \"Next\" [ref=e13]\n    - alert",
+   "before_url": "http://careers.a41-robotics.test:8080/forms/a41/wizard.html",
+   "after": "- generic [ref=e1]:\n  - heading \"Robot Arm Engineer\" [level=1] [ref=e2]\n  - form \"Application\" [ref=e3]:\n    - 'group \"Step 3 of 3: where you work\" [ref=e14]':\n      - text: Country you live in\n      - combobox \"Country you live in\" [ref=e16]:\n        - option \"Choose\" [selected]\n        - option \"France\"\n        - option \"Germany\"\n      - group \"Would you relocate?\" [ref=e17]:\n        - radio \"Willing to relocate\" [ref=e19]\n        - text: Willing to relocate\n        - radio \"Not willing to relocate\" [ref=e20]\n        - text: Not willing to relocate\n      - button \"Submit application\" [ref=e21]\n    - alert",
+   "after_url": "http://careers.a41-robotics.test:8080/forms/a41/wizard.html"
+  },
+  {
+   "name": "wizard send to confirmation",
+   "before": "- generic [ref=e1]:\n  - heading \"Robot Arm Engineer\" [level=1] [ref=e2]\n  - form \"Application\" [ref=e3]:\n    - 'group \"Step 3 of 3: where you work\" [ref=e14]':\n      - text: Country you live in\n      - combobox \"Country you live in\" [ref=e16]:\n        - option \"Choose\"\n        - option \"France\" [selected]\n        - option \"Germany\"\n      - group \"Would you relocate?\" [ref=e17]:\n        - radio \"Willing to relocate\" [checked] [active] [ref=e19]\n        - text: Willing to relocate\n        - radio \"Not willing to relocate\" [ref=e20]\n        - text: Not willing to relocate\n      - button \"Submit application\" [ref=e21]\n    - alert",
+   "before_url": "http://careers.a41-robotics.test:8080/forms/a41/wizard.html",
+   "after": "- generic [active] [ref=f1e1]:\n  - heading \"Thank you for applying\" [level=1] [ref=f1e2]\n  - paragraph [ref=f1e3]: Example Robotics received your application.",
+   "after_url": "http://careers.a41-robotics.test:8080/forms/a41/confirmation.html"
+  },
+  {
+   "name": "again send shows the form again",
+   "before": "- generic [ref=f2e1]:\n  - heading \"Robot Arm Engineer\" [level=1] [ref=f2e2]\n  - form \"Application\" [ref=f2e3]:\n    - 'group \"Step 1 of 2: about you\" [ref=f2e4]':\n      - text: Full name\n      - textbox \"Full name\" [ref=f2e6]: Adaline Example\n      - text: Email\n      - textbox \"Email\" [active] [ref=f2e7]: e2e-a41@example.org\n      - button \"Next\" [ref=f2e8]\n    - status",
+   "before_url": "http://careers.a41-robotics.test:8080/forms/a41/again.html",
+   "after": "- generic [ref=f2e1]:\n  - heading \"Robot Arm Engineer\" [level=1] [ref=f2e2]\n  - form \"Application\" [ref=f2e3]:\n    - 'group \"Step 1 of 2: about you\" [ref=f2e4]':\n      - text: Full name\n      - textbox \"Full name\" [ref=f2e6]\n      - text: Email\n      - textbox \"Email\" [ref=f2e7]\n      - button \"Next\" [active] [ref=f2e8]\n    - status",
+   "after_url": "http://careers.a41-robotics.test:8080/forms/a41/again.html"
+  }
+ ]
+}

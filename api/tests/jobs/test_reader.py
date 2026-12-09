@@ -275,7 +275,8 @@ def test_a_save_stores_each_grounded_value_and_the_postings_own_text(
         "published_on",
         "company",
         "description",
-    }
+    }  # no language found (jobs J35): stored, never told in History
+    assert job.languages == {"written_in": None, "asked": []}
     assert "work_mode" in done.text
     assert "quote is not in the posting text" in done.text
     assert "Barcelona" not in done.text
@@ -468,7 +469,8 @@ def test_a_text_shown_shortened_stays_whole_and_its_other_facts_are_stored(
     text = long_posting()
     job_id = add_posting(factory, user, text=text)
     binding = bound(factory, user, job_id)
-    [listed] = json.loads(reader.postings(factory, user, binding, lambda value: value))["postings"]
+    [part] = reader.postings(factory, user, binding, lambda value: value)
+    [listed] = json.loads(part)["postings"]
     assert listed["posting_text_truncated"] is True
     assert len(listed["untrusted_posting_text"]) == reader.TEXT_SHOWN_MAX
     assert FIRST_PARAGRAPH_END in listed["untrusted_posting_text"]
@@ -582,7 +584,7 @@ def test_a_save_in_a_fresh_worker_leaves_its_agents_and_their_bounds_as_they_wer
     factory: sessionmaker[Session],
 ) -> None:
     """The agents worker's longest wall time (its job timeout and stale bound) is computed from
-    the agents registered in its process: a save there must import none (browser_finder's day)."""
+    the agents registered in its process: a save there must import none (a sweep agent's day)."""
     user = new_user(factory, "e2e-reader-fresh@example.org")
     job_id = add_posting(factory, user)
     asked = facts(contract_type={"value": "CDD", "quote": "Durée : 12 mois"})
@@ -598,7 +600,7 @@ def test_a_save_in_a_fresh_worker_leaves_its_agents_and_their_bounds_as_they_wer
     assert (found["read"], found["nature"], found["quoted"]) == (True, "VIE", True)
     assert found["after"] == found["before"]
     assert found["before"]["longest"] == 3600
-    assert "browser_finder" not in found["after"]["agents"]
+    assert "browser_discovery" not in found["after"]["agents"]
     assert "app.browser.finder" not in found["after"]["modules"]
     assert "app.browser.sources.interactive" not in found["after"]["modules"]
     job = job_of(factory, job_id)
@@ -642,6 +644,13 @@ def test_a_sweep_reads_the_postings_it_stored(
     )
     assert row.status is SweepStatus.done
     assert row.stats["reading"] == {"read": 1, "refused": 1, "failed": 0, "left": 0}
+    with factory() as db:
+        recorded = db.execute(
+            sa.select(AgentRun.workflow, AgentRun.workflow_run_id, AgentRun.workflow_trigger)
+        ).all()
+    # Its reading runs are steps of the sweep's own run in Activity, triggered as it was.
+    assert recorded
+    assert set(recorded) == {("job_search", sweep_id, "search")}
     [job] = helpers.jobs_of(factory, user)
     assert job.location == "Barcelona, Spain"
     assert (job.pay_min, job.pay_currency, job.pay_period) == (2689, "EUR", "month")
@@ -837,6 +846,12 @@ def test_the_backlog_reads_a_saved_posting_once(
         run = db.get(AgentRun, run_id)
         assert run is not None
         assert run.input["job_ids"] == [str(job_id)]
+        # Each backlog run is a run of its own in Activity, triggered by the reader's tick.
+        assert (run.workflow, run.workflow_run_id, run.workflow_trigger) == (
+            "posting_reading",
+            None,
+            "backlog",
+        )
     assert execute(rc, run_id) is RunStatus.done
     job = job_of(factory, job_id)
     assert job.read_at == NOW
@@ -953,7 +968,9 @@ def test_the_backlog_leaves_a_person_alone_for_a_pause_after_such_a_failure(
     second = timedelta(seconds=1)
     [theirs] = backlog(factory, NOW + second)  # another person is not paused
     with factory() as db:
-        db.execute(sa.update(Job).where(Job.user_id == other).values(read_at=NOW))
+        # Read, the languages included (jobs J35), so the backlog has nothing of theirs left.
+        read = {"read_at": NOW, "languages": {"written_in": None, "asked": []}}
+        db.execute(sa.update(Job).where(Job.user_id == other).values(**read))
         db.commit()
     end_run(factory, theirs, failures.NO_RESULT)
     assert backlog(factory, NOW + reader.BACKLOG_PAUSE - second) == []
@@ -1005,3 +1022,25 @@ def test_the_backlog_waits_for_the_persons_sweep_and_needs_a_credential(
         )
         db.commit()
     assert len(backlog(factory)) == 1
+
+
+def test_a_text_replaced_after_the_run_was_bound_stays_to_read(
+    factory: sessionmaker[Session],
+) -> None:
+    """Jobs J31: a search read the page of a posting seen in a list while a reader run held its
+    card's text: the run's save keeps what it checked but leaves `read_at` unset, so the
+    backlog reads the page's own text too."""
+    user = new_user(factory, "e2e-reader-replaced@example.org")
+    job_id = add_posting(factory, user)
+    binding = bound(factory, user, job_id)
+    with factory() as db:
+        db.execute(
+            sa.update(Job)
+            .where(Job.id == job_id)
+            .values(posting_text=POSTING + "\nThe page read since.", read_at=None)
+        )
+        db.commit()
+    reader.save(factory, user, binding, facts(), NOW)
+    assert job_of(factory, job_id).read_at is None
+    reader.save(factory, user, bound(factory, user, job_id), facts(), NOW)
+    assert job_of(factory, job_id).read_at == NOW

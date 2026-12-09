@@ -4,41 +4,45 @@ import { Meta } from "@storybook/addon-docs/blocks";
 
 # jobapp design system
 
-A calm workspace for a job search. A grey canvas, white cards with soft corners, near-black pills
-for the actions, and one orange for what matters: the figure to look at first, a chart, progress,
-a count that waits for you. The postings, CVs and applications are the content; the interface stays quiet
-around them.
+A calm workspace for a job search. On a light grey ground, the app sits in one dark frame: a dark
+sidebar for the navigation and a white panel for the page, with white cards and hairline borders,
+near-black pills for the actions, and one yellow for what matters: the current section, a chart,
+progress, a count that waits for you. The type is Outfit. The postings, CVs and applications are the
+content; the interface stays quiet around them.
 
 ## Principles
 
 1. **One black pill per group.** The primary action (`primary`) is a near-black pill; the actions
-   beside it are grey pills (`secondary`) or quiet (`ghost`). The active section of a navigation
-   is a black pill too.
-2. **Orange is rare.** `brand` marks the featured figure, charts, progress and the counts that
-   wait for the person. Never an ordinary button. Focus is a neutral ring, so it never reads as
-   an error.
+   beside it are grey pills (`secondary`) or quiet (`ghost`). The active tab of a page is a black
+   pill too; the current section of the sidebar is the yellow pill.
+2. **Yellow is rare, and always under dark text.** `brand` marks the current section, charts,
+   progress and the counts that wait for the person. Never an ordinary button, never yellow text
+   on a light ground. Focus is a neutral ring on the panel and a yellow one on the dark sidebar.
 3. **Words first, color second.** Fit, status and pay are always said in words; their tone only
    helps the eye. Meaning colors (`success`, `warning`, `info`, `destructive`) carry meaning,
    never categories.
-4. **White on grey is the depth.** Cards sit on the canvas without a border or a shadow; panels
+4. **A hairline is the depth.** Cards are white on the white panel with a 1 px border; panels
    inside a card are grey. Only menus, popovers and dialogs cast a shadow.
-5. **Soft and round.** Every action is a pill; fields 12 px, cards 20 px, dialogs 24 px.
+5. **Soft and round.** Every action is a pill; fields 10 px, cards 18 px, the panel 22 px, the
+   frame 28 px.
 6. **Motion answers a click.** Feedback in 120 ms, overlays under 250 ms, one strong ease out,
    nothing that moves by itself.
 
 ## How it is built
 
 - **Tokens** live in one file, `web/src/index.css`: color, radius, shadow, motion and the type
-  family (Instrument Sans). The app and this Storybook read the same file; change a token and
+  family (Outfit, served by the app itself from `@fontsource/outfit`). The app and this Storybook read the same file; change a token and
   both follow.
 - **Components** are the shadcn components of `web/src/components/ui`, each with its story next
-  to it, plus a few shared blocks in `web/src/components` (PageHeader, PillNav, Brand).
+  to it, plus the shared blocks of `web/src/components/blocks` (PageHeader, TitledCard,
+  KeyFigure, StatusPill, ProgressBar, BarChart, Brand).
 - **Pages** are only compositions of those components; `eslint.config.js` forbids a hand-built
   button, field, table or dialog. Under **Pages**, every route of the app renders for real (its
   guards, the shell, the page), against the same fake api as the tests. Each story is one user
   story: "As a job seeker, I want ..., so that ...".
 - **Themes**: the paint brush in the toolbar switches between the system setting, light and
-  dark. The app follows the system setting.
+  dark. The app follows the system setting until the person picks light or dark with the round
+  theme button of the shell.
 
 ## Writing in the interface
 

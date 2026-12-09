@@ -1,8 +1,15 @@
-import { Inbox } from "lucide-react";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { Inbox, Settings2 } from "lucide-react";
+import {
+  useCallback,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
+import { KeyFigure } from "@/components/blocks/key-figure";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { Page, PageBody } from "@/components/blocks/page";
@@ -13,6 +20,9 @@ import { useTitle } from "@/hooks/use-title";
 
 import { ApplicationBrowsers } from "../components/application-browsers";
 import { ApproveAll } from "../components/approve-all";
+import { CancelAll } from "../components/cancel-all";
+import { EndedApplications } from "../components/ended-applications";
+import { GroupTitle } from "../components/group-title";
 import { serverOffset } from "../helpers/full-auto-state";
 import { FullAutoSummary } from "../components/full-auto-summary";
 import { FollowUps } from "../components/follow-ups";
@@ -20,7 +30,17 @@ import type { QueueItem } from "../api/queue-api";
 import { useQueue } from "../api/use-queue";
 import { QueueCard } from "../components/queue-card";
 import { isWaiting } from "../helpers/queue-state";
+import { endedOf } from "../helpers/queue-groups";
 import { useApplySettings } from "../api/use-apply-settings";
+import { useRecentApplications } from "../api/use-recent-applications";
+import { RELAUNCH_LIMIT } from "../api/relaunch-api";
+import { RelaunchBar } from "../components/relaunch-bar";
+import { RelaunchDialog } from "../components/relaunch-dialog";
+import {
+  isRelaunchable,
+  selectAll,
+  type Relaunchable,
+} from "../helpers/relaunch-state";
 
 /** The api answers at most this many items. */
 const QUEUE_MAX = 200;
@@ -33,15 +53,17 @@ export const INTRO =
   "Your applications. Anything that needs your answer or approval waits here.";
 /** Added in Full auto, where a Like is the approval of what passes every check. */
 export const FULL_AUTO_INTRO =
-  "In Full auto your Like is your approval: the app sends what passes every check once the hold ends, unless you cancel it here.";
+  "In Full auto your Like is your approval: the app sends what passes every check as soon as it is filled. You can cancel it here until it is sent.";
 
 /**
  * /applications, Applications (SPEC-apply.md, "Frontend"): the person's applications (of a Like
- * or of an Apply click), those waiting for the person first, then those under way, each group a
- * section of item cards across the page's width, the live view of each one the assistant works on
- * in the person's browser above those under way. The page reads the queue again by itself while
- * something is under way, and keeps the app shell's count in step. With Full auto, its day so far
- * comes first, and each hold counts down on the server's clock.
+ * or of an Apply click), in three groups with their counts first as key figures: Waiting for you,
+ * each card's sentence of what happened and its one action; Under way, with the live view of each
+ * one the assistant works on in the person's browser and each one's place in line; then, after
+ * Full auto's day and the follow ups, Ended. The page reads the queue again by itself while
+ * something is under way, and keeps the app shell's count in step. A40: a box on each
+ * application that can be relaunched (one that may have been sent, failed, not sent or
+ * cancelled), the count of the selection and "Relaunch N applications" with its confirmation.
  */
 export function QueuePage() {
   useTitle("Applications");
@@ -54,6 +76,8 @@ export function QueuePage() {
   const items = query.data?.items ?? [];
   const waiting = items.filter(isWaiting);
   const underWay = items.filter((item) => !isWaiting(item));
+  const recent = useRecentApplications();
+  const ended = query.data && recent.data ? endedOf(recent.data, items) : null;
   // A card that left the queue by a click hands the focus to the page's title.
   const leave = useCallback(() => {
     title.current?.focus();
@@ -65,6 +89,51 @@ export function QueuePage() {
       (old[id] ?? 0) === count ? old : { ...old, [id]: count },
     );
   }, []);
+  // A40: the selection counts only what the page shows as relaunchable now.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [cut, setCut] = useState(false);
+  const [picked, setPicked] = useState<readonly Relaunchable[] | null>(null);
+  const relaunchable: Relaunchable[] = [
+    ...items
+      .filter((item) => item.state === "submit_unknown")
+      .map((item) => ({
+        application: item,
+        title: item.title,
+        company: item.company,
+      })),
+    ...(ended ?? [])
+      .filter((application) => isRelaunchable(application.state))
+      .map((application) => ({ application, title: null, company: null })),
+  ];
+  const chosen = relaunchable.filter((one) => selected.has(one.application.id));
+  const chosenIds = new Set(chosen.map((one) => one.application.id));
+  const full = chosen.length >= RELAUNCH_LIMIT;
+  const selection = {
+    selected: chosenIds,
+    full,
+    onToggle: (id: string, on: boolean) => {
+      setCut(false);
+      const next = new Set(chosenIds);
+      if (on && !full) next.add(id);
+      else next.delete(id);
+      setSelected(next);
+    },
+    onSelectAll: (ids: readonly string[]) => {
+      const all = selectAll(chosenIds, ids);
+      setSelected(all.next);
+      setCut(all.cut);
+    },
+  };
+  const selectOf = (item: QueueItem) =>
+    item.state === "submit_unknown"
+      ? {
+          checked: chosenIds.has(item.id),
+          disabled: full && !chosenIds.has(item.id),
+          onChange: (on: boolean) => {
+            selection.onToggle(item.id, on);
+          },
+        }
+      : undefined;
 
   return (
     <Page>
@@ -77,9 +146,36 @@ export function QueuePage() {
             {fullAuto ? ` ${FULL_AUTO_INTRO}` : null}
           </span>
         }
+        actions={
+          <Button asChild variant="outline">
+            <Link to="/settings/applications">
+              <Settings2 aria-hidden="true" />
+              Application settings
+            </Link>
+          </Button>
+        }
       />
       <PageBody>
-        <FullAutoSummary on={fullAuto} />
+        {query.data ? (
+          <QueueFigures
+            waiting={waiting.length}
+            underWay={underWay.length}
+            ended={ended?.length ?? null}
+          />
+        ) : null}
+        {chosen.length > 0 ? (
+          <RelaunchBar
+            count={chosen.length}
+            cut={cut}
+            onClear={() => {
+              setSelected(new Set());
+              setCut(false);
+            }}
+            onRelaunch={() => {
+              setPicked(chosen);
+            }}
+          />
+        ) : null}
         {query.isPending ? (
           <LoadingCard>Loading your queue</LoadingCard>
         ) : query.isError && query.data === undefined ? (
@@ -105,22 +201,33 @@ export function QueuePage() {
             ) : (
               <>
                 <QueueSection
-                  title={`Waiting for you (${waiting.length})`}
+                  title={
+                    <GroupTitle
+                      label="Waiting for you"
+                      count={waiting.length}
+                    />
+                  }
+                  description="Each one says what happened and what you can do."
                   empty="Nothing waits for you."
                   items={waiting}
                   onLeave={leave}
                   offset={offset}
                   onUnsaved={onUnsaved}
+                  selectOf={selectOf}
                 >
                   <ApproveAll items={waiting} unsaved={unsaved} />
                 </QueueSection>
                 <QueueSection
-                  title={`Under way (${underWay.length})`}
+                  title={
+                    <GroupTitle label="Under way" count={underWay.length} />
+                  }
+                  description="The app works on these by itself. You can cancel one until it is sent."
                   empty="Nothing is under way."
                   items={underWay}
                   onLeave={leave}
                   offset={offset}
                 >
+                  <CancelAll items={underWay} />
                   <ApplicationBrowsers items={underWay} />
                 </QueueSection>
                 {items.length >= QUEUE_MAX ? (
@@ -133,7 +240,21 @@ export function QueuePage() {
             )}
           </>
         )}
+        <FullAutoSummary on={fullAuto} />
         <FollowUps />
+        {query.data ? (
+          <EndedApplications queued={items} selection={selection} />
+        ) : null}
+        <RelaunchDialog
+          picked={picked}
+          onClose={() => {
+            setPicked(null);
+          }}
+          onRelaunched={() => {
+            setSelected(new Set());
+            setCut(false);
+          }}
+        />
       </PageBody>
     </Page>
   );
@@ -142,23 +263,27 @@ export function QueuePage() {
 /** One group of the queue, its applications as item cards; `children` come before them. */
 function QueueSection({
   title,
+  description,
   empty,
   items,
   onLeave,
   offset,
   onUnsaved,
+  selectOf,
   children,
 }: {
-  title: string;
+  title: ReactNode;
+  description: string;
   empty: string;
   items: QueueItem[];
   onLeave: () => void;
   offset: number;
   onUnsaved?: (id: string, count: number) => void;
+  selectOf?: (item: QueueItem) => ComponentProps<typeof QueueCard>["select"];
   children?: ReactNode;
 }) {
   return (
-    <Section title={title}>
+    <Section title={title} description={description}>
       {children}
       {items.length > 0 ? (
         <ul className="flex flex-col gap-4">
@@ -169,6 +294,7 @@ function QueueSection({
                 onLeave={onLeave}
                 offset={offset}
                 onUnsavedChange={onUnsaved}
+                select={selectOf?.(item)}
               />
             </li>
           ))}
@@ -177,5 +303,33 @@ function QueueSection({
         <p className="text-sm text-muted-foreground">{empty}</p>
       )}
     </Section>
+  );
+}
+
+/** The count of each group at a glance; Ended once the person's applications are read. */
+function QueueFigures({
+  waiting,
+  underWay,
+  ended,
+}: {
+  waiting: number;
+  underWay: number;
+  ended: number | null;
+}) {
+  return (
+    <div className="grid grid-cols-3 gap-2 sm:gap-4 [&_[data-slot=key-figure]]:px-3 sm:[&_[data-slot=key-figure]]:px-[1.125rem]">
+      <KeyFigure label="Waiting for you" value={waiting} />
+      <KeyFigure label="Under way" value={underWay} />
+      <KeyFigure
+        label="Ended"
+        value={
+          ended ?? (
+            <span className="text-base font-normal text-muted-foreground">
+              Not read yet
+            </span>
+          )
+        }
+      />
+    </div>
   );
 }

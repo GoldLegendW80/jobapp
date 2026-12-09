@@ -8,16 +8,27 @@ import { cn } from "@/lib/utils";
 
 import type { JobListItem } from "../../api/jobs-api";
 import { formatDate } from "@/features/jobs/helpers/format";
-import { initialOf, placeLine } from "@/features/jobs/helpers/jobs-list";
+import {
+  initialOf,
+  isNewPosting,
+  placeLine,
+} from "@/features/jobs/helpers/jobs-list";
 import type { ListSelection } from "@/features/jobs/helpers/selection";
 import {
   FitBadge,
   PayText,
   StatusBadge,
 } from "@/components/shared/jobs/badges";
+import { CriteriaBadge } from "@/components/shared/jobs/criteria-badge";
+import { ListedMention } from "@/components/shared/jobs/listed-mention";
+import { LivenessBadge } from "@/components/shared/jobs/liveness-badge";
+import { PostingChoices } from "@/components/shared/jobs/posting/posting-choices";
+import { StatusPill } from "@/components/blocks/status-pill";
 
-/** One posting of the list as a compact card: the company's initial, the title, the company,
- * the place, the pay, the date found, the fit, the status and its Apply. */
+/** One posting of the list as a compact card, what decides first at the top: the title, the
+ * company and the place beside the fit and the blend; then New, the status, may be closed, what is
+ * outside the criteria of its search (a language among them), whether it was seen only in a list;
+ * the pay and the date found; and Like, Pass and Apply, acted on in place. */
 export function PostingItem({
   job,
   index,
@@ -60,7 +71,7 @@ export function PostingItem({
       onFocus={onFocus}
       onClick={onClick}
       className={cn(
-        "absolute inset-x-2 top-0 flex cursor-pointer items-start gap-3 rounded-lg p-3 outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
+        "absolute inset-x-2 top-0 flex cursor-pointer items-start gap-3 rounded-xl border border-transparent p-3.5 outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
         isCurrent &&
           "bg-muted before:absolute before:inset-y-3 before:left-0 before:w-[3px] before:rounded-full before:bg-primary",
         checked && "bg-highlight/40 hover:bg-highlight/60",
@@ -72,31 +83,53 @@ export function PostingItem({
           checked={checked}
           aria-label={`Select ${job.title} at ${job.company}`}
           tabIndex={-1}
-          className="mt-3 cursor-pointer bg-card"
+          className="mt-2.5 cursor-pointer bg-card"
           onClick={(event) => {
             event.stopPropagation();
             selection.toggle(index, event.shiftKey);
           }}
         />
       ) : null}
-      <Avatar size="lg" aria-hidden="true">
-        <AvatarFallback className="bg-secondary font-medium text-secondary-foreground">
-          {initialOf(job.company)}
-        </AvatarFallback>
-      </Avatar>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <Link
-          to={`/jobs/${job.id}`}
-          state={{ from }}
-          tabIndex={-1}
-          className="line-clamp-2 text-sm font-medium break-words hover:underline"
-        >
-          {job.title}
-        </Link>
-        <p className="truncate text-sm">{job.company}</p>
-        <p className="truncate text-xs text-muted-foreground">
-          {placeLine(job)}
-        </p>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex items-start gap-3">
+          <Avatar size="lg" aria-hidden="true">
+            <AvatarFallback className="bg-secondary font-medium text-secondary-foreground">
+              {initialOf(job.company)}
+            </AvatarFallback>
+          </Avatar>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <Link
+              to={`/jobs/${job.id}`}
+              state={{ from }}
+              tabIndex={-1}
+              className="line-clamp-2 text-[15px] font-semibold break-words hover:underline"
+            >
+              {job.title}
+            </Link>
+            <p className="truncate text-sm">{job.company}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {placeLine(job)}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            {/* A badge's tint is see-through: on white it reads at 4.5:1 even on a tinted item. */}
+            <span className="inline-flex rounded-full bg-card">
+              <FitBadge fit={job.fit} overridden={job.fit_overridden} />
+            </span>
+            <BlendPill blend={job.blend} />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isNewPosting(job, new Date()) ? (
+            <StatusPill tone="accent">New</StatusPill>
+          ) : null}
+          <span className="inline-flex rounded-full bg-card">
+            <StatusBadge status={job.status} />
+          </span>
+          <LivenessBadge liveness={job.liveness} status={job.status} />
+          <CriteriaBadge job={job} />
+        </div>
+        <ListedMention job={job} focusable={focusable} />
         <p className="flex items-baseline justify-between gap-2 text-xs">
           <PayText job={job} className="font-medium" />
           <time
@@ -106,24 +139,30 @@ export function PostingItem({
             {formatDate(job.found_on)}
           </time>
         </p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {/* A badge's tint is see-through: on white it reads at 4.5:1 even on a tinted item. */}
-          <span className="inline-flex rounded-full bg-card">
-            <FitBadge fit={job.fit} overridden={job.fit_overridden} />
-          </span>
-          <span className="inline-flex rounded-full bg-card">
-            <StatusBadge status={job.status} />
-          </span>
-          <span className="ml-auto">
-            <ApplyRow
-              job={job}
-              from={from}
-              focusable={focusable}
-              onApply={onApply}
-            />
-          </span>
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <PostingChoices job={job} compact focusable={focusable} />
+          <ApplyRow
+            job={job}
+            from={from}
+            focusable={focusable}
+            onApply={onApply}
+          />
         </div>
       </div>
     </li>
+  );
+}
+
+/** The blend of the fit with the career and culture readings (jobs J38), in words, when there is one. */
+function BlendPill({ blend }: { blend: number | null }) {
+  if (blend === null) return null;
+  return (
+    <StatusPill className="tabular-nums">
+      Blend {blend}
+      <span className="sr-only">
+        {" "}
+        out of 100, your fit with career and culture
+      </span>
+    </StatusPill>
   );
 }

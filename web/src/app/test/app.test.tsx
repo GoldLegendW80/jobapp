@@ -9,39 +9,49 @@ describe("App shell", () => {
     fakeSession(admin);
     renderApp("/");
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Jobs" }),
+      await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("main")).toHaveLength(1);
-    expect(screen.getByRole("banner")).toHaveTextContent("jobapp");
+    expect(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: /^Account menu/,
+      }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "jobapp" })).toHaveAttribute(
       "href",
-      "/jobs",
+      "/overview",
     );
   });
 
-  it("sends / to the jobs dashboard, the home page", async () => {
+  it("sends / to the Overview, the home page", async () => {
     fakeSession(member);
     const { location } = renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: "Jobs" });
-    expect(location()).toBe("/jobs");
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
+    expect(location()).toBe("/overview");
   });
 
-  it("lists Jobs first in the main navigation and marks it current", async () => {
+  it("lists the main navigation in its groups and marks Jobs current", async () => {
     fakeSession(admin);
     renderApp("/jobs");
     await screen.findByRole("heading", { level: 1, name: "Jobs" });
     const links = within(
       screen.getByRole("navigation", { name: "Main" }),
     ).getAllByRole("link");
-    // Activity (the runs) is in the account menu at every width, not in the navigation.
     expect(links.map((link) => link.textContent)).toEqual([
+      "Overview",
       "Jobs",
       "Discover",
       "Applications",
+      "Activity",
       "Profile",
+      "Search settings",
+      "Applying",
       "Admin",
     ]);
-    expect(links[0]).toHaveAttribute("aria-current", "page");
+    expect(links[1]).toHaveAttribute("aria-current", "page");
+    expect(
+      links.filter((link) => link.getAttribute("aria-current") === "page"),
+    ).toHaveLength(1);
   });
 
   it("reads Server reachable from a mocked /api/health in the footer", async () => {

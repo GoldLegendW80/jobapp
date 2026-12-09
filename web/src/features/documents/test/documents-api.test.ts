@@ -1,13 +1,7 @@
 import { http, HttpResponse, type JsonBodyType } from "msw";
 import { describe, expect, it } from "vitest";
 
-import {
-  CONSENT_TEXT,
-  fakeConsent,
-  fakeCv,
-  fakeDocumentOf,
-  fakeVersion,
-} from "@/test/documents";
+import { fakeCv, fakeDocumentOf, fakeVersion } from "@/test/documents";
 import { server } from "@/test/server";
 import { ApiError } from "@/lib/api";
 
@@ -17,7 +11,6 @@ import * as documentSettingsApi from "../api/document-settings-api";
 import * as documentsApi from "../api/documents-api";
 import * as panelApi from "../api/panel-api";
 import * as postingDocumentsApi from "../api/posting-documents-api";
-import * as consentApi from "../api/consent-api";
 import * as templatesApi from "../api/templates-api";
 
 /** Every file of the documents api, one per resource, read as one. */
@@ -27,7 +20,6 @@ const api = {
   ...postingDocumentsApi,
   ...panelApi,
   ...templatesApi,
-  ...consentApi,
   ...chatApi,
   ...documentSettingsApi,
 };
@@ -133,7 +125,7 @@ const CASES: Case[] = [
     method: "GET",
     url: "/api/jobs/j1/documents",
     reply: {
-      documents: [{ ...document, approved: null, sent: [], generation: null }],
+      documents: [{ ...document, sent: [], generation: null }],
     },
   },
   {
@@ -225,13 +217,6 @@ const CASES: Case[] = [
     reply: document,
   },
   {
-    name: "approveVersion",
-    run: () => api.approveVersion("d1", 3),
-    method: "POST",
-    url: "/api/documents/d1/versions/3/approve",
-    reply: fakeVersion(),
-  },
-  {
     name: "markSent",
     run: () => api.markSent("d1", 3),
     method: "POST",
@@ -282,21 +267,6 @@ const CASES: Case[] = [
     url: "/api/document-templates/upload-ab12cd34",
     status: 204,
   },
-  {
-    name: "getConsent",
-    run: () => api.getConsent(),
-    method: "GET",
-    url: "/api/documents/consent",
-    reply: fakeConsent(),
-  },
-  {
-    name: "acceptConsent",
-    run: () => api.acceptConsent(1),
-    method: "POST",
-    url: "/api/documents/consent",
-    body: { version: 1 },
-    reply: fakeConsent({ accepted: true }),
-  },
 
   {
     name: "getSettings",
@@ -313,6 +283,7 @@ const CASES: Case[] = [
         banned_phrases: ["synergy"],
         starter_phrases: true,
         starter_list: ["leveraged"],
+        letter_words: 480,
       }),
     method: "PUT",
     url: "/api/documents/settings",
@@ -320,6 +291,7 @@ const CASES: Case[] = [
       no_dash_separators: true,
       banned_phrases: ["synergy"],
       starter_phrases: true,
+      letter_words: 480,
     },
     reply: { no_dash_separators: true, banned_phrases: ["synergy"] },
   },
@@ -427,11 +399,11 @@ describe("documents-api", () => {
 
   it("rejects an answer of another shape as a parse error", async () => {
     server.use(
-      http.get("*/api/documents/consent", () =>
-        HttpResponse.json({ text: CONSENT_TEXT }),
+      http.get("*/api/documents/base-cvs", () =>
+        HttpResponse.json({ base_cvs: "none" }),
       ),
     );
-    await expect(api.getConsent()).rejects.toThrow();
+    await expect(api.listBaseCvs()).rejects.toThrow();
   });
 });
 
@@ -462,6 +434,36 @@ describe("the separate capture read contract", () => {
   ])("refuses a malformed present capture %j", (capture) => {
     expect(
       api.baseCvSchema.safeParse({ ...cv, design_generation: capture }).success,
+    ).toBe(false);
+  });
+});
+
+describe("the fields an older api leaves out", () => {
+  it("reads 350 words when the settings hold no letter_words", () => {
+    const older = { no_dash_separators: false, banned_phrases: [] };
+    expect(api.settingsSchema.parse(older).letter_words).toBe(350);
+    expect(
+      api.settingsSchema.parse({ ...older, letter_words: 480 }).letter_words,
+    ).toBe(480);
+    expect(
+      api.settingsSchema.safeParse({ ...older, letter_words: "480" }).success,
+    ).toBe(false);
+  });
+
+  it("reads a version with no pdf_text, a null one and its findings", () => {
+    const older: Record<string, unknown> = { ...fakeVersion() };
+    delete older.pdf_text;
+    expect(api.versionSummarySchema.parse(older).pdf_text).toBeUndefined();
+    expect(
+      api.versionSummarySchema.parse({ ...older, pdf_text: null }).pdf_text,
+    ).toBeNull();
+    const findings = [{ code: "pdf_email_not_text", message: "Your e-mail." }];
+    expect(
+      api.versionSummarySchema.parse({ ...older, pdf_text: findings }).pdf_text,
+    ).toEqual(findings);
+    expect(
+      api.versionSummarySchema.safeParse({ ...older, pdf_text: "none" })
+        .success,
     ).toBe(false);
   });
 });

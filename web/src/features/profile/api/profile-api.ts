@@ -307,6 +307,8 @@ export interface Search {
   alert_emails?: AlertEmails;
   /** the job feeds ticked in Find jobs (api app/jobs/feeds); absent until one is ticked */
   job_feeds?: string[];
+  /** Jobs J21: "Anywhere on the web"; true when absent (schemas.py KEPT_WHEN_OMITTED). */
+  web_search?: boolean;
   /** when the search runs automatically; edited in Jobs (J5), kept as is by this tab */
   sweep_schedule: SweepSchedule;
   /** the automatic generation of documents (D10), edited by the Search tab's documents card */
@@ -510,6 +512,8 @@ export const profileSchema = z.object({
   completeness: completenessSchema,
   has_photo: z.boolean(),
   photo_etag: z.string().nullable(),
+  /** Jobs J35: her languages the app cannot read, each a notice in place of a badge. */
+  languages_unread: z.array(z.string()).optional(),
 });
 type RawProfile = z.infer<typeof profileSchema>;
 

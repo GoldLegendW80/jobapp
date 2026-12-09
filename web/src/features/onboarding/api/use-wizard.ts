@@ -1,6 +1,6 @@
 /**
  * The state of /welcome: the step open (`?step=`), the draft kept for the whole wizard, and the
- * saves behind Next, "Skip this step", Start and "Skip for now" (welcome-page.tsx says the rules).
+ * saves behind Next, "Skip this step" and Start (welcome-page.tsx says the rules).
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -26,7 +26,6 @@ import { describeError } from "@/lib/api";
 
 import {
   completeOnboarding,
-  dismissOnboarding,
   onboardingKey,
   passStep,
   type OnboardingState,
@@ -68,18 +67,23 @@ export function useWizard({
   // "Websites to search" is answered by the list itself (steps.ts UNSTORED).
   const sources = useSources(profile.sections.search);
   const current = client.getQueryData<Profile>(profileKey) ?? profile;
-  const listed = sourceCount(draftOfSearch(current.sections.search)) > 0;
+  // The step asks for her own places: "Anywhere on the web" is ticked for everyone (J21).
+  const listed =
+    sourceCount({ ...draftOfSearch(current.sections.search), web: false }) > 0;
   // "Model access" is done when a credential was saved before the wizard opened (steps.ts
   // UNSTORED): one saved on that step leaves the person there to see it, until Next.
   const key = useModelKey();
-  const [access] = useState(() => Boolean(key.data));
+  const hasKey = Boolean(key.data);
+  const [access] = useState(() => hasKey);
   const done = [
     ...state.done,
     ...(listed ? ["sites"] : []),
     ...(access ? ["access"] : []),
   ];
   const passed = passedOf(state.passed);
-  const step: StepId = openStep(params.get("step"), done, passed);
+  const step: StepId = openStep(params.get("step"), done, passed, hasKey);
+  // Model access is required (owner, 2026-11-30): its Next waits for a saved credential.
+  const waitsForKey = step === "access" && !hasKey;
   const fromSummary = params.get("from") === "summary";
   const after = nextPage(params.get("next"));
   const index = STEP_IDS.indexOf(step);
@@ -206,8 +210,8 @@ export function useWizard({
   const finish = useMutation({
     mutationFn: completeOnboarding,
     onSuccess: (answer) => {
-      if ("state" in answer) client.setQueryData(onboardingKey, answer.state);
-      else void client.invalidateQueries({ queryKey: onboardingKey });
+      // The finished state first: the route guard reads it before the page below opens.
+      client.setQueryData(onboardingKey, answer.state);
       // Recording the end is one revision of the profile.
       void client.invalidateQueries({ queryKey: profileKey });
       toast.success(SWEEP_SENTENCE[answer.sweep]);
@@ -221,20 +225,8 @@ export function useWizard({
     },
   });
 
-  const later = useMutation({
-    mutationFn: dismissOnboarding,
-    onSuccess: (saved) => {
-      client.setQueryData(onboardingKey, saved);
-      // Putting it off is one revision of the profile: no later save starts from a stale one.
-      void client.invalidateQueries({ queryKey: profileKey });
-      void navigate(after ?? "/jobs");
-    },
-    onError: (error) => {
-      setProblem(`That did not work. ${describeError(error)}`);
-    },
-  });
-
   const next = () => {
+    if (waitsForKey) return;
     const blocked = stepProblem(step, draft);
     if (blocked) {
       setProblem(blocked);
@@ -269,11 +261,7 @@ export function useWizard({
   };
 
   const busy =
-    save.isPending ||
-    skip.isPending ||
-    finish.isPending ||
-    later.isPending ||
-    sources.saving;
+    save.isPending || skip.isPending || finish.isPending || sources.saving;
   const stored = current.sections;
   const panel: PanelProps = {
     draft,
@@ -289,6 +277,7 @@ export function useWizard({
     step,
     index,
     passed,
+    waitsForKey,
     draft,
     problem,
     panel,
@@ -303,9 +292,6 @@ export function useWizard({
     },
     start: () => {
       finish.mutate();
-    },
-    putOff: () => {
-      later.mutate();
     },
     saving: save.isPending,
     starting: finish.isPending,

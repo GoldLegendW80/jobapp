@@ -11,6 +11,8 @@ the way the SDK calls them. Invented hosts only.
 """
 
 import asyncio
+import base64
+import io
 import json
 import random
 import uuid
@@ -19,10 +21,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from PIL import Image
 
 from app.agents import tools as app_tools
 from app.agents.models import CredentialKind
-from app.browser import finder, finder_tools, platform_policy, sources
+from app.browser import finder, finder_tools, platform_policy, screenshot, sources
 from app.jobs import sweep
 from app.profile.schemas import SearchSection
 from tests.browser.fakes import FakeLeases, ScriptedFinder
@@ -138,6 +141,8 @@ def selected(url: str = START, **search: Any) -> SearchSection:
             "interactive_sites": [
                 {"platform": "custom", "url": url, "enabled": True, "mode": "llm_browser"}
             ],
+            # One website: "Anywhere on the web" (jobs J21, on by default) is tested on its own.
+            "web_search": False,
             **search,
         }
     )
@@ -191,6 +196,7 @@ async def execute(search, site: Site, agent, *, deadline=100_000.0, **kw: Any):
         rng=random.Random(7),  # noqa: S311  deterministic test pacing
         pacer=sources.MemoryPacer(lambda: now[0]),
         interactive_policy=kw.get("policy"),
+        memory_closes_max=kw.get("memory_closes_max", finder.MEMORY_CLOSES_MAX),
     )
     await runner(plan, stats, progress, deadline)
     [entry] = stats.sources
@@ -234,12 +240,19 @@ async def report(session: finder.FinderSession) -> None:
 # --- the screenshot ------------------------------------------------------------------------------
 
 
+def _png(width: int, height: int) -> str:
+    pixels = random.Random(7).randbytes(width * height * 3)  # noqa: S311  a fixed page
+    out = io.BytesIO()
+    Image.frombytes("RGB", (width, height), pixels).save(out, "PNG")
+    return base64.b64encode(out.getvalue()).decode("ascii")
+
+
 @pytest.mark.parametrize(
     ("data", "image"),
     [
-        ("iVBOR" + "A" * 100, True),
-        ("A" * finder.SHOT_MAX, True),  # at the bound
-        ("A" * (finder.SHOT_MAX + 1), False),  # one past it: text, never a cut image
+        (_png(160, 100), True),
+        (_png(1440, 900), True),  # random pixels: over 1 MiB as base64, the bound of B23
+        ("iVBOR" + "A" * 100, False),  # no image: text, never a cut image
     ],
 )
 def test_the_screenshot_reaches_the_model_as_an_image_block_bounded(data: str, image: bool):
@@ -254,10 +267,13 @@ def test_the_screenshot_reaches_the_model_as_an_image_block_bounded(data: str, i
     entry, _, _ = run(selected(), site, script)
     [result] = seen
     if image:
-        assert result == {"content": [{"type": "image", "data": data, "mimeType": "image/png"}]}
+        [block] = result["content"]
+        assert (block["type"], block["mimeType"]) == ("image", "image/jpeg")
+        assert len(base64.b64decode(block["data"])) <= screenshot.SHOT_BYTES
+        assert block["data"] == screenshot.for_model(data)
     else:
         assert result.get("is_error") is True
-        assert "too large" in text_of(result)
+        assert text_of(result) == screenshot.UNREAD
     assert ("browser_take_screenshot", {"type": "png"}) in site.calls  # no model argument
     assert entry["error"] == "finding_persistence_pending"  # the agent went on
 
@@ -296,7 +312,9 @@ def test_a_script_s_result_returns_as_bounded_text_with_the_page():
 
     entry, _, _ = run(selected(), site, script)
     view = json.loads(text_of(seen[0]))
-    assert view["script_result"] == long[:20_000]
+    # B27: kept whole in the session, its start shown under an untrusted key.
+    assert view["untrusted_script_result"] == "x" * finder.COMPACT_MAX
+    assert "50,000 characters" in view["script"]
     assert view["untrusted_page_snapshot"] == HOME  # the page as it is after the script
     assert ("browser_evaluate", {"function": "() => document.title"}) in site.calls
     assert entry["error"] == "finding_persistence_pending"
@@ -549,8 +567,8 @@ def test_a_lease_of_900_seconds_in_the_api_copy_does_not_cut_the_search():
 
 
 @pytest.mark.parametrize("kind", list(CredentialKind))
-@pytest.mark.parametrize("definition", [finder.BROWSER_FINDER, finder.INTERACTIVE_FINDER])
-def test_both_search_agents_run_sonnet_for_every_credential_kind(kind, definition):
+def test_the_search_agent_runs_sonnet_for_every_credential_kind(kind):
+    definition = finder.INTERACTIVE_FINDER
     assert definition.model == "claude-sonnet-5-5"
     assert definition.model_for(kind) == "claude-sonnet-5-5"
     assert definition.model_for(None) == "claude-sonnet-5-5"

@@ -21,7 +21,8 @@ One sweep, `run_sweep(sweep_id)`:
    take (B20, owner 2026-11-04): only BROWSER_SEARCH_MAX_S from the sweep's start, the guard
    against a dead process below arq's own timeout, and the run's Cancel end them. Then the
    postings this sweep stored are read by the posting reader (app/jobs/reader.py, jobs J19) within
-   its own bound, its failures never the sweep's. A hook that
+   its own bound, its failures never the sweep's. A source that failed is tried once more after
+   the others' first attempt (browser B24, `_retry`, below). A hook that
    raises ends alone (logged, each one): the others run to their end, then the
    sweep fails as it did when that hook ran alone, and the websites do not start. A commit that
    does not settle lets go of the row (`Commits.unsettled`): the others stop at their next page,
@@ -68,16 +69,20 @@ failed by `reap_stale`: the worker runs it every minute and at start, the api be
 new sweep for the user. A worker crash therefore blocks a user's next sweep for about two
 minutes at most, and a sweep waiting behind other users' sweeps is not failed for waiting.
 Schedules (app/jobs/schedule.py): automatic sweeps are off unless the user enables
-`search.sweep_schedule`. `scheduled_due` lists the (user, slot) pairs a worker tick must start,
-`start_scheduled` starts one under an advisory lock, recording the slot in the sweep's stats, so
-each slot fires once.
+`search.sweep_schedule`, or a saved search's own schedule (jobs J32). `scheduled_due` lists the
+(user, slot) pairs a worker tick must start, `start_scheduled` starts one under an advisory lock,
+recording the slot in the sweep's stats, so each slot fires once; a slot that meets the person's
+running sweep waits in the line (app/jobs/searches.py), which `start_next` starts when that
+sweep ends.
 
 Nothing here logs posting texts.
 """
 
 import asyncio
 import contextlib
+import contextvars
 import copy
+import dataclasses
 import hashlib
 import json
 import logging
@@ -93,11 +98,22 @@ from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker, undefer
 
 from app import queue as queues
+from app.agents.runs import WorkflowRef
 from app.identity.models import User
-from app.jobs import schedule, scoring, service, signals
+from app.jobs import (
+    criteria_badge,
+    languages,
+    posting_titles,
+    schedule,
+    scoring,
+    searches,
+    service,
+    signals,
+)
 from app.jobs import slug as slugs
 from app.jobs.boards import catalog as boards
 from app.jobs.importer import kind
@@ -107,11 +123,14 @@ from app.jobs.models import (
     JobEvent,
     JobEventKind,
     JobStatus,
+    SavedSearch,
     Sweep,
+    SweepRequest,
     SweepStatus,
     SweepTrigger,
 )
 from app.jobs.never_apply import NeverApplyRule
+from app.jobs.visible_text import visible, visible_line
 from app.opportunities import pay as pays
 from app.profile import matching
 from app.profile.models import Profile
@@ -135,6 +154,11 @@ NEW_JOBS_LISTED = 200
 
 CRASHED = "The worker stopped during this sweep. Start it again."
 NOT_PICKED = "The worker did not pick up this sweep. Start it again."
+# A sweep whose every source ended failed or not attempted (browser B25, owner 2026-11-17: a
+# search run tells the truth): Failed, not Done; each source's line says its reason.
+NO_SOURCE_WORKED = "No website of this search worked. Each one says why below."
+# The outcomes of a source that count as working (`finish_source`).
+WORKING = frozenset({"complete", "no_matches", "partial"})
 TIMED_OUT = "The sweep took too long and was stopped."
 INTERRUPTED = "The sweep was interrupted (the worker restarted). Start it again."
 INTERNAL = "The sweep failed because of an internal error."
@@ -144,6 +168,8 @@ SEARCH_INVALID = (
     "Open the Search tab of your profile and save it again."
 )
 QUEUE_DOWN = "The sweep could not be queued. Try again in a minute."
+# `started_by` of the frozen scope of the first sweep, started at the end of onboarding.
+ONBOARDING = "onboarding"
 
 
 # --- filters ------------------------------------------------------------------------------------
@@ -194,13 +220,18 @@ class InvalidSearchError(ValueError):
     """The stored search section does not pass the profile's checks any more."""
 
 
-def load_search(db: Session, user_id: uuid.UUID) -> SearchSection | None:
-    """The user's search section, None when there is none. Raises InvalidSearchError when the
-    stored one no longer validates (never with its contents)."""
+def load_search(
+    db: Session, user_id: uuid.UUID, saved: SavedSearch | None = None
+) -> SearchSection | None:
+    """The user's search section, None when there is none; with `saved`, that saved search's
+    criteria over the person's settings (jobs J32). Raises InvalidSearchError when the stored one
+    no longer validates (never with its contents)."""
     sections = db.execute(
         sa.select(Profile.sections).where(Profile.user_id == user_id)
     ).scalar_one_or_none()
     raw = (sections or {}).get("search")
+    if saved is not None:
+        raw = searches.merged(raw if isinstance(raw, dict) else None, saved.criteria)
     if not isinstance(raw, dict):
         return None
     try:
@@ -219,6 +250,19 @@ def user_search(db: Session, user_id: uuid.UUID) -> SearchSection | None:
 
 def has_websites(search: SearchSection | None) -> bool:
     return bool(search and any(site.enabled for site in search.interactive_sites))
+
+
+def has_web(search: SearchSection | None) -> bool:
+    """Whether a sweep of `search` searches the whole web ("Anywhere on the web", jobs J21)."""
+    return bool(search and getattr(search, "web_search", True))
+
+
+WEB_KEY = "anywhere"
+
+
+def web_entry() -> dict[str, Any]:
+    """The frozen source of "Anywhere on the web" (jobs J21): its stats entry, mode "web"."""
+    return {"source_id": _source_id("web", WEB_KEY), "mode": "web", "kind": "web", "host": "web"}
 
 
 def alert_keys(search: SearchSection | None) -> list[str]:
@@ -244,6 +288,7 @@ def has_sources(search: SearchSection | None) -> bool:
     owner 2026-10-30)."""
     return (
         has_websites(search)
+        or has_web(search)
         or bool(boards.enabled_boards(search))
         or bool(alert_keys(search))
         or bool(search and search.job_feeds)
@@ -267,16 +312,25 @@ def _source_id(mode: str, *key: str) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()[:24]
 
 
-def freeze_scope(profile: Profile | None, trigger: SweepTrigger, now: datetime) -> dict[str, Any]:
+def freeze_scope(
+    profile: Profile | None,
+    trigger: SweepTrigger,
+    now: datetime,
+    saved: SavedSearch | None = None,
+) -> dict[str, Any]:
     """Private v1 intent, captured under the profile lock before the queue can see the run.
 
     Permissions are not frozen authority. Browser guards still read current server state.
     Old rows without search_scope retain the explicit claim-time legacy path below.
     `websites_only` is always true: the release before the deletion of the boards (owner,
     2026-10-28) reads it, and a row it claims after a rollback then reads no board either.
+    With `saved` (jobs J32), its criteria over the person's settings, and its id and name, so
+    the history keeps the name after a rename or a delete (`saved_search`).
     """
     sections = copy.deepcopy(profile.sections or {}) if profile else {}
     raw = sections.get("search")
+    if saved is not None:
+        raw = searches.merged(raw if isinstance(raw, dict) else None, saved.criteria)
     sources: list[dict[str, Any]] = []
     try:
         search = SearchSection.model_validate(raw) if isinstance(raw, dict) else None
@@ -289,6 +343,9 @@ def freeze_scope(profile: Profile | None, trigger: SweepTrigger, now: datetime) 
         # from the frozen sources below, never from `search`), only "browser" is kept.
         if raw.get("linkedin_search") == "api":
             del raw["linkedin_search"]
+        # The same for "Anywhere on the web" (J21): its default (on) is left out.
+        if raw.get("web_search") is True:
+            del raw["web_search"]
         # No board saved, or none listed: the key is not frozen at all. The release before the
         # company boards refuses it (extra="forbid"), so a queued run it claims after a
         # rollback stays valid unless the person really saved boards (SPEC-jobs, Company job
@@ -315,6 +372,9 @@ def freeze_scope(profile: Profile | None, trigger: SweepTrigger, now: datetime) 
             for site in search.interactive_sites
             if site.enabled
         )
+        # "Anywhere on the web" (jobs J21), run after the websites (`Runner.websites`).
+        if has_web(search):
+            sources.append(web_entry())
         # The ticked alert e-mails (app/mail/alerts). The entries keep this order; the sources
         # that make no browser call are read side by side (run_sweep).
         sources.extend(alert_entry(key) for key in alert_keys(search))
@@ -337,7 +397,7 @@ def freeze_scope(profile: Profile | None, trigger: SweepTrigger, now: datetime) 
             }
             for board in boards.enabled_boards(search)
         )
-    return {
+    scope = {
         "version": 1,
         "profile_revision": profile.revision if profile else 0,
         "created_at": now.isoformat(),
@@ -347,6 +407,13 @@ def freeze_scope(profile: Profile | None, trigger: SweepTrigger, now: datetime) 
         "skills": sections.get("skills"),
         "sources": sources,
     }
+    if saved is not None:
+        scope["saved_search"] = {
+            "id": str(saved.id),
+            "name": saved.name,
+            "revision": saved.revision,
+        }
+    return scope
 
 
 def initial_sources(scope: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -383,6 +450,12 @@ class Stats:
     new: int = 0
     duplicates: int = 0
     skipped_by_rule: int = 0
+    # Jobs J30: the new postings kept with a badge, outside the search's criteria.
+    outside: int = 0
+    # Jobs J31: the new postings kept from a card of a list, and those whose page a source read
+    # after (their card's text replaced).
+    listed: int = 0
+    listed_read: int = 0
     invalid: int = 0
     duration: float | None = None
     picked_at: str | None = None
@@ -405,14 +478,29 @@ class Stats:
         return Stats(**copy.deepcopy(self.as_json()))
 
 
+# The source ids the hook running in this task bound (`bind_source`): a retry goes to that hook.
+_BOUND: contextvars.ContextVar[set[str] | None] = contextvars.ContextVar("bound", default=None)
+
+
 def bind_source(
     stats: Stats, mode: str, key: Sequence[str], entry: dict[str, Any]
 ) -> dict[str, Any]:
     """Reuse the frozen slot; pre-v1 readers keep their original unbound entry format."""
     source_id = _source_id(mode, *key)
+    bound = _BOUND.get()
+    if bound is not None:
+        bound.add(source_id)
     for selected in stats.sources:
         if selected.get("source_id") == source_id:
+            # A retry (B24) keeps what the first attempt stored: its postings count as any others.
+            carried = (
+                {name: selected[name] for name in SOURCE_COUNTERS if name in selected}
+                | {"attempt": 2}
+                if selected.get("first_attempt") is not None
+                else {}
+            )
             selected.update(entry, phase="running", outcome=None, reason=None)
+            selected.update(carried)
             return selected
     stats.sources.append(entry)
     return entry
@@ -472,13 +560,26 @@ class Known:
         # sources is one row naming both). Filled by the constructor and `add`.
         self.jobs: dict[str | tuple[str, str, str], uuid.UUID] = {}
         self.sources: dict[uuid.UUID, str] = {}
+        # Jobs J25: one job across boards (posting_titles.cross_key), the job and the day it
+        # was found, read from the stored rows as they are (their titles cleaned to compare).
+        self.cross: dict[tuple[str, str, str], tuple[uuid.UUID, date]] = {}
+        # Jobs J31: the jobs seen only in a list, their own page not read (`Job.list_url`).
+        self.listed: set[uuid.UUID] = set()
+        # Jobs J36: the jobs this sweep stored or found again from a card, new or a duplicate.
+        self.carded: set[uuid.UUID] = set()
         rows = db.execute(
-            sa.select(Job.company, Job.title, Job.location, Job.url, Job.slug, Job.id, Job.source)
+            sa.select(
+                Job.company, Job.title, Job.location, Job.url, Job.slug, Job.id, Job.source,
+                Job.found_on, Job.list_url,
+            )
             .where(Job.user_id == user_id)
             .order_by(Job.created_at)
-        )
-        for company, title, location, url, slug, job_id, source in rows:
-            self.add(slugs.PostingKey.of(company, title, location, url), slug, job_id, source)
+        )  # fmt: skip
+        for company, title, location, url, slug, job_id, source, found_on, listed in rows:
+            self.add_stored(company, title, location, url, slug, job_id, source)
+            self.add_cross(_stored_cross(company, title, location), job_id, found_on)
+            if listed is not None:
+                self.listed.add(job_id)
 
     def add(
         self,
@@ -501,12 +602,51 @@ class Known:
                 self.jobs.setdefault(identity, job_id)
             self.sources[job_id] = source or ""
 
+    def add_stored(
+        self,
+        company: str,
+        title: str,
+        location: str | None,
+        url: str | None,
+        slug: str | None,
+        job_id: uuid.UUID,
+        source: str | None,
+    ) -> None:
+        """A stored row's keys: as it was written, and as J25 writes a new finding (the title
+        cleaned, the company the title names when none is stated), so a row stored before J25
+        with "Data Scientist H/F" is still the same posting by its employer, title and location.
+        The row itself is never edited."""
+        self.add(slugs.PostingKey.of(company, title, location, url), slug, job_id, source)
+        known = posting_titles.stated(company)
+        cleaned = posting_titles.clean(title, known, location)
+        named = known or cleaned.company or UNKNOWN_EMPLOYER
+        self.add(slugs.PostingKey.of(named, cleaned.title, location, url), slug, job_id, source)
+
+    def add_cross(
+        self, key: tuple[str, str, str] | None, job_id: uuid.UUID, found_on: date | None
+    ) -> None:
+        """The newest row of a key wins (on a tie the later one): a copy is compared with the
+        last time the job was found, never with an older row past the window."""
+        if key is None or found_on is None:
+            return
+        kept = self.cross.get(key)
+        if kept is None or found_on >= kept[1]:
+            self.cross[key] = (job_id, found_on)
+
+    def cross_job(self, key: tuple[str, str, str] | None, today: date) -> uuid.UUID | None:
+        """The job found on another board this one is (J25), within WINDOW_DAYS of its day."""
+        found = self.cross.get(key) if key is not None else None
+        if found is None or abs((today - found[1]).days) > posting_titles.WINDOW_DAYS:
+            return None
+        return found[0]
+
     def copy(self) -> "Known":
         """An independent copy: a commit stages its keys there and publishes them after it."""
         other = Known.__new__(Known)
         other.urls, other.identities = set(self.urls), set(self.identities)
         other.slugs, other.jobs = set(self.slugs), dict(self.jobs)
-        other.sources = dict(self.sources)
+        other.sources, other.cross = dict(self.sources), dict(self.cross)
+        other.listed, other.carded = set(self.listed), set(self.carded)
         return other
 
     def job_of(self, key: slugs.PostingKey) -> uuid.UUID | None:
@@ -530,6 +670,15 @@ class Known:
 
     def has(self, key: slugs.PostingKey) -> bool:
         return (key.url is not None and key.url in self.urls) or _identity(key) in self.identities
+
+
+def _stored_cross(
+    company: str | None, title: str, location: str | None
+) -> tuple[str, str, str] | None:
+    """The cross-board key of a stored row: its company, else the one its title names."""
+    if posting_titles.stated(company) is None:
+        company = posting_titles.clean(title, None, location).company
+    return posting_titles.cross_key(company, title, location)
 
 
 # A job's `source` names every source that found it, the first one first, joined by SOURCES_SEP
@@ -562,6 +711,42 @@ class Plan:
     commits: "Commits | None" = None
     # One parse of a big answer at a time for the whole run (`parse_one`), set by run_sweep.
     parsing: asyncio.Semaphore | None = None
+    # Jobs J22: every saved title and place pair LinkedIn's public job search did not search,
+    # by source id (its summary lists the first SEARCHES_LISTED): what its public page reads.
+    linkedin_not_searched: dict[str, list[tuple[str, str | None]]] = field(default_factory=dict)
+    # Jobs J36: the postings whose page a website's reading opened in this run, so two websites
+    # of the search on one host never both open one.
+    listed_tried: set[uuid.UUID] = field(default_factory=set)
+
+    # Jobs J35: the person's languages when the sweep was claimed, what the badge's `language`
+    # code of a posting found again reads.
+    spoken: tuple[languages.Spoken, ...] | None = None
+
+    @property
+    def criteria(self) -> criteria_badge.Criteria:
+        """The frozen criteria of the search the sweep ran, what a posting's badge reads (J30)."""
+        return dataclasses.replace(criteria_badge.Criteria.of(self.search), spoken=self.spoken)
+
+    @property
+    def criteria_search_id(self) -> uuid.UUID | None:
+        """The saved search the sweep ran (its frozen `saved_search`), None for the main one."""
+        saved = (self.search_scope or {}).get("saved_search")
+        try:
+            return uuid.UUID(saved["id"]) if isinstance(saved, dict) else None
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    @property
+    def flow(self) -> WorkflowRef:
+        """The sweep's run in Activity (agents A10): its websites' agents and its reader."""
+        scope = self.search_scope or {}
+        scheduled = scope.get("trigger") == SweepTrigger.schedule.value
+        onboarding = scope.get("started_by") == ONBOARDING
+        return WorkflowRef(
+            "job_search",
+            self.sweep_id,
+            "schedule" if scheduled else "onboarding" if onboarding else "search",
+        )
 
 
 @dataclass
@@ -579,12 +764,14 @@ def _new_job(
     now: datetime,
     contract: ContractType | None = None,
     work_mode: str | None = None,
+    contract_stated: bool = False,
+    list_url: str | None = None,
 ) -> _NewJob:
     """The row of a new job, already scored and rule-checked, and its events: created, sweep,
     then the ones service.apply_score, set_status and set_notes would have written. A company
     board (app/jobs/boards, filters.contract_of) states the contract it filtered on, a job feed
     (app/jobs/feeds) may state the contract type and the work mode; else both are read from the
-    posting as for every source."""
+    posting as for every source. Its badge (jobs J30) reads the sweep's frozen criteria."""
     text = posting.text[:POSTING_TEXT_MAX]
     rule = next((r for r in plan.rules if r.matches(company, posting.title)), None)
     score = (
@@ -599,6 +786,15 @@ def _new_job(
     # shape, else nothing.
     pay = pays.pay_of(text, freelance=contract is ContractType.Freelance)
     work_mode = work_mode or pays.work_mode_of(posting.location)
+    found_on = now.astimezone(SWEEP_TZ).date()
+    published_on = published_date(posting.published)
+    facts = criteria_badge.Facts(
+        contract.value if contract_stated else None,
+        getattr(work_mode, "value", work_mode),
+        published_on,
+        found_on,
+        criteria_badge.nature_of(source),
+    )
     row = {
         "id": job_id,
         "user_id": plan.user_id,
@@ -616,14 +812,18 @@ def _new_job(
         "gaps": list(score.gaps) if score is not None else [],
         "description": text[:DESCRIPTION_CHARS] or None,
         "posting_text": text or None,
-        "published_on": published_date(posting.published),
+        "published_on": published_on,
         "pay_min": pay.min if pay else None,
         "pay_max": pay.max if pay else None,
         "pay_currency": pay.currency if pay else None,
         "pay_period": pay.period if pay else None,
         "work_mode": work_mode,
         **signals.stored(text),
-        "found_on": now.astimezone(SWEEP_TZ).date(),
+        "found_on": found_on,
+        "outside_criteria": criteria_badge.codes(facts, plan.criteria),
+        "contract_stated": contract_stated,
+        "criteria_search_id": plan.criteria_search_id,
+        "list_url": list_url,
         "notes": rule.text if rule is not None else "",
         "legacy": {},
         "created_at": now,
@@ -692,6 +892,14 @@ def _stats_json(sweep: Sweep, stats: Stats) -> dict[str, Any]:
                 previous.get(source["source_id"], {}),
             )
             for source in initial_sources(stored["search_scope"])
+        ]
+        # LinkedIn's public job search standing in for the browser search (jobs J20) has an
+        # entry of its own, which the frozen scope does not list: kept, or no write carries it.
+        frozen = {s["source_id"] for s in data["sources"]}
+        data["sources"] += [
+            source
+            for source in updates.values()
+            if source and source.get("fallback") and source.get("source_id") not in frozen
         ]
     return data
 
@@ -782,6 +990,7 @@ def claim(sessions: sessionmaker[Session], sweep_id: uuid.UUID, now: datetime) -
             schedule_slot=stats.schedule_slot,
             search=search,
             search_scope=copy.deepcopy(scope),
+            spoken=languages.spoken_of(db, sweep.user_id),
         )
         db.commit()
     return plan
@@ -810,7 +1019,17 @@ def finish_done(
             return
         sweep.stats = _stats_json(sweep, stats)
         _finish(sweep, SweepStatus.done, now)
+        if not any_source_worked(sweep.stats):
+            sweep.status, sweep.error = SweepStatus.failed, NO_SOURCE_WORKED
         db.commit()
+
+
+def any_source_worked(stats: dict[str, Any]) -> bool:
+    """Whether a finished sweep had a source that worked (browser B25): True when one of its
+    selected sources (a `source_id`) ended complete, no_matches or partial, or when it had no
+    selected source at all (an older sweep, nothing to judge it by)."""
+    selected = [s for s in stats.get("sources", []) if isinstance(s, dict) and s.get("source_id")]
+    return not selected or any(source.get("outcome") in WORKING for source in selected)
 
 
 # --- running a sweep ----------------------------------------------------------------------------
@@ -826,6 +1045,8 @@ FeedHook = BrowserHook
 # The reading of the postings the sweep stored (app/jobs/reader.py `SweepReader`), once every
 # source ended: given the plan, the stats and the sweep's monotonic deadline.
 ReaderHook = Callable[[Plan, Stats, float], Awaitable[None]]
+# A hook that ran, with the sources it bound (`bind_source`): what its retry is for (`_retry`).
+Ran = tuple[BrowserHook, set[str]]
 
 # How many big answers a sweep parses at once (`parse_one`).
 PARSES_AT_ONCE = 1
@@ -911,14 +1132,28 @@ async def run_sweep(
                 # The sources that make no browser call side by side, within their own
                 # deadline; a source still running at it fails the sweep, as before B20.
                 async with asyncio.timeout(timeout_s):
-                    await _side_by_side(
+                    ran = await _side_by_side(
                         [alerts, feeds, *apis], plan, stats, progress, started + timeout_s
                     )
-                # Then the job websites, as long as they take (B20, owner 2026-11-04), told the
-                # sweep's own bound. A commit that outlived its wait let go of the row: no
-                # website starts.
-                if browser is not None and not commits.unsettled:
-                    await browser(plan, stats, progress, started + browser_s)
+                # Their retries (B24) beside the websites, within the same deadline.
+                retrying = asyncio.create_task(
+                    _retry(ran, plan, stats, progress, started + timeout_s)
+                )
+                try:
+                    # Then the job websites, as long as they take (B20, owner 2026-11-04), told
+                    # the sweep's own bound, and their retries. A commit that outlived its wait
+                    # let go of the row: no website starts.
+                    if browser is not None and not commits.unsettled:
+                        websites = await _bound_by(
+                            browser, plan, stats, progress, started + browser_s
+                        )
+                        if not commits.unsettled:
+                            await _retry([websites], plan, stats, progress, started + browser_s)
+                except BaseException:
+                    retrying.cancel()
+                    await asyncio.gather(retrying, return_exceptions=True)
+                    raise
+                await retrying
                 if reader is not None and not commits.unsettled:
                     await _read_postings(reader, plan, stats, started + browser_s)
             finally:
@@ -961,14 +1196,19 @@ async def _side_by_side(
     stats: Stats,
     progress: Callable[[], Awaitable[None]],
     deadline: float,
-) -> None:
+) -> list[Ran]:
     """Run `hooks` (None skipped) at the same time, each to its own end: one that raises never
     stops the others, and the first error is raised once they all ended (the sweep then fails as
     when that hook ran alone). A cancellation (the sweep's time limit, the worker stopping)
-    cancels every one of them and returns only once they all ended: no task outlives the run."""
+    cancels every one of them and returns only once they all ended: no task outlives the run.
+    Returns each hook with the sources it bound, for their retry (`_retry`)."""
     errors: list[Exception] = []
+    ran: list[Ran] = []
 
     async def one(hook: BrowserHook) -> None:
+        bound: set[str] = set()
+        ran.append((hook, bound))
+        _BOUND.set(bound)  # this task's own context
         try:
             await hook(plan, stats, progress, deadline)
         except Exception as error:  # the first is raised below, once the others ended
@@ -990,6 +1230,285 @@ async def _side_by_side(
                 group.create_task(one(hook))
     if errors:
         raise errors[0]
+    return ran
+
+
+async def _bound_by(
+    hook: BrowserHook,
+    plan: Any,
+    stats: Stats,
+    progress: Callable[[], Awaitable[None]],
+    deadline: float,
+) -> Ran:
+    """Run `hook` and say which sources it bound."""
+    bound: set[str] = set()
+    token = _BOUND.set(bound)
+    try:
+        await hook(plan, stats, progress, deadline)
+    finally:
+        _BOUND.reset(token)
+    return hook, bound
+
+
+# --- one retry of a source that failed (browser B24) ---------------------------------------------
+#
+# The owner (2026-11-10, #785): "si le run fail pour la recherche d'un job, je veux un seul nouvel
+# essai. cela ne doit pas bloquer les autres." A source whose first attempt ended on a failure a
+# second attempt can change (RETRIED) runs once more, by the hook that ran it, on a plan holding
+# the sources to retry alone (`_narrowed`), once every other source of its step had its first
+# attempt: the sources that make no browser call once the side by side step ended, beside the
+# websites and within the sweep's SWEEP_TIMEOUT_S; the websites once their first attempts ended,
+# each waiting for the person's browser as any website. A retry follows its source's own rules:
+# LinkedIn's public job search is retried only once its cooldown is over (linkedin_guest.run).
+# Its entry carries what the first attempt stored (`bind_source`), says `attempt` 2 and the first
+# attempt's outcome (`first_attempt`). A source not retried for a rule of the run keeps its first
+# outcome and says why (`not_retried`). A failure caused by the person or by a limit is never
+# retried (NOT_RETRIED), nor any code not listed; a cancelled sweep retries nothing.
+
+RETRIED = frozenset(
+    {
+        # The browser, its pages and the website's agent.
+        "agent_failed",
+        "browser_busy",
+        "browser_memory",
+        "browser_unavailable",
+        "page_failed",
+        "layout_changed",
+        "lease_budget",
+        "nothing_reported",
+        "no_search_box",
+        "search_refused",
+        "unsupported_interaction",
+        # LinkedIn's public job search, once its cooldown is over.
+        "linkedin_rate_limited",
+        # A job feed or a company board.
+        "upstream_error",
+        "timeout",
+        "network",
+        "invalid_response",
+        "feed_failed",
+        # The alert e-mails.
+        "mail_unavailable",
+        "mail_failed",
+    }
+)
+NOT_RETRIED = frozenset(
+    {
+        # The person's to solve: a credential, a sign in, a security check, a cookie banner, a
+        # permission, a key, a browser the person took, a Cancel, the saved criteria.
+        "no_credential",
+        "signin_wall",
+        "platform_signin",
+        "linkedin_signin",
+        "no_job_list",
+        "security_check",
+        "cookie_wall",
+        "linkedin_checkpoint",
+        "permission_unavailable",
+        "permission_checkpoint",
+        "permission_revoked",
+        "linkedin_off",
+        "linkedin_paused",
+        "mail_not_connected",
+        "mail_needs_reconnect",
+        "no_key",
+        "key_unreadable",
+        "key_refused",
+        "lease_ended",
+        "agent_cancelled",
+        "unsupported_criteria",
+        "no_titles",
+        "guard_failed",
+        # A limit, or a host's refusal a second ask within minutes meets again.
+        "token_budget",
+        "page_budget",
+        "time_budget",
+        "time_limit",
+        "page_cap",
+        "too_large",
+        "rate_limited",
+        "web_search_failed",
+        "plan_unfinished",
+        "blocked",
+        "not_found",
+        "host_rate_limited",
+        "linkedin_daily",
+        "platform_daily",
+        "linkedin_searched_once",
+        "linkedin_page_refused",
+        "bad_address",
+        # The run's own state.
+        "store_failed",
+        "store_refused",
+        "not_started",
+        "finding_persistence_pending",
+    }
+)
+# A retry is not started this close to the bound of its step.
+RETRY_MIN_S = 60.0
+FAILED = ("failed", "partial")
+
+
+def retry_planned(stats: Stats, source_id: str) -> dict[str, Any] | None:
+    """The entry of `source_id` when its retry is planned and not yet bound."""
+    for entry in stats.sources:
+        if entry.get("source_id") == source_id and entry.get("first_attempt") is not None:
+            return entry if entry.get("attempt") != 2 else None
+    return None
+
+
+def not_retried(entry: dict[str, Any], reason: str) -> None:
+    """Its retry refused by a rule of the source or of the run: the first attempt stands. Set to
+    None, never removed: a write keeps the stored row's keys the run's entry lacks."""
+    first = entry.get("first_attempt")
+    if isinstance(first, dict) and entry.get("attempt") == 2:
+        entry.update(
+            phase="done", outcome=first["outcome"], reason=first["reason"], error=first["reason"]
+        )
+    entry.update(attempt=1, first_attempt=None, not_retried=reason)
+
+
+def _failed(stats: Stats, bound: set[str]) -> list[dict[str, Any]]:
+    return [
+        entry
+        for entry in stats.sources
+        if entry.get("source_id") in bound
+        and entry.get("phase") == "done"
+        and entry.get("outcome") in FAILED
+        and entry.get("reason") in RETRIED
+        and entry.get("first_attempt") is None
+        and entry.get("not_retried") is None
+        # LinkedIn's public job search stood in for its browser search (jobs J20): it took
+        # the retry slot of both.
+        and not entry.get("fallback")
+    ]
+
+
+# Jobs J22 (owner, 2026-11-18: "Yes, fall back to browser"): LinkedIn's public job search that
+# ended on one of these before it searched every saved title and place pair is followed, in the
+# same sweep, by LinkedIn's public job search page read in the browser for the pairs left
+# (app/browser/sources/linkedin_page.py, after the websites). Never both it and the one retry
+# (B24): a refusal is not retried while LinkedIn's cooldown runs, so the page takes its slot
+# (`not_retried` LINKEDIN_PAGE, set by linkedin_guest when the runner reads the page); a failure
+# retried or about to be is not followed by the page. Never after a search that already stood
+# in for the browser search (J20, `fallback` "guest").
+LINKEDIN_PAGE_AFTER = frozenset({"linkedin_rate_limited", "page_failed", "layout_changed"})
+LINKEDIN_PAGE = "linkedin_page"
+
+
+def linkedin_page_due(entry: dict[str, Any]) -> bool:
+    """Whether LinkedIn's public page in the browser follows this entry (above)."""
+    return (
+        entry.get("mode") == "api"
+        and entry.get("kind") == "linkedin"
+        and entry.get("phase") == "done"
+        and entry.get("outcome") in FAILED
+        and entry.get("reason") in LINKEDIN_PAGE_AFTER
+        and not entry.get("fallback")
+        and entry.get("attempt") != 2
+        and entry.get("first_attempt") is None
+        and bool(entry.get("not_searched"))
+    )
+
+
+def _narrowed(plan: Any, ids: set[str]) -> Any:
+    """The plan of a retry: the same, its search holding only the sources of `ids`."""
+    search = plan.search
+    alerts = search.alert_emails
+    off = {key: False for key in alert_keys(search) if _source_id("mail", key) not in ids}
+    boards_ = search.company_boards
+    rest = copy.copy(plan)
+    rest.search = search.model_copy(
+        update={
+            "alert_emails": alerts.model_copy(update=off),
+            "job_feeds": [name for name in search.job_feeds if _source_id("api", name) in ids],
+            "company_boards": None
+            if boards_ is None
+            else [b for b in boards_ if _source_id("api", b.ats, b.board) in ids],
+            "interactive_sites": [
+                site
+                for site in search.interactive_sites
+                if _source_id("api", site.url) in ids or _source_id("llm_browser", site.url) in ids
+            ],
+            # Anywhere on the web (jobs J21) runs again only when it is one of the retried.
+            "web_search": has_web(search) and _source_id("web", WEB_KEY) in ids,
+        }
+    )
+    return rest
+
+
+async def _retry(
+    ran: Sequence[Ran],
+    plan: Plan,
+    stats: Stats,
+    progress: Callable[[], Awaitable[None]],
+    deadline: float,
+) -> None:
+    """The one retry of the sources of `ran` that failed (above), side by side, within
+    `deadline`. Never raises but for a cancellation: a hook that raises or outlives the deadline
+    ends its retried sources there (`page_failed`, `time_budget`)."""
+    planned = [(hook, _failed(stats, bound)) for hook, bound in ran]
+    planned = [(hook, entries) for hook, entries in planned if entries]
+    if not planned or plan.search is None or abandoned(plan):
+        return
+    every = [entry for _, entries in planned for entry in entries]
+    if deadline - time.monotonic() < RETRY_MIN_S:
+        for entry in every:
+            not_retried(entry, "no_time")
+        await progress()
+        return
+    for entry in every:
+        entry["first_attempt"] = {
+            "outcome": entry.get("outcome"),
+            "reason": entry.get("reason"),
+            "found": entry.get("found", 0),
+            "postings": entry.get("postings", 0),
+        }
+    await progress()
+    timed_out = False
+
+    async def one(hook: BrowserHook, entries: list[dict[str, Any]]) -> None:
+        narrowed = _narrowed(plan, {entry["source_id"] for entry in entries})
+        try:
+            await hook(narrowed, stats, progress, deadline)
+        except Exception as error:
+            logger.exception(
+                "sweep source retry failed",
+                extra={
+                    "sweep_id": str(getattr(plan, "sweep_id", None)),
+                    "source": _hook_name(hook),
+                    "error_type": type(error).__name__,
+                },
+            )
+
+    try:
+        async with asyncio.timeout(max(0.0, deadline - time.monotonic())):
+            async with asyncio.TaskGroup() as group:
+                for hook, entries in planned:
+                    group.create_task(one(hook, entries))
+    except TimeoutError:
+        timed_out = True
+    for entry in every:
+        await _retried(plan, stats, entry, timed_out)
+    await progress()
+
+
+async def _retried(plan: Plan, stats: Stats, entry: dict[str, Any], timed_out: bool) -> None:
+    """How a planned retry ended: never started (a stop, a rule of its source), cut by the
+    deadline or a raise, or ended by its source."""
+    if entry.get("attempt") != 2:
+        if entry.get("first_attempt") is not None:
+            not_retried(entry, "not_started")
+        return
+    if entry.get("phase") == "running":
+        commits = getattr(plan, "commits", None)
+        if commits is not None:
+            await commits.settle(entry["source_id"])
+        entry["error"] = "time_budget" if timed_out else "page_failed"
+        finish_source(entry)
+        release_board(stats, entry["source_id"])
+    elif entry.get("reason") == "not_started":
+        not_retried(entry, "not_started")
 
 
 async def _read_postings(reader: ReaderHook, plan: Plan, stats: Stats, deadline: float) -> None:
@@ -1049,6 +1568,7 @@ def _summary(stats: Stats) -> dict[str, Any]:
         "matched": stats.matched,
         "new": stats.new,
         "skipped_by_rule": stats.skipped_by_rule,
+        "outside": stats.outside,
         "duration": stats.duration,
     }
 
@@ -1092,8 +1612,12 @@ def _summary(stats: Stats) -> dict[str, Any]:
 # so the run's counts and duplicates are those stored.
 
 DRAIN_S = 5.0
-VERIFIED_COUNTERS = ("seen", "matched", "new", "duplicates", "skipped_by_rule")
-SOURCE_COUNTERS = ("found", "postings", "duplicates", "skipped_by_rule")
+VERIFIED_COUNTERS = (
+    "seen", "matched", "new", "duplicates", "skipped_by_rule", "outside", "listed", "listed_read",
+)  # fmt: skip
+SOURCE_COUNTERS = (
+    "found", "postings", "duplicates", "skipped_by_rule", "outside", "listed", "listed_read",
+)  # fmt: skip
 
 
 class StoreRefusedError(Exception):
@@ -1110,6 +1634,9 @@ def _counted(stats: Stats, source_id: str, delta: Stats, found: int) -> None:
             entry["postings"] = entry.get("postings", 0) + delta.new
             entry["duplicates"] = entry.get("duplicates", 0) + delta.duplicates
             entry["skipped_by_rule"] = entry.get("skipped_by_rule", 0) + delta.skipped_by_rule
+            entry["outside"] = entry.get("outside", 0) + delta.outside
+            entry["listed"] = entry.get("listed", 0) + delta.listed
+            entry["listed_read"] = entry.get("listed_read", 0) + delta.listed_read
 
 
 def commit_verified(
@@ -1121,10 +1648,14 @@ def commit_verified(
     source: str,
     findings: Sequence[Any],
     now: datetime,
+    set_aside: Sequence[tuple[Any, str]] = (),
+    listed: "ListedPage | None" = None,
 ) -> Stats | None:
     """Store one verified batch (above) with `known`, a copy of the plan's, and `snapshot`, a
-    copy of the run's stats, both updated in place. Returns the counters the batch added, or
-    None when the row is not this run's any more: then nothing is written."""
+    copy of the run's stats, both updated in place, the page reads the person's exclusions
+    set aside, each with its exclusion (`_store_finding`), and what the app's read of the page
+    of a posting kept from a card found (`listed`, J36). Returns the counters the batch added,
+    or None when the row is not this run's any more: then nothing is written."""
     staged = replace(plan, known=known)
     delta = Stats()
     with sessions() as db:
@@ -1133,10 +1664,17 @@ def commit_verified(
             return None
         for finding in findings:
             _store_finding(db, staged, source_id, source, finding, delta, now)
+        for finding, excluded in set_aside:
+            _store_finding(db, staged, source_id, source, finding, delta, now, excluded)
+        did = ("", False)
+        if listed is not None:
+            did = _listed_page(db, staged, source, listed, delta, now)
         _counted(snapshot, source_id, delta, len(findings))
         snapshot.heartbeat_at = now.isoformat()
         row.stats = _stats_json(row, snapshot)
         db.commit()
+    if listed is not None:
+        listed.done, listed.given_up = did
     return delta
 
 
@@ -1162,19 +1700,93 @@ def recover_verified(
     return *found, known
 
 
+def discovery_date(finding: Any) -> str:
+    """Jobs J23: how a verified posting is dated, for the person (its event's `discovery`, the
+    timeline's line): "exact" with a published date, "approximate" with only the page's own
+    rough words for it ("il y a un mois", evidence `date_shown`), else "unknown"."""
+    if finding.published_on:
+        return "exact"
+    return "approximate" if finding.evidence.get("date_shown") else "unknown"
+
+
+class _Seen:
+    """Jobs J39: a source's finding with its title, company, place (one line each) and text as a
+    reader sees them (app/jobs/visible_text.py), so its keys, rules, score and signals read what is
+    stored; every other attribute is the finding's own."""
+
+    def __init__(self, finding: Any) -> None:
+        self._finding = finding
+        self.title = visible_line(finding.title)
+        self.company = visible_line(finding.company) if finding.company else finding.company
+        self.location = visible_line(finding.location)
+        self.text = visible(finding.text)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._finding, name)
+
+
+def seen(finding: Any) -> Any:
+    """The finding as every source's store reads it (`_Seen`)."""
+    return finding if isinstance(finding, _Seen) else _Seen(finding)
+
+
+def _read_of(finding: Any) -> tuple[Posting, str, Any, ContractType | None, bool]:
+    """A verified finding as the store reads it: the posting, its company, the cleaned title
+    (`posting_titles.clean`), its contract and whether a word states it."""
+    finding = seen(finding)
+    # Jobs J25: the title without gender markers, board boilerplate and (J26) contract markers,
+    # the company it names when none is stated; the title as shown stays in the posting's text.
+    cleaned = posting_titles.clean(finding.title, finding.company, finding.location)
+    company = finding.company or cleaned.company or UNKNOWN_EMPLOYER
+    text = finding.text
+    shown = posting_titles.title_key(finding.title)
+    if cleaned.changed and f" {shown} " not in f" {posting_titles.title_key(text)} ":
+        text = f"{finding.title}\n\n{text}"
+    posting = Posting(
+        cleaned.title, finding.location, finding.url, finding.published_on or "", text
+    )
+    # Jobs J26: the contract markers the title lost still make the contract type.
+    given = getattr(finding, "contract", None)
+    contract = given or (
+        kind(f"{posting.title} {cleaned.contract}", posting.location, posting.url)
+        if cleaned.contract
+        else None
+    )
+    # Jobs J30: a source's CDI may be `kind`'s default (LinkedIn's, a board's), so a CDI counts
+    # as stated only when a word says it.
+    stated = (
+        (given is not None and given is not ContractType.CDI)
+        or bool(cleaned.contract)
+        or criteria_badge.stated_contract(posting.title, posting.location, posting.url) is not None
+    )
+    return posting, company, cleaned, contract, stated
+
+
 def _store_finding(
     db: Session, plan: Plan, source_id: str, source: str, finding: Any, delta: Stats,
-    now: datetime,
+    now: datetime, set_aside: str = "",
 ) -> None:  # fmt: skip
-    company = finding.company or UNKNOWN_EMPLOYER
-    posting = Posting(
-        finding.title, finding.location, finding.url, finding.published_on or "", finding.text
-    )
+    """Store one verified finding; with `set_aside` (the exclusion of the person's that set its
+    page aside before the store), only the page read of a posting kept from a card (J31)."""
+    finding = seen(finding)
+    posting, company, cleaned, contract, stated = _read_of(finding)
+    key = slugs.PostingKey.of(company, posting.title, posting.location, posting.url)
+    cross = posting_titles.cross_key(company, posting.title, posting.location)
+    today = now.astimezone(SWEEP_TZ).date()
+    list_url = getattr(finding, "list_url", None)
+    if set_aside:
+        job_id = plan.known.job_of(key) or plan.known.cross_job(cross, today)
+        if job_id is not None and list_url is None and job_id in plan.known.listed:
+            said = (
+                contract or kind(posting.title, posting.location, posting.url) if stated else None
+            )
+            _page_read(db, plan, job_id, (posting, company, said), source, now, delta, set_aside)
+            _badge_again(db, plan, job_id)
+        return
     delta.seen += 1
     delta.matched += 1
-    key = slugs.PostingKey.of(company, posting.title, posting.location, posting.url)
     for _ in range(2):
-        if plan.known.has(key):
+        if plan.known.has(key) or plan.known.cross_job(cross, today) is not None:
             break
         new = _new_job(
             plan,
@@ -1182,22 +1794,29 @@ def _store_finding(
             posting,
             source,
             now,
-            getattr(finding, "contract", None),
+            contract,
             getattr(finding, "work_mode", None),
+            stated,
+            list_url,
         )
         new.events[1]["data"]["discovery"] = {
             "source_id": source_id,
             "detail_read_at": finding.detail_read_at,
             "evidence": dict(finding.evidence),
+            "date": discovery_date(finding),
             "unknown": [
                 name
                 for name, value in (
-                    ("company", finding.company),
+                    ("company", finding.company or cleaned.company),
                     ("published_on", finding.published_on),
                     ("location", finding.location),
                 )
                 if not value
             ],
+            **({"title_shown": finding.title} if cleaned.changed else {}),
+            **({"company_from_title": True} if cleaned.company and not finding.company else {}),
+            **({"recruiter": True} if posting_titles.is_recruiter(company) else {}),
+            **({"listed": {"list_url": list_url}} if list_url else {}),
         }
         inserted = db.execute(
             pg_insert(Job).values(new.row).on_conflict_do_nothing().returning(Job.id)
@@ -1205,8 +1824,14 @@ def _store_finding(
         if inserted is not None:
             db.execute(sa.insert(JobEvent), new.events)
             plan.known.add(key, new.row["slug"], new.row["id"], source)
+            plan.known.add_cross(cross, new.row["id"], today)
             delta.new += 1
             delta.skipped_by_rule += new.rule is not None
+            delta.outside += bool(new.row["outside_criteria"])
+            if list_url:
+                plan.known.listed.add(new.row["id"])
+                plan.known.carded.add(new.row["id"])
+                delta.listed += 1
             return
         # Another request stored this address or took this slug meanwhile: learn the person's
         # rows in the way, then decide again (a duplicate, or a free slug).
@@ -1216,9 +1841,11 @@ def _store_finding(
             .where(sa.or_(Job.url == new.row["url"], Job.slug == new.row["slug"]))
         )
         for company_, title, location, url, slug, job_id, noted in rows:
-            plan.known.add(slugs.PostingKey.of(company_, title, location, url), slug, job_id, noted)
+            plan.known.add_stored(company_, title, location, url, slug, job_id, noted)
     delta.duplicates += 1
-    job_id = plan.known.job_of(key)
+    job_id = plan.known.job_of(key) or plan.known.cross_job(cross, today)
+    if job_id is not None and list_url:
+        plan.known.carded.add(job_id)
     joined = plan.known.note(job_id, source) if job_id is not None else None
     if joined is not None:
         db.execute(
@@ -1226,6 +1853,265 @@ def _store_finding(
             .where(Job.id == job_id, Job.user_id == plan.user_id)
             .values(source=joined, updated_at=Job.updated_at)
         )
+    if job_id is not None and list_url is None and job_id in plan.known.listed:
+        # Jobs J31: the page of a posting kept from a card was read: its text replaces the card's.
+        said = contract or kind(posting.title, posting.location, posting.url) if stated else None
+        _page_read(db, plan, job_id, (posting, company, said), source, now, delta)
+    if job_id is not None:
+        _badge_again(db, plan, job_id)
+
+
+def _page_read(
+    db: Session,
+    plan: Plan,
+    job_id: uuid.UUID,
+    page: tuple[Posting, str, ContractType | None],
+    source: str,
+    now: datetime,
+    delta: Stats,
+    excluded: str = "",
+) -> bool:
+    """Jobs J31: a posting kept from a card of a list whose own page a source read since: the
+    page's text replaces the card's, and its address the card's when it was found by the cross
+    board key (the page that opens is the one Apply needs); the posting is scored again (a fit
+    the person set stays) and read again by the posting reader, its date taken when it had
+    none, the contract the page states (`page`: the posting, its company, the contract only when
+    stated) taken when none was stated, the person's never apply rules read on the page's own
+    title and company as at any store, else the exclusion that set the page aside (`excluded`):
+    a posting still `found` is skipped with it as its note, and the mention removed, with a
+    `sweep` event naming the list. Its badge follows (`_badge_again`). Counted in `delta` when
+    it wrote (never for a row gone or whose page was read already), its skip by a rule too;
+    whether it wrote."""
+    plan.known.listed.discard(job_id)
+    posting, company, stated = page
+    job = db.execute(
+        sa.select(Job)
+        .where(Job.id == job_id, Job.user_id == plan.user_id)
+        .options(undefer(Job.posting_text))
+        .with_for_update()
+    ).scalar_one_or_none()
+    if job is None or job.list_url is None:
+        return False
+    read: dict[str, Any] = {"list_url": job.list_url}
+    was = job.url
+    if posting.url and posting.url != was and _moved(db, plan, job, posting.url):
+        read["url_was"] = was
+    # The steps are shared with the person's paste of the text (`service.set_listed_text`).
+    delta.skipped_by_rule += service.page_text(
+        db,
+        job,
+        posting.text[:POSTING_TEXT_MAX],
+        (JobEventKind.sweep, {"sweep_id": str(plan.sweep_id), "board": source, "page_read": read}),
+        now,
+        rule=next((r for r in plan.rules if r.matches(company, posting.title)), None),
+        excluded=excluded,
+        skills=plan.skills,
+        search=plan.search,
+        via="sweep",
+        published=published_date(posting.published),
+        stated=stated,
+    )
+    job.updated_at = now
+    db.flush()
+    delta.listed_read += 1
+    return True
+
+
+@dataclass(eq=False)
+class ListedPage:
+    """Jobs J36: what the app's read of the page of a posting kept from a card found, for that
+    posting (`job_id`, at the address it opened, `url`): `read` (the page's `finding`, with the
+    person's exclusion that set it aside, `excluded`), `gone` (the liveness `closed` finding
+    that closes it), else `unread` (with its `reason`: `walled` for a wall, a sign in, a check
+    or a request to slow down, else ""). Set by the store once it committed: what it did (`done`:
+    `read`, `closed`, `unread`, or "" when it left the posting as it was) and whether that
+    failed reading was the posting's last try (`given_up`, service.PAGE_TRIES_DAYS)."""
+
+    job_id: uuid.UUID
+    url: str
+    outcome: str
+    finding: Any = None
+    excluded: str = ""
+    closed: Any = None
+    reason: str = ""
+    done: str = ""
+    given_up: bool = False
+
+
+@dataclass(frozen=True)
+class Listed:
+    """A posting kept from a card whose page the app may read (J36)."""
+
+    id: uuid.UUID
+    url: str
+    title: str
+    company: str
+    location: str
+
+
+LISTED_MAX = 200  # the postings one website's reading of pages loads at once
+
+
+def _listed_rows(user_id: uuid.UUID, host: str) -> sa.Select[Any]:
+    """The person's postings kept from a card that a website (`host`, a source the store names)
+    found, still open to work on, not given up (service.given_up), and never closed by the app
+    (a posting the person reopened after the app closed it: her reopen stands); `_listed` keeps
+    those whose source names `host` exactly."""
+    from app.jobs import liveness_check
+
+    return sa.select(Job.id, Job.url, Job.title, Job.company, Job.location, Job.source).where(
+        Job.user_id == user_id,
+        Job.list_url.is_not(None),
+        Job.url.is_not(None),
+        Job.status.in_((JobStatus.found, JobStatus.shortlisted)),
+        Job.source.contains(host, autoescape=True),
+        Job.id.not_in(service.given_up(user_id)),
+        Job.id.not_in(liveness_check.closed_by_the_app(user_id)),
+    )
+
+
+LISTED_ROWS_AT_ONCE = 500  # the rows streamed at a time while the exact filters pick them
+
+
+def listed_key(day: date) -> Any:
+    """Jobs J36: a posting's place among the older ones on `day` (in SWEEP_TZ): the md5 of the
+    day and its id, the same all day long and another each day."""
+    return sa.func.md5(sa.func.concat(day.isoformat(), sa.cast(Job.id, sa.Text)))
+
+
+def _listed(row: Any, host: str, on_site: Callable[[str], bool]) -> bool:
+    """A row of `_listed_rows` the website's reading opens: its source names `host` (not only a
+    host that holds it) and its address is on the website's own hosts (`on_site`)."""
+    return host in noted_sources(row.source) and on_site(row.url)
+
+
+def listed_postings(
+    sessions: sessionmaker[Session],
+    user_id: uuid.UUID,
+    host: str,
+    on_site: Callable[[str], bool],
+    first: set[uuid.UUID],
+    day: date,
+) -> list[Listed]:
+    """Jobs J36: the postings a website's reading of pages tries (`_listed`), in order: those of
+    `first` (the jobs this search stored or found again from a card, Known.carded), then the
+    others, each group by `listed_key` of `day`, so the postings a reading holds at its end, which
+    are not stored, do not stand first again each day, those of this search (the likeliest to be
+    walled) included; at most LISTED_MAX of them."""
+    order: list[Any] = [sa.case((Job.id.in_(sorted(first)), 0), else_=1)] if first else []
+    statement = _listed_rows(user_id, host).order_by(*order, listed_key(day), Job.id)
+    picked: list[Listed] = []
+    with sessions() as db:
+        rows = db.execute(statement.execution_options(yield_per=LISTED_ROWS_AT_ONCE))
+        try:
+            for row in rows:
+                if _listed(row, host, on_site):
+                    picked.append(Listed(row.id, row.url, row.title, row.company, row.location))
+                    if len(picked) >= LISTED_MAX:
+                        break
+        finally:
+            rows.close()  # its server side cursor, left open by the break
+    return picked
+
+
+def listed_left(
+    sessions: sessionmaker[Session], user_id: uuid.UUID, host: str, on_site: Callable[[str], bool]
+) -> int:
+    """Jobs J36: how many of the person's postings kept from a card a website's reading of pages
+    would still try (`_listed`)."""
+    statement = _listed_rows(user_id, host).execution_options(yield_per=LISTED_ROWS_AT_ONCE)
+    with sessions() as db:
+        return sum(_listed(row, host, on_site) for row in db.execute(statement))
+
+
+def _listed_page(
+    db: Session, plan: Plan, source: str, page: ListedPage, delta: Stats, now: datetime
+) -> tuple[str, bool]:
+    """Jobs J36: store what the app's read of a page found; what it did (ListedPage.done) and
+    whether it was the posting's last try. A page that shows the posting is read as a search's
+    report of it (`_page_read`, its badge again); a gone page closes it as the liveness check
+    does (`liveness_check.store`, never a posting the app closed before); a failed reading is a
+    `sweep` event with service.PAGE_UNREAD, once a day. A posting whose page was read
+    meanwhile, whose address changed, or that the liveness rule leaves open is left as it is."""
+    from app.jobs import liveness_check
+
+    if page.outcome == "read":
+        posting, company, _cleaned, contract, stated = _read_of(page.finding)
+        said = contract or kind(posting.title, posting.location, posting.url) if stated else None
+        wrote = _page_read(
+            db, plan, page.job_id, (posting, company, said), source, now, delta, page.excluded
+        )
+        if wrote:
+            _badge_again(db, plan, page.job_id)
+        return ("read" if wrote else ""), False
+    job = service.lock_job(db, plan.user_id, page.job_id)
+    if job is None or job.list_url is None:
+        return "", False
+    if page.outcome == "gone":
+        moved = job.url == page.url and liveness_check.store(db, job, page.closed, now)["moved"]
+        return ("closed" if moved else ""), False
+    days = set(
+        db.scalars(
+            sa.select(service.unread_day()).where(
+                JobEvent.job_id == job.id,
+                JobEvent.user_id == plan.user_id,
+                JobEvent.kind == JobEventKind.sweep,
+                JobEvent.data.has_key(service.PAGE_UNREAD),
+            )
+        )
+    )
+    today = now.astimezone(SWEEP_TZ).date()
+    if today in days:
+        return "unread", False  # today's failed reading is written already
+    unread = {"list_url": job.list_url, "tries": len(days) + 1}
+    if page.reason:
+        unread["reason"] = page.reason
+    data = {"sweep_id": str(plan.sweep_id), "board": source, service.PAGE_UNREAD: unread}
+    service.add_event(db, job, JobEventKind.sweep, data, now)
+    return "unread", len(days) + 1 >= service.PAGE_TRIES_DAYS
+
+
+def _moved(db: Session, plan: Plan, job: Job, url: str) -> bool:
+    """Jobs J31: give a posting kept from a card the address of the page read for it, unless
+    another of the person's postings holds that address (the card's then stays)."""
+    try:
+        with db.begin_nested():
+            db.execute(
+                sa.update(Job)
+                .where(Job.id == job.id, Job.user_id == plan.user_id)
+                .values(url=url, updated_at=Job.updated_at)
+            )
+    except IntegrityError:
+        return False
+    plan.known.add_stored(job.company, job.title, job.location, url, job.slug, job.id, job.source)
+    return True
+
+
+def _badge_again(db: Session, plan: Plan, job_id: uuid.UUID) -> None:
+    """Jobs J30: a posting found again stays one row; its badge is computed again against this
+    sweep's criteria, and this sweep's search becomes its search. Its `updated_at` stays."""
+    row = db.execute(
+        sa.select(
+            Job.contract_type,
+            Job.contract_stated,
+            Job.work_mode,
+            Job.published_on,
+            Job.found_on,
+            Job.source,
+            Job.languages,
+        ).where(Job.id == job_id, Job.user_id == plan.user_id)
+    ).one_or_none()
+    if row is None:
+        return
+    db.execute(
+        sa.update(Job)
+        .where(Job.id == job_id, Job.user_id == plan.user_id)
+        .values(
+            outside_criteria=criteria_badge.codes(criteria_badge.facts_of(row), plan.criteria),
+            criteria_search_id=plan.criteria_search_id,
+            updated_at=Job.updated_at,
+        )
+    )
 
 
 class Commits:
@@ -1255,12 +2141,23 @@ class Commits:
         if not self._closed:
             self._admitted.add(source_id)
 
-    async def save(self, source_id: str, source: str, batch: Any) -> None:
-        """Store `batch` for the running source `source_id`; StoreRefusedError when it is not
-        admitted or the row refused it. A cancelled caller leaves the commit running."""
+    async def save(
+        self,
+        source_id: str,
+        source: str,
+        batch: Any,
+        set_aside: Sequence[tuple[Any, str]] = (),
+        listed: ListedPage | None = None,
+    ) -> None:
+        """Store `batch` (None for no finding) for the running source `source_id`, with the page
+        reads its exclusions set aside and the app's read of a page of a posting kept from a card
+        (`listed`, J36) (`commit_verified`); StoreRefusedError when it is not admitted or the
+        row refused it. A cancelled caller leaves the commit running."""
         if self._closed or source_id not in self._admitted:
             raise StoreRefusedError
-        task = asyncio.get_running_loop().create_task(self._commit(source_id, source, batch))
+        findings = () if batch is None else tuple(batch.findings)
+        commit = self._commit(source_id, source, findings, tuple(set_aside), listed)
+        task = asyncio.get_running_loop().create_task(commit)
         self._running[task] = source_id
         task.add_done_callback(self._ended)
         task.add_done_callback(_retrieved)  # a caller cancelled meanwhile never reads it
@@ -1270,8 +2167,17 @@ class Commits:
         self._running.pop(task, None)
         self._writes += 1
 
-    async def _commit(self, source_id: str, source: str, batch: Any) -> None:
+    async def _commit(
+        self,
+        source_id: str,
+        source: str,
+        findings: tuple[Any, ...],
+        set_aside: tuple[tuple[Any, str], ...],
+        listed: ListedPage | None = None,
+    ) -> None:
         async with self._lock:
+            if not findings and listed is None and not self.plan.known.listed:
+                return  # set aside only, and no posting waits for its page: nothing to write
             # Taken under the lock: the Known the commit before published, and every source's
             # counters as they are now.
             snapshot = self.stats.copy()
@@ -1279,7 +2185,7 @@ class Commits:
             try:
                 delta = await asyncio.to_thread(
                     commit_verified, self.sessions, self.plan, known, snapshot, source_id,
-                    source, batch.findings, self.clock(),
+                    source, findings, self.clock(), set_aside, listed,
                 )  # fmt: skip
             except Exception:
                 await self._recover(source_id)
@@ -1289,7 +2195,7 @@ class Commits:
             if self.unsettled:
                 return  # the run let go of the row: nothing more is published
             vars(self.plan.known).update(vars(known))
-            _counted(self.stats, source_id, delta, len(batch.findings))
+            _counted(self.stats, source_id, delta, len(findings))
 
     async def _recover(self, source_id: str) -> None:
         """The failed commit may have landed: take the row's counts and the person's list as
@@ -1305,6 +2211,7 @@ class Commits:
             return
         if self.unsettled:
             return
+        known.carded |= self.plan.known.carded  # J36: an order only, kept from this run
         for name, value in counters.items():
             setattr(self.stats, name, max(getattr(self.stats, name), value))
         for entry in self.stats.sources:
@@ -1415,22 +2322,63 @@ def _log_due(user_id: uuid.UUID, now: datetime) -> bool:
 class DueSweep:
     user_id: uuid.UUID
     slot: schedule.Slot
+    # The saved search the slot is of (jobs J32), None for the main search; its slot key holds it.
+    saved_search_id: uuid.UUID | None = None
 
 
 def slot_taken(db: Session, user_id: uuid.UUID, key: str) -> bool:
-    """Whether the user already has a sweep for this schedule slot (whatever its status)."""
-    return bool(
-        db.execute(
-            sa.select(sa.literal(True))
-            .select_from(Sweep)
-            .where(
-                Sweep.user_id == user_id,
-                Sweep.trigger == SweepTrigger.schedule,
-                Sweep.stats["schedule_slot"].astext == key,
-            )
-            .limit(1)
-        ).scalar()
+    """Whether the user already has a sweep for this schedule slot (whatever its status), or a
+    request in the line that holds it, waiting or taken back (jobs J32)."""
+    swept = (
+        sa.select(sa.literal(True))
+        .select_from(Sweep)
+        .where(
+            Sweep.user_id == user_id,
+            Sweep.trigger == SweepTrigger.schedule,
+            Sweep.stats["schedule_slot"].astext == key,
+        )
     )
+    waiting = sa.select(sa.literal(True)).where(
+        SweepRequest.user_id == user_id, SweepRequest.schedule_slot == key
+    )
+    return bool(db.execute(swept.union_all(waiting).limit(1)).scalar())
+
+
+def _saved_scheduled(db: Session) -> dict[uuid.UUID, list[SavedSearch]]:
+    """The saved searches whose schedule is on, per person."""
+    rows = db.execute(
+        sa.select(SavedSearch)
+        .where(SavedSearch.schedule["enabled"].as_boolean().is_(True))
+        .order_by(SavedSearch.created_at, SavedSearch.id)
+    ).scalars()
+    found: dict[uuid.UUID, list[SavedSearch]] = {}
+    for row in rows:
+        found.setdefault(row.user_id, []).append(row)
+    return found
+
+
+def _saved_due(
+    person: dict[str, Any] | None,
+    rows: Sequence[SavedSearch],
+    timezone: str,
+    now: datetime,
+    window: timedelta,
+) -> list[tuple[schedule.Slot, uuid.UUID]]:
+    """The due slots of the person's scheduled saved searches that have something to read, in
+    the person's time zone, each keyed by its search (`schedule.of_search`)."""
+    found = []
+    for row in rows:
+        try:
+            merged = SearchSection.model_validate(searches.merged(person, row.criteria))
+        except ValueError:
+            continue
+        if not has_sources(merged):
+            continue
+        plan = searches.schedule_of(row).of(timezone)
+        found.extend(
+            (schedule.of_search(slot, row.id), row.id) for slot in schedule.due(plan, now, window)
+        )
+    return found
 
 
 def scheduled_due(
@@ -1438,26 +2386,27 @@ def scheduled_due(
 ) -> list[DueSweep]:
     """Every (user, slot) the tick at `now` must start (module docstring), oldest slot first:
     active users whose schedule is enabled, with a ticked website, for slots in the window
-    that have no sweep yet. A disabled schedule, a section that does not validate, an inactive
-    user or a user without a ticked website never appears; a section that does not validate
-    while its stored schedule is on is logged (the user id, never the contents) at most once
-    per user per INVALID_LOG_EVERY in this process, since the user expects sweeps that cannot
-    run until the Search tab is saved again."""
+    that have no sweep yet, and the same for each of their scheduled saved searches (jobs J32),
+    in the person's time zone. A disabled schedule, a section that does not validate, an
+    inactive user or a user without a ticked website never appears; a section that does not
+    validate while its stored schedule is on is logged (the user id, never the contents) at most
+    once per user per INVALID_LOG_EVERY in this process, since the user expects sweeps that
+    cannot run until the Search tab is saved again."""
     rows = db.execute(
         sa.select(Profile.user_id, Profile.sections)
         .join(User, User.id == Profile.user_id)
         .where(User.is_active.is_(True))
         .order_by(Profile.user_id)
     ).all()
+    saved = _saved_scheduled(db)
     found = []
     for user_id, sections in rows:
         raw = (sections or {}).get("search")
-        if not isinstance(raw, dict):
-            continue
+        person = raw if isinstance(raw, dict) else None
         try:
-            search = SearchSection.model_validate(raw)
+            search = SearchSection.model_validate(raw) if person is not None else None
         except ValueError:
-            stored = raw.get("sweep_schedule")
+            stored = person.get("sweep_schedule") if person else None
             if (
                 isinstance(stored, dict)
                 and stored.get("enabled") is True
@@ -1469,24 +2418,42 @@ def scheduled_due(
                     extra={"user_id": str(user_id)},
                 )
             continue
-        if not search.sweep_schedule.enabled or not has_sources(search):
-            continue
-        for slot in schedule.due(search.sweep_schedule, now, window):
-            if not slot_taken(db, user_id, slot.key):
-                found.append(DueSweep(user_id=user_id, slot=slot))
-    return sorted(found, key=lambda item: (item.slot.at, str(item.user_id)))
+        timezone = schedule_of(search).timezone
+        slots: list[tuple[schedule.Slot, uuid.UUID | None]] = []
+        if search is not None and search.sweep_schedule.enabled and has_sources(search):
+            slots.extend((slot, None) for slot in schedule.due(search.sweep_schedule, now, window))
+        slots.extend(_saved_due(person, saved.get(user_id, []), timezone, now, window))
+        found.extend(
+            DueSweep(user_id=user_id, slot=slot, saved_search_id=saved_id)
+            for slot, saved_id in slots
+            if not slot_taken(db, user_id, slot.key)
+        )
+    return sorted(found, key=lambda item: (item.slot.at, str(item.user_id), item.slot.key))
 
 
 def start_scheduled(db: Session, due: DueSweep, now: datetime) -> Sweep | None:
-    """The `schedule` sweep of one slot, or None when the slot already has one. The check and
-    the insert run under a transaction-level advisory lock on (user, slot), so two workers or
-    two ticks can never both start it. Raises service.SweepRunningError when the user has a
-    sweep running (the slot is then left for a later tick of the window); the caller commits."""
+    """The `schedule` sweep of one slot, or None when the slot already has one, when its saved
+    search is gone, or when the person has a sweep running: the slot then waits in the line as a
+    request (jobs J32), never lost. The check and the insert run under a transaction-level
+    advisory lock on (user, slot), the slot key holding the search, so two workers or two ticks
+    can never both start it, and two searches due at the same minute both fire. The caller
+    commits."""
     key = f"sweep-slot:{due.user_id}:{due.slot.key}"
     db.execute(sa.select(sa.func.pg_advisory_xact_lock(sa.func.hashtextextended(key, 0))))
     if slot_taken(db, due.user_id, due.slot.key):
         return None
-    row = start(db, due.user_id, SweepTrigger.schedule, now)
+    saved = None
+    if due.saved_search_id is not None:
+        saved = searches.get(db, due.user_id, due.saved_search_id)
+        if saved is None:
+            return None
+    try:
+        row = start(db, due.user_id, SweepTrigger.schedule, now, saved=saved)
+    except service.SweepRunningError:
+        searches.add_request(
+            db, due.user_id, due.saved_search_id, SweepTrigger.schedule, now, due.slot.key
+        )
+        return None
     row.stats = {**row.stats, "schedule_slot": due.slot.key}
     db.flush()
     return row
@@ -1501,23 +2468,66 @@ def start(
     user_id: uuid.UUID,
     trigger: SweepTrigger,
     now: datetime,
+    started_by: str | None = None,
+    saved: SavedSearch | None = None,
 ) -> Sweep:
-    """A new running sweep for the user, after failing a stale one of theirs. Raises
-    service.SweepRunningError when one is running; the caller commits."""
+    """A new running sweep for the user, of `saved` or of the main search, after failing a stale
+    one of theirs. Raises service.SweepRunningError when one is running; the caller commits."""
     profile = db.execute(
         sa.select(Profile).where(Profile.user_id == user_id).with_for_update()
     ).scalar_one_or_none()
     reap_stale(db, now, user_id)
     row = service.start_sweep(db, user_id, trigger, now)
-    scope = freeze_scope(profile, trigger, now)
+    scope = freeze_scope(profile, trigger, now, saved)
+    if started_by:
+        scope["started_by"] = started_by
     row.stats = {**row.stats, "search_scope": scope, "sources": initial_sources(scope)}
+    row.saved_search_id = saved.id if saved is not None else None
     db.flush()
+    return row
+
+
+def start_next(db: Session, user_id: uuid.UUID, now: datetime) -> Sweep | None:
+    """The person's oldest request in the line started (jobs J32), or None when a sweep runs,
+    none waits or the account is disabled. A request that holds a schedule slot starts as that
+    slot's sweep. A search that lost its websites or no longer validates still starts, and its
+    claim fails it with the reason, so the history says why and the line goes on. The caller
+    commits."""
+    db.execute(sa.select(Profile.user_id).where(Profile.user_id == user_id).with_for_update())
+    if not db.execute(sa.select(User.is_active).where(User.id == user_id)).scalar():
+        return None
+    reap_stale(db, now, user_id)
+    if service.running_sweep(db, user_id) is not None:
+        return None
+    request = db.execute(
+        sa.select(SweepRequest)
+        .where(SweepRequest.user_id == user_id, searches.WAITS)
+        .order_by(SweepRequest.position)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    ).scalar_one_or_none()
+    if request is None:
+        return None
+    saved = None
+    if request.saved_search_id is not None:
+        saved = searches.get(db, user_id, request.saved_search_id)
+    trigger, slot = request.trigger, request.schedule_slot
+    db.delete(request)
+    db.flush()
+    if request.saved_search_id is not None and saved is None:
+        return None  # its search is gone (a delete cascades to it): the next end or tick goes on
+    row = start(db, user_id, trigger, now, saved=saved)
+    if slot is not None:
+        row.stats = {**row.stats, "schedule_slot": slot}
+        db.flush()
     return row
 
 
 BeginOutcome = Literal[
     "started",
     "running",
+    "queued",
+    "not_found",
     "no_websites",
     "search_invalid",
     "queue_down",
@@ -1528,12 +2538,14 @@ BeginOutcome = Literal[
 @dataclass(frozen=True)
 class Begun[T]:
     """What `begin` did. `sweep_id` is the new sweep (started) or the one already running
-    (running), None otherwise; `view` is the caller's view of the new sweep, read before its
-    commit."""
+    (running, queued), None otherwise; `view` is the caller's view of the new sweep, read before
+    its commit; `request_id` and `place` the request in the line (queued)."""
 
     outcome: BeginOutcome
     sweep_id: uuid.UUID | None = None
     view: T | None = None
+    request_id: uuid.UUID | None = None
+    place: int | None = None
 
 
 def _insert[T](
@@ -1542,6 +2554,9 @@ def _insert[T](
     now: datetime,
     view: Callable[[Sweep], T],
     profile_revision: int | None = None,
+    started_by: str | None = None,
+    saved_search_id: uuid.UUID | None = None,
+    line: bool = False,
 ) -> Begun[T]:
     with sessions() as db:
         profile = db.execute(
@@ -1551,21 +2566,40 @@ def _insert[T](
             profile.revision if profile else 0
         ):
             return Begun("revision_conflict")
+        saved = None
+        if saved_search_id is not None:
+            saved = searches.get(db, user_id, saved_search_id)
+            if saved is None:
+                return Begun("not_found")
         try:
-            search = load_search(db, user_id)
+            search = load_search(db, user_id, saved)
         except InvalidSearchError:
             return Begun("search_invalid")
         if not has_sources(search):
             return Begun("no_websites")
         try:
-            row = start(db, user_id, SweepTrigger.manual, now)
+            row = start(db, user_id, SweepTrigger.manual, now, started_by, saved)
             begun = Begun("started", row.id, view(row))
             db.commit()
         except service.SweepRunningError:
+            if line:
+                # The profile row stays locked: the line's start (start_next) waits for this.
+                running = service.running_sweep(db, user_id)
+                request = searches.add_request(
+                    db, user_id, saved_search_id, SweepTrigger.manual, now
+                )
+                place = searches.place_of(searches.waiting(db, user_id), request.id)
+                begun = Begun(
+                    "queued", running.id if running else None, request_id=request.id, place=place
+                )
+                db.commit()
+                return begun
             db.rollback()
             running = service.running_sweep(db, user_id)
             if running is None:  # finished between the insert and this read
-                return _insert(sessions, user_id, now, view, profile_revision)
+                return _insert(
+                    sessions, user_id, now, view, profile_revision, started_by, saved_search_id
+                )
             return Begun("running", running.id)
     return begun
 
@@ -1577,13 +2611,19 @@ async def begin[T](
     now: datetime,
     view: Callable[[Sweep], T],
     profile_revision: int | None = None,
+    started_by: str | None = None,
+    saved_search_id: uuid.UUID | None = None,
+    line: bool = False,
 ) -> Begun[T]:
-    """Start a sweep by hand and queue it for the worker: the one start of POST /api/jobs/sweeps
-    and of the first login wizard's Start (opportunities O5). No sweep without an enabled
-    website (`no_websites`), or with a
-    search section that no longer validates; the running one when the user has one; a queue
-    that is down fails the new sweep at once, so it never blocks the next try."""
-    begun = await asyncio.to_thread(_insert, sessions, user_id, now, view, profile_revision)
+    """Start a sweep by hand and queue it for the worker: the one start of POST /api/jobs/sweeps,
+    of the first login wizard's Start (opportunities O5) and of a search's Run (jobs J32, of
+    `saved_search_id` or of the main search). No sweep without an enabled website
+    (`no_websites`), or with a search section that no longer validates; the running one when the
+    user has one, or with `line` a request in the line (`queued`); a queue that is down fails the
+    new sweep at once, so it never blocks the next try."""
+    begun = await asyncio.to_thread(
+        _insert, sessions, user_id, now, view, profile_revision, started_by, saved_search_id, line
+    )
     if begun.outcome != "started" or begun.sweep_id is None:
         return begun
     try:
@@ -1612,19 +2652,10 @@ def sweeps_of(db: Session, user_id: uuid.UUID, limit: int) -> Sequence[Sweep]:
 
 def new_jobs(db: Session, user_id: uuid.UUID, sweep_id: uuid.UUID, limit: int) -> list[Job]:
     """The jobs a sweep added (by their `sweep` event), best fit first."""
-    ids = (
-        sa.select(JobEvent.job_id)
-        .where(
-            JobEvent.user_id == user_id,
-            JobEvent.kind == JobEventKind.sweep,
-            JobEvent.data["sweep_id"].astext == str(sweep_id),
-        )
-        .scalar_subquery()
-    )
     return list(
         db.execute(
             service.jobs_of(user_id)
-            .where(Job.id.in_(ids))
+            .where(Job.id.in_(service.added_by(user_id, sweep_id)))
             .order_by(sa.func.coalesce(Job.fit, -1).desc(), Job.company, Job.title)
             .limit(limit)
         ).scalars()

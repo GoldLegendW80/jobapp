@@ -1,14 +1,14 @@
 import { lazy } from "react";
-import { Navigate, Outlet, type RouteObject } from "react-router";
+import { Navigate, type RouteObject } from "react-router";
 
 import { AppShell } from "@/app/layouts/app-shell";
 import { NotFoundPage } from "@/components/blocks/not-found-page";
-import { OnboardingGate } from "@/components/shared/onboarding/onboarding-gate";
 import {
   PublicOnly,
   RequireAdmin,
   RequireAuth,
 } from "@/features/auth/components/guards";
+import { RequireSetup } from "@/features/onboarding/components/require-setup";
 import { RootLayout } from "@/app/root-layout";
 
 // Each page is its own chunk, loaded the first time its route opens (web/ARCHITECTURE.md).
@@ -37,14 +37,19 @@ const AdminUsersPage = lazy(() =>
     default: m.AdminUsersPage,
   })),
 );
-const RunPage = lazy(() =>
-  import("@/features/agents/pages/runs-page").then((m) => ({
-    default: m.RunPage,
+const ActivityPage = lazy(() =>
+  import("@/features/agents/pages/activity-page").then((m) => ({
+    default: m.ActivityPage,
   })),
 );
-const RunsPage = lazy(() =>
-  import("@/features/agents/pages/runs-page").then((m) => ({
-    default: m.RunsPage,
+const WorkflowRunPage = lazy(() =>
+  import("@/features/agents/pages/workflow-run-page").then((m) => ({
+    default: m.WorkflowRunPage,
+  })),
+);
+const RunRedirect = lazy(() =>
+  import("@/features/agents/pages/run-redirect").then((m) => ({
+    default: m.RunRedirect,
   })),
 );
 const QueuePage = lazy(() =>
@@ -137,6 +142,11 @@ const WelcomePage = lazy(() =>
     default: m.WelcomePage,
   })),
 );
+const OverviewPage = lazy(() =>
+  import("@/features/overview/pages/overview-page").then((m) => ({
+    default: m.OverviewPage,
+  })),
+);
 const ProfilePage = lazy(() =>
   import("@/features/profile/pages/profile-page").then((m) => ({
     default: m.ProfilePage,
@@ -152,10 +162,10 @@ const CvPage = lazy(() =>
  * Every route of the app. Public: /, /privacy, /terms, /login, /invite/:token, /reset/:token.
  * Everything else sits behind RequireAuth, so an unknown path asks for a session before it says
  * "not found". /privacy and /terms make no api call at all; / checks the session once, to send a
- * signed in visitor to /jobs.
+ * signed in visitor to /overview, the home after sign in.
  * The shared providers and the scroll position are RootLayout's (root-layout.tsx).
- * The onboarding gate sits inside the shell: while it checks, the header and the footer show
- * around a skeleton.
+ * RequireSetup holds a person who must finish the wizard on /welcome, which has its own frame
+ * outside the shell: nothing leads out of it but Sign out.
  */
 export const routes: RouteObject[] = [
   {
@@ -177,17 +187,15 @@ export const routes: RouteObject[] = [
       {
         element: (
           <RequireAuth>
-            <AppShell />
+            <RequireSetup />
           </RequireAuth>
         ),
         children: [
+          { path: "welcome", element: <WelcomePage /> },
           {
-            element: (
-              <OnboardingGate>
-                <Outlet />
-              </OnboardingGate>
-            ),
+            element: <AppShell />,
             children: [
+              { path: "overview", element: <OverviewPage /> },
               { path: "jobs", element: <JobsPage /> },
               { path: "jobs/map", element: <JobsMapPage /> },
               { path: "jobs/insights", element: <InsightsPage /> },
@@ -198,7 +206,6 @@ export const routes: RouteObject[] = [
               },
               { path: "jobs/:id/interview", element: <InterviewPrepPage /> },
               { path: "discover", element: <DeckPage /> },
-              { path: "welcome", element: <WelcomePage /> },
               { path: "documents/templates", element: <TemplatesPage /> },
               { path: "site-profiles/:id", element: <SiteProfileRunPage /> },
               {
@@ -220,8 +227,11 @@ export const routes: RouteObject[] = [
               },
               { path: "profile/cv/:id", element: <CvPage /> },
               { path: "profile/fill", element: <FillPage /> },
-              { path: "runs", element: <RunsPage /> },
-              { path: "runs/:id", element: <RunPage /> },
+              { path: "activity", element: <ActivityPage /> },
+              { path: "activity/runs/:id", element: <WorkflowRunPage /> },
+              { path: "activity/:workflow", element: <ActivityPage /> },
+              { path: "runs", element: <Navigate to="/activity" replace /> },
+              { path: "runs/:id", element: <RunRedirect /> },
               { path: "applications", element: <QueuePage /> },
               { path: "settings/search", element: <SearchSettingsPage /> },
               {

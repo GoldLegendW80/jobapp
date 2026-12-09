@@ -11,6 +11,7 @@ import type {
   Approval,
   ApprovalDocument,
 } from "../api/apply-api";
+import { waitStatusLine } from "./agent-wait";
 
 export const APPLY_POLL_MS = 1500;
 
@@ -109,6 +110,14 @@ const FAILURES: Record<string, string> = {
   interrupted: "it was interrupted",
   internal_error: "something went wrong on our side",
   form_changed: "the form changed while it was being filled",
+  code_shown: "the code you gave showed again, so the assistant stopped",
+  // A38: a browser lost under the assistant, after the retries when nothing was sent.
+  lease_ended: "the browser stopped working during it",
+  unavailable: "the browser could not be reached",
+  navigation_failed: "a page of the site did not load",
+  navigation_timeout: "a page of the site took too long to load",
+  anthropic_busy:
+    "Anthropic was busy or rate limiting your credential each time the assistant tried, so try again in a few minutes",
 };
 
 const BLOCKED_BY_RULE =
@@ -123,13 +132,34 @@ const BLOCKED: Record<string, string> = {
 };
 
 /**
- * What a queued application waits for: the api names it in `needs` while it waits. Apply on a
- * posting without documents asks them first (owner, 2026-11-05: "Apply with no documents writes
- * them and then sends"); nothing is written before the documents consent and a credential.
+ * A26: what the line of the person's own applications for the browser says, by its place, which
+ * only the queue serves: the job page says the turn without it.
  */
-function waitingLine(needs: string | null, mode?: string): string {
-  if (needs === "documents:consent") {
-    return "Waiting for your CV and letter to be written. Confirm what is sent to the writer in Your CVs, on your profile, first: nothing is written before.";
+function lineSentence(place: number | null | undefined): string {
+  if (!place)
+    return "Your documents are ready. Waiting for its turn of the browser.";
+  if (place === 1)
+    return "Your documents are ready. It goes to the browser next.";
+  if (place === 2)
+    return "Your documents are ready. Waiting for the browser: another of your applications goes first.";
+  return `Your documents are ready. Waiting for the browser: ${place - 1} of your applications go first.`;
+}
+
+/**
+ * What a queued application waits for: the api names it in `needs` while it waits, and the tick
+ * keeps it true for every queued application (A26), with its `place` in line on the queue. Apply
+ * on a posting without documents asks them first (owner, 2026-11-05: "Apply with no documents
+ * writes them and then sends"); nothing is written before a credential is saved.
+ */
+function waitingLine(
+  needs: string | null,
+  mode?: string,
+  place?: number | null,
+  code?: string | null,
+): string {
+  if (needs === "browser_line") return lineSentence(place);
+  if (needs === "browser_yours") {
+    return "Your documents are ready. The browser is with another of your applications, which waits for you: this one goes on after it.";
   }
   if (needs === "documents:credential") {
     return "Waiting for your CV and letter to be written. Add a model credential in your account first.";
@@ -138,6 +168,9 @@ function waitingLine(needs: string | null, mode?: string): string {
     return mode === "direct"
       ? "Writing your CV and letter, then sending. The form is filled and sent once they are ready."
       : "Waiting for your CV and letter to be written. The form is filled once they are ready.";
+  }
+  if (needs === "retry" && code === "anthropic_busy") {
+    return "Anthropic is busy or rate limiting your credential, so the assistant tries again by itself in a few minutes. Nothing was sent.";
   }
   if (needs === "retry") {
     return "The last attempt did not finish, so the assistant tries again later by itself. Nothing was sent.";
@@ -170,12 +203,17 @@ const DIRECT_LINES: Record<string, string> = {
   submitted: "Sent. Below is what the assistant sent.",
 };
 
+/** The code of the person's own Cancel (api/app/apply/gate.py, A24). */
+const CANCELLED_BY_YOU = "cancelled_by_person";
+/** A24: the Cancel reached the run after the assistant read the site's confirmation (applier.py). */
+const SENT_BEFORE_CANCEL = "sent_before_cancel";
+
 /**
  * The status line under the section's title. `reviewAgent`: Review first filled by the apply
  * agent, whose one approval is Confirm and send (A20), so its line says confirm, not approve.
  */
 export function statusLine(
-  application: Application | null | undefined,
+  application: (Application & { place?: number | null }) | null | undefined,
   reviewAgent = false,
 ) {
   if (!application) return "No application yet.";
@@ -187,11 +225,23 @@ export function statusLine(
     return "Your browser closed before the app saw the site's confirmation. Nothing is recorded as sent yet.";
   if (application.mode === "manual" && application.state in MANUAL_LINES)
     return MANUAL_LINES[application.state];
+  if (
+    application.state === "submitted" &&
+    application.error_code === SENT_BEFORE_CANCEL
+  )
+    return "Applied: your Cancel came after the site had already confirmed it.";
+  const wait = waitStatusLine(application);
+  if (wait) return wait;
   if (application.mode === "direct" && application.state in DIRECT_LINES)
     return DIRECT_LINES[application.state];
   switch (application.state) {
     case "queued":
-      return waitingLine(application.needs, application.mode);
+      return waitingLine(
+        application.needs,
+        application.mode,
+        application.place,
+        application.error_code,
+      );
     case "filling":
       return "Filling the form. You can leave this page: the fill goes on, and you will find the result here.";
     case "needs_person": {
@@ -202,7 +252,7 @@ export function statusLine(
     }
     case "ready":
       if (application.mode === "full_auto")
-        return "Full auto: filled. The app checks it now, then holds it so you can cancel.";
+        return "Full auto: filled. The app checks it now, then sends it. You can cancel until it is sent.";
       return reviewAgent
         ? "Filled and waiting for you to confirm. Nothing is sent until you click Confirm and send."
         : "Filled and waiting for your approval. Nothing is sent until you approve.";
@@ -210,14 +260,20 @@ export function statusLine(
     case "submitting":
       return "Approved. The form is filled again with exactly the answers you approved, then submitted.";
     case "held":
-      return "Full auto: your Like approved it. It is held so you can cancel, then checked once more and submitted.";
+      return "Full auto: your Like approved it. It is checked once more and submitted now. You can cancel until it is sent.";
     case "submitted":
       return "Applied. The form was submitted.";
     case "submit_unknown":
-      return "We could not confirm this application. Look for a confirmation mail or on the site.";
+      return application.error_code === CANCELLED_BY_YOU
+        ? "You stopped it after a send button had been clicked. Check the site or your mail."
+        : "We could not confirm this application. Look for a confirmation mail or on the site.";
     case "refused_by_site":
       return "The site showed errors after the click, so it did not accept the application. Check the screenshot, then try again.";
     case "cancelled":
+      if (application.error_code === CANCELLED_BY_YOU)
+        return "Cancelled by you. Nothing was sent.";
+      if (application.error_code === "not_sent")
+        return "You said it was not sent, so it ended. The app does not send it again by itself: apply again if you want to.";
       return "The last application was cancelled. Nothing was sent.";
     case "failed": {
       const why = FAILURES[application.error_code ?? ""];
@@ -228,7 +284,7 @@ export function statusLine(
     case "posting_closed":
       return "The site says this posting is closed. Nothing was sent.";
     case "rehearsed":
-      return "A rehearsal ran: the form was filled and checked. Nothing was sent.";
+      return "The form was filled and checked, and nothing was sent.";
     default:
       return "This application is in a state this page does not know. Nothing more can be done here.";
   }
@@ -239,8 +295,8 @@ export function statusLine(
 /**
  * Why a form the app would have sent by itself (one click Apply, Full auto) waits for the person:
  * the api hands it to review (`mode` review, state `ready`) with the reason in `error_code`. The
- * api's sentences (api/app/apply direct.py, full_auto.py, model_check.py, caps.py, gate.py), said
- * for the job page. A code this page does not know is said in words, never shown raw.
+ * api's sentences (api/app/apply direct.py, full_auto.py, model_check.py, caps.py, gate.py,
+ * resend.py), said for the job page. A code this page does not know is said in words, never shown raw.
  */
 const REVIEW_REASONS: Record<string, string> = {
   email_review:
@@ -291,6 +347,8 @@ const REVIEW_REASONS: Record<string, string> = {
     "LinkedIn's limit of applications in 24 hours is reached, so it waits for you.",
   below_min_fit:
     "This posting's fit is below your threshold for Full auto, so it waits for you.",
+  outside_criteria:
+    "This posting is outside the criteria of your search, so it waits for you.",
   unsupported_source:
     "Full auto does not apply on this site yet, so it waits for you.",
   full_auto_off:
@@ -298,6 +356,14 @@ const REVIEW_REASONS: Record<string, string> = {
   full_auto_company:
     "Full auto already applied to this company recently, so it waits for you.",
   form_changed: "The form changed since it was filled, so it waits for you.",
+  resend_expired:
+    "The document check that stopped this application is gone, but your Like or your click on Apply is more than 7 days old, so it waits for your approval.",
+  resend_changed:
+    "The document check that stopped this application is gone, but its answers or your documents changed since your Like or your click on Apply, so it waits for your approval.",
+  resend_full_auto_off:
+    "The document check that stopped this application is gone, but Full auto was turned off after this Like, so it waits for your approval.",
+  resend_used:
+    "The document check that stopped this application is gone, but your Like or your click on Apply was already used, so it waits for your approval.",
 };
 
 export const OTHER_REVIEW_REASON =
@@ -433,7 +499,7 @@ const EVENTS: Record<string, string> = {
   decision: "Your approval checked",
   click: "Submit clicked",
   cancelled: "Cancelled",
-  rehearsed: "Rehearsal done",
+  rehearsed: "Filled, not sent",
   refused: "Refused",
   retry: "Back to your approval",
   person_confirmed: "You confirmed it was submitted",
@@ -441,6 +507,14 @@ const EVENTS: Record<string, string> = {
   submit_stopped: "Submit stopped before the click",
   screenshot_failed: "A screenshot could not be taken",
   ended: "Run ended",
+  back_to_auto:
+    "Back to sending by itself: the document check that stopped it is gone",
+  kept_for_approval:
+    "Kept for your approval: it cannot send by itself any more",
+  agent_full_auto:
+    "Handed to the assistant, which fills the form for Full auto",
+  assistant_kept:
+    "Left for you: the assistant does not send this one by itself",
 };
 
 export function eventLine(event: ApplicationEvent): string {

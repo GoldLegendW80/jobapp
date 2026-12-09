@@ -14,7 +14,7 @@ const meta = {
       story: { inline: false, height: "360px" },
       description: {
         component:
-          "The second click of every decision on an application that cannot be taken back: Reject, Cancel, It was submitted, Try again. In Your application, the review queue and the Full auto hold.",
+          "The second click of every decision on an application that cannot be taken back: Reject, Cancel, It was sent, Try again. In Your application, the review queue and the Full auto hold.",
       },
     },
   },
@@ -47,7 +47,7 @@ export const CancelDuringTheHold: Story = {
     ask: {
       title: "Cancel this application?",
       sentence:
-        "The hold stops and nothing is sent. If the app already started submitting, it is too late and the page says so.",
+        "Nothing is sent if the app has not started submitting. If it already started, your Cancel stops it, but the site may already have the application.",
       confirm: "Cancel the application",
     },
   },

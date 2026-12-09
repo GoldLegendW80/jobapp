@@ -24,6 +24,14 @@ export const applicationSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   submitted_at: z.string().nullable(),
+  // A30: what the run of a `submit_unknown` recorded of its send (api send_doubt), on the detail
+  // and the queue's items; the page matches no sentence. `send_case_arm` names that run: the one
+  // click sends it back, and the api refuses it once another run ended.
+  send_case: z.string().nullable().optional(),
+  send_case_arm: z.number().int().nullable().optional(),
+  // A37: a Review first application left on `submit_not_designated` with nothing filled: the api
+  // offers "Let the assistant apply" (api apply/assistant.py), and the page asks nothing else.
+  offers_assistant: z.boolean().optional(),
 });
 export type Application = z.infer<typeof applicationSchema>;
 
@@ -42,16 +50,36 @@ const eventSchema = z.object({
 });
 export type ApplicationEvent = z.infer<typeof eventSchema>;
 
-// One click Apply's open question (A19): a fixed sentence with the field's label and the host.
+// One click Apply's open question (A19): a fixed sentence with the field's label and the host,
+// `kind` fact or action. A25: the apply agent's ask (`said_by` assistant), its sentence the
+// assistant's own words, `kind` what it asks for, `until` the end of the wait, `live` while the
+// run waits.
 const questionSchema = z.object({
   sentence: z.string(),
   label: z.string(),
   host: z.string(),
-  kind: z.enum(["fact", "action"]),
+  kind: z.string(),
   // Asked after a control that may have sent the form: the answer is a Try again.
   after_send: z.boolean().optional(),
+  said_by: z.string().optional(),
+  until: z.string().nullable().optional(),
+  live: z.boolean().optional(),
 });
 export type Question = z.infer<typeof questionSchema>;
+
+// A25: the asks of the application's runs, the person's answers and messages, in order, with who
+// said each. A code given is a fixed line of the api, never the code.
+const chatLineSchema = z.object({
+  at: z.string().nullable(),
+  who: z.string(),
+  kind: z.string(),
+  text: z.string(),
+  // How an ask ended: answer, browser, person_late, run_ended, interrupted or cancelled.
+  end: z.string().nullable().optional(),
+  // A person's message: whether the run has read it (with the answer of a tool call).
+  read: z.boolean().nullable().optional(),
+});
+export type ChatLine = z.infer<typeof chatLineSchema>;
 
 // Review first with the apply agent (A20): every field it filled, by step, as its acts recorded.
 const filledFieldSchema = z.object({
@@ -82,6 +110,7 @@ const detailSchema = applicationSchema.extend({
   chosen: z.array(chosenSchema).optional(),
   summary: z.string().nullable().optional(),
   question: questionSchema.nullable().optional(),
+  chat: z.array(chatLineSchema).optional(),
   // One click Apply's agent may have sent it: Try again runs the agent once more.
   agent: z.boolean().optional(),
   // The end of a Full auto hold and the server's time, for the countdown.
@@ -261,12 +290,57 @@ export const rejectApplication = (applicationId: string) =>
   decide(applicationId, "reject");
 export const cancelApplication = (applicationId: string) =>
   decide(applicationId, "cancel");
-/** "It was submitted": the person confirms what the app could not. */
+/** "It was sent": the person confirms what the app could not. */
 export const confirmSubmitted = (applicationId: string) =>
   decide(applicationId, "submitted");
+/** "It was not sent": the person's own word ends it, and they may apply again (A24). */
+export const notSentApplication = (applicationId: string) =>
+  decide(applicationId, "not-sent");
+
+const cancelResultSchema = z.object({
+  application_id: z.string(),
+  stopped: z.boolean(),
+  state: z.string().nullable(),
+  code: z.string().nullable(),
+  detail: z.string().nullable(),
+});
+export type CancelResult = z.infer<typeof cancelResultSchema>;
+const cancelledAllSchema = z.object({
+  results: z.array(cancelResultSchema),
+  stopped: z.number().int(),
+  left_out: z.number().int(),
+});
+export type CancelledAll = z.infer<typeof cancelledAllSchema>;
+
+/**
+ * Cancel all (A24): exactly the applications the confirmation named, each through the same
+ * cancel as its own button, one at a time; the api answers per item.
+ */
+export const cancelAll = (
+  applicationIds: readonly string[],
+): Promise<CancelledAll> =>
+  request("/apply/queue/cancel", {
+    method: "POST",
+    body: { application_ids: applicationIds },
+    timeoutMs: TIMEOUT_MS + applicationIds.length * 1_000,
+    validate: (body) => cancelledAllSchema.parse(body),
+  });
 /** Confirm and send (A20): the list of filled fields the hash covers, exactly as shown. */
 export const confirmApplication = (applicationId: string, fieldsHash: string) =>
   decide(applicationId, "confirm", { fields_hash: fieldsHash });
+/**
+ * "It was not sent, try again" (A30): the person's Try again in one click, when the assistant
+ * reported that it sent nothing, or waited at a sign in or account page before it filled
+ * anything, in the run the page showed (`arm`); the api refuses any other case or run.
+ */
+export const notSentRetryApplication = (applicationId: string, arm: number) =>
+  decide(applicationId, "not-sent-retry", { send_case_arm: arm });
+/**
+ * "Let the assistant apply" (A37): a Review first application left on `submit_not_designated`
+ * with nothing filled goes to the apply agent, which ends on the person's Confirm.
+ */
+export const letAssistantApply = (applicationId: string) =>
+  decide(applicationId, "assistant");
 /** "Try again": back to the approval, nothing is sent without a new one. */
 export const retryApplication = (applicationId: string) =>
   decide(applicationId, "retry");
@@ -322,6 +396,53 @@ export const answerQuestion = (
     body: { answer, remember },
     timeoutMs: TIMEOUT_MS,
     validate: (body) => applicationSchema.parse(body),
+  });
+
+/**
+ * A code handed over once (A25): `take` gives it, then nothing. A mutation keeps its variables
+ * after the send, so it keeps this holder, emptied, never the code.
+ */
+export class OnceCode {
+  #code: string | null;
+  constructor(code: string) {
+    this.#code = code;
+  }
+  take(): string {
+    const code = this.#code ?? "";
+    this.#code = null;
+    return code;
+  }
+}
+
+/**
+ * A25: the code an ask of kind code waits for, alone (`{code}`, no answer, no remember); the api
+ * hands it to the browser, which types it on the site, and never stores or repeats it. Its
+ * refusals are sentences for the person (422 its form, 409 the wait).
+ */
+export const giveCode = (
+  applicationId: string,
+  code: OnceCode,
+): Promise<Application> =>
+  request(`/applications/${id(applicationId)}/question`, {
+    method: "POST",
+    body: { code: code.take() },
+    timeoutMs: TIMEOUT_MS,
+    validate: (body) => applicationSchema.parse(body),
+  });
+
+/**
+ * A25: the person's message to the apply agent while it works on the application (201 with its
+ * line of the chat); 409 when no run works on it, 429 past the rate, 422 for its text.
+ */
+export const sendMessage = (
+  applicationId: string,
+  text: string,
+): Promise<ChatLine> =>
+  request(`/applications/${id(applicationId)}/messages`, {
+    method: "POST",
+    body: { text },
+    timeoutMs: TIMEOUT_MS,
+    validate: (body) => chatLineSchema.parse(body),
   });
 
 /** The image is fetched by the browser with the session cookie. */

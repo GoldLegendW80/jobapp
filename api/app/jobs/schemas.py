@@ -46,9 +46,11 @@ from pydantic import (
     model_validator,
 )
 
+from app.jobs import languages, searches
 from app.jobs import slug as slugs
 from app.jobs.models import (
     PAY_MAX,
+    SAVED_SEARCH_NAME_MAX,
     SLUG_PATTERN,
     ContractType,
     FileOrigin,
@@ -57,7 +59,8 @@ from app.jobs.models import (
     PayPeriod,
     WorkMode,
 )
-from app.profile.schemas import CURRENCIES
+from app.jobs.visible_text import visible
+from app.profile.schemas import CURRENCIES, SCHEDULE_TIMES_MAX, Text
 
 IMPORT_FORMAT = "jobapp-jobs"
 IMPORT_VERSION = 1
@@ -352,6 +355,50 @@ class LivenessOut(BaseModel):
     checked_at: datetime
     # This check moved the posting to closed (a check stored before the field: False).
     moved: bool = False
+    # A closing date's proposal kept through the timer's check of its page: the page's reason.
+    page: str | None = None
+
+
+class FacetOut(BaseModel):
+    value: str
+    count: int
+
+
+class FacetsOut(BaseModel):
+    """GET /api/jobs/facets: what the Filters panel's pickers offer, most postings first."""
+
+    places: list[FacetOut]
+    sources: list[FacetOut]
+
+
+class AskedLanguageOut(BaseModel):
+    """One language a posting asks for, as the posting reader read it (app/jobs/languages.py)."""
+
+    name: str
+    level: str | None = None
+    required: bool
+    alternatives: list[str] = Field(default_factory=list)
+    quote: str
+
+
+class LanguagesOut(BaseModel):
+    """Jobs J35: the language the ad is written in and the languages it asks for."""
+
+    written_in: str | None = None
+    asked: list[AskedLanguageOut] = Field(default_factory=list)
+
+
+class MatchOut(BaseModel):
+    """Jobs J38: how the posting matches the career and the culture the person's profile states,
+    as a model read it (app/jobs/match.py)."""
+
+    career: int
+    culture: int
+    strengths: list[str]
+    gaps: list[str]
+    rated_at: datetime
+    # The text read is the posting's text now; else the reading waits to be made again.
+    current: bool
 
 
 class JobListItem(BaseModel):
@@ -388,6 +435,43 @@ class JobListItem(BaseModel):
     created_at: datetime
     updated_at: datetime
     liveness: LivenessOut | None = None
+    # Jobs J30: what of the posting is outside the criteria of the search that found it, in this
+    # order: `contract` (its contract_type), `work_mode` (its work_mode), `older` (published more
+    # than the search's days before found_on); [] within, or a row no pass reached yet.
+    outside_criteria: list[str] = Field(default_factory=list)
+    # Jobs J31: seen only in a list, its own page not read: the list's address; None once its
+    # page was read or its text set by the person, and for any other posting.
+    list_url: str | None = None
+    # Jobs J36: seen only in a list, and the app failed to read its page on 3 different days: it
+    # no longer tries (the person may paste its text); `page_walled` when the latest of them met
+    # a wall (a sign in, a check, or a request to slow down). `page_elsewhere`: seen only in a
+    # list, on none of the websites' own hosts that found it, so no reading of theirs opens it.
+    page_given_up: bool = False
+    page_walled: bool = False
+    page_elsewhere: bool = False
+    # Jobs J35: the languages the posting asks for, as the posting reader read them (null: not
+    # read since), and those it requires that the person's profile does not list, as the app
+    # names them ("German", "German or Dutch"), read against her current languages.
+    languages: LanguagesOut | None = None
+    languages_missing: list[str] = Field(default_factory=list)
+    # Jobs J38: the career and culture scores of the posting's reading (null: none yet), and
+    # `blend` (scoring.blend) of them with the fit. Served only: nothing orders or filters on it.
+    match_career: int | None = None
+    match_culture: int | None = None
+    blend: int | None = None
+
+    @field_validator("languages", mode="before")
+    @classmethod
+    def _stored_languages(cls, value: Any) -> Any:
+        if isinstance(value, LanguagesOut):
+            return value
+        read = languages.read_stored(value)
+        return None if read is None else languages.as_stored(read.written_in, read.asked)
+
+    @field_validator("outside_criteria", mode="before")
+    @classmethod
+    def _never_computed(cls, value: Any) -> Any:
+        return [] if value is None else value
 
     @model_validator(mode="after")
     def pay_order(self) -> "JobListItem":
@@ -464,6 +548,7 @@ class JobDetail(JobListItem):
     events: list[EventOut]  # newest first, at most EVENTS_IN_DETAIL
     events_total: int
     notices: list[NoticeOut] = []
+    match: MatchOut | None = None
 
 
 # --- editing, bulk, add, rescore (J4) -----------------------------------------------------------
@@ -475,7 +560,8 @@ PATCH_NULLABLE = frozenset({"updated_at", "fit", "url", "pay", "work_mode"})
 
 
 def _clean_line(value: str) -> str:
-    return " ".join(value.split())
+    # Jobs J39: as the line is stored, so a line of invisible characters alone is an empty one.
+    return " ".join(visible(value).split())
 
 
 def _http_url(value: str | None) -> str | None:
@@ -633,6 +719,18 @@ class UndoOut(BaseModel):
     skipped: list[uuid.UUID]
 
 
+# Jobs J31b: sweep.POSTING_TEXT_MAX, the longest text a posting keeps.
+PASTED_MAX = 200_000
+
+
+class JobTextIn(BaseModel):
+    """PUT /api/jobs/{id}/text (jobs J31b): the posting's text the person pasted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: Annotated[str, StringConstraints(max_length=PASTED_MAX)]
+
+
 class JobCreateIn(BaseModel):
     """POST /api/jobs: a posting added by hand. The contract type, when not given, is read from
     the title, location and url as the engine did."""
@@ -669,7 +767,7 @@ class JobCreateIn(BaseModel):
     def _text(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        value = value.replace("\r\n", "\n").strip()
+        value = visible(value).replace("\r\n", "\n").strip()
         return value or None
 
 
@@ -759,6 +857,21 @@ class BoardFailureOut(BaseModel):
 SEARCHES_LISTED = 50  # the searches a website's summary names (all are counted, jobs J18)
 
 
+class ListedPagesOut(BaseModel):
+    """Jobs J36: what the app's reading of the pages of a website's postings seen only in a list
+    did after its agent: pages that showed the posting (`read`), postings closed as gone
+    (`closed`), failed readings (`unread`), of which the last try of a posting (`given_up`), the
+    postings still waiting for their page (`left`, None when it could not be counted) and why it
+    ended (`ended`, listed_pages.ENDS)."""
+
+    read: int = Field(default=0, ge=0)
+    closed: int = Field(default=0, ge=0)
+    unread: int = Field(default=0, ge=0)
+    given_up: int = Field(default=0, ge=0)
+    left: int | None = Field(default=None, ge=0)
+    ended: str
+
+
 class SearchRanOut(BaseModel):
     """One search the agent of a job website ran (jobs J18; since B20 from its own tool calls,
     finder.FinderSession.searches): what it typed and the options it chose with it, or a saved
@@ -791,9 +904,48 @@ class SourceOut(BaseModel):
     # and the first SEARCHES_LISTED of them.
     searches: int = Field(default=0, ge=0)
     searched: list[SearchRanOut] = Field(default_factory=list)
+    # browserd's refusals of the website's agent by rule (browser B25): rule name, count.
+    refusals: dict[str, int] = Field(default_factory=dict)
+    # Browser B29: how many times its tab was closed and opened again, by reason (memory, crash,
+    # other), the working set in MiB at each close for memory, and whether images, media and
+    # fonts stopped loading after one.
+    tab_closed: int = Field(default=0, ge=0)
+    tab_closed_reasons: dict[str, int] = Field(default_factory=dict)
+    tab_closed_mib: list[int] = Field(default_factory=list)
+    media_blocked: bool = False
+    # Jobs J30, what happened to what the source reported, each counted once: `new` were kept,
+    # `duplicates` were already in the list, `outside` of the new ones were kept with a badge
+    # (code's), `unwanted` the person's unwanted titles and places set aside, `skipped_by_rule`
+    # stored as skipped by a never apply rule, `refused` the verification refused (by reason),
+    # `opened_by_app` the app opened itself, `results_read` the assistant's own count of the
+    # results it read (None: it gave none); `other_contract` is a sweep's from before J30.
+    duplicates: int = Field(default=0, ge=0)
+    outside: int = Field(default=0, ge=0)
+    unwanted: int = Field(default=0, ge=0)
+    refused: dict[str, int] = Field(default_factory=dict)
+    opened_by_app: int = Field(default=0, ge=0)
+    results_read: int | None = Field(default=None, ge=0)
+    other_contract: int = Field(default=0, ge=0)
+    # Jobs J31: of the new ones, `listed` were kept from a card of a list, their own page not
+    # read; `listed_read` postings kept so before whose page this source read, their card's text
+    # replaced; `cards_refused` the cards the evidence rule refused, by reason.
+    listed: int = Field(default=0, ge=0)
+    listed_read: int = Field(default=0, ge=0)
+    cards_refused: dict[str, int] = Field(default_factory=dict)
+    # Jobs J36: the pages of its postings seen only in a list the app read after its agent;
+    # None when it read none (another source, a sweep before J36, a search it did not follow).
+    listed_pages: ListedPagesOut | None = None
     # LinkedIn's public job search: the searches it built from the saved titles and places, of
     # which `searches` ran before its caps (0 from an older sweep or another source).
     planned: int = Field(default=0, ge=0)
+    # Jobs J20: the first SEARCHES_LISTED saved title and place pairs it did not search, the
+    # postings of a place none of the saved ones it left out, and "guest" when it stood in for
+    # the browser search, with that search's reason (`fallback_after`); "page" when its public
+    # page read in the browser stood in for it after a refusal (jobs J22).
+    not_searched: list[SearchRanOut] = Field(default_factory=list)
+    other_place: int = Field(default=0, ge=0)
+    fallback: str | None = None
+    fallback_after: str | None = None
     # Saved titles and places its frozen scope could not carry (more than 100 of one, or more
     # than 32 KiB in all): the first ones that fit were searched, these were left out.
     titles_left_out: int = Field(default=0, ge=0)
@@ -829,6 +981,14 @@ class SearchScopeOut(BaseModel):
     websites_only: bool = False
 
 
+class SweepSearchOut(BaseModel):
+    """The search a sweep ran (jobs J32): `main`, or the saved search's id while it exists (null
+    once deleted), with the name frozen at its start."""
+
+    id: str | None
+    name: str
+
+
 class SweepOut(BaseModel):
     """A sweep and its progress: while it runs the counters grow website by website. The
     `boards_*` fields are those of a row written before the boards were deleted (2026-10-28),
@@ -850,9 +1010,11 @@ class SweepOut(BaseModel):
     new: int = 0
     duplicates: int = 0
     skipped_by_rule: int = 0
+    outside: int = 0  # jobs J30: the new postings kept with a badge
     duration: float | None = None
     sources: list[SourceOut] = Field(default_factory=list)
     search_scope: SearchScopeOut | None = None
+    search: SweepSearchOut | None = None
 
 
 class SweepJobOut(BaseModel):
@@ -889,3 +1051,112 @@ class SweepList(BaseModel):
 class SweepConflictOut(BaseModel):
     detail: str
     sweep_id: uuid.UUID
+
+
+# --- saved searches (jobs J32, app/jobs/searches.py) --------------------------------------------
+
+
+class SavedScheduleIn(searches.SavedSchedule):
+    """A saved search's schedule as the api takes it: each time is HH:MM, 5 characters."""
+
+    times: Annotated[
+        list[Annotated[str, StringConstraints(max_length=5)]],
+        Field(min_length=1, max_length=SCHEDULE_TIMES_MAX),
+    ] = Field(default_factory=lambda: ["06:17"])
+
+
+class SavedSearchIn(BaseModel):
+    """A new saved search: its name (1 to 60 characters, unique among the person's, case aside),
+    the keys of one search (searches.CRITERIA, checked by the profile's search schema) and its
+    schedule (the time zone is the person's)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: Text(SAVED_SEARCH_NAME_MAX)
+    # Bounded by the profile's search schema, past the 1 MiB class (test_body_limit_api.py).
+    criteria: dict[str, Any] = Field(default_factory=dict)
+    schedule: SavedScheduleIn = Field(default_factory=SavedScheduleIn)
+
+    @field_validator("criteria")
+    @classmethod
+    def _one_search(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return searches.criteria_of(value)
+
+
+class SavedSearchChangeIn(SavedSearchIn):
+    """The whole saved search again, with the revision it was read at (409 when it moved)."""
+
+    revision: Annotated[int, Field(ge=1, le=2_147_483_647)]
+
+
+class SearchScheduleOut(BaseModel):
+    enabled: bool
+    days: list[str]
+    times: list[str]
+    timezone: str
+    active: bool
+    next_run: datetime | None
+
+
+class SearchRequestOut(BaseModel):
+    """A run of this search waiting for the person's running sweep: 1 starts next."""
+
+    id: uuid.UUID
+    search_id: str
+    place: int
+    trigger: str
+    requested_at: datetime
+
+
+class SearchLastRunOut(BaseModel):
+    """A search's newest sweep (jobs J33b), however old: its id (the Jobs list's `sweep`), its
+    status, when it started and ended, and the new postings it kept."""
+
+    sweep_id: uuid.UUID
+    status: str
+    started_at: datetime
+    finished_at: datetime | None
+    new: int
+
+
+class SavedSearchOut(BaseModel):
+    """One of the person's searches. The main one (`id` "main", `main` true) is the profile's
+    search section: its revision is the profile's, and it changes in Settings. `last_run` is
+    null for a search that never ran."""
+
+    id: str
+    name: str
+    main: bool
+    revision: int
+    criteria: dict[str, Any]
+    schedule: SearchScheduleOut
+    request: SearchRequestOut | None = None
+    last_run: SearchLastRunOut | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class SavedSearchList(BaseModel):
+    items: list[SavedSearchOut]
+    running_sweep_id: uuid.UUID | None = None
+
+
+class SearchRunOut(BaseModel):
+    """What a Run did: `started` with the sweep, or `queued` with the request in the line
+    (behind `running_sweep_id`); Run all also says `no_websites` and `search_invalid` per
+    search, and `queue_down`."""
+
+    search_id: str
+    outcome: str
+    sweep: SweepOut | None = None
+    request: SearchRequestOut | None = None
+    running_sweep_id: uuid.UUID | None = None
+
+
+class SearchRunAllOut(BaseModel):
+    items: list[SearchRunOut]
+
+
+class SearchConflictOut(BaseModel):
+    detail: str
+    revision: int

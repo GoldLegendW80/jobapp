@@ -6,8 +6,9 @@ this file holds what the brief does not repeat. First read [shared-rules.md](sha
 item of [review-checklist.md](review-checklist.md) names the `when/` file to read when it applies
 to your diff; a line below that says "read when/<file>.md first" binds you the same way.
 
-There is NO CI per pull request: the merge gate is `ops/local-check.sh`, run by the orchestrator
-on the merged batch through `ops/ship.sh`. You never run the gate. Python runs with `uv run`; the
+There is NO CI per pull request: an approved pull request is merged, then deployed by the GitHub
+Actions workflow `deploy.yml` (`ops/ship.sh`, the orchestrator's). Your tests are the only run
+before the merge. Python runs with `uv run`; the
 stack and the folders are in the Map of CLAUDE.md.
 
 ## Git
@@ -27,8 +28,7 @@ Make your own worktree from `origin/main` after `git -C <main> fetch -q origin`:
 - Write it like the surrounding code: comment density, naming, idiom.
 - Stay inside the files the task owns. A change outside must be small, justified in the pull
   request body, and listed there.
-- Shared lists: if you must add a line to a hand edited registry (journey groups in
-  `ops/local-check.sh`, the e2e group list, imports in `api/app/worker.py`, `api/app/config.py`,
+- Shared lists: if you must add a line to a hand edited registry (the e2e group list, imports in `api/app/worker.py`, `api/app/config.py`,
   `.env.example`), keep it a single line, append it in sorted position, and name it in the pull
   request body. These files cause most batch conflicts.
 - Heuristic code (a parser, classifier, matcher, rule set, regex over user or web text; half the
@@ -39,18 +39,18 @@ Make your own worktree from `origin/main` after `git -C <main> fetch -q origin`:
 ## Tests
 
 - No sleeps, no wall clock bounds, no real clock where an injected one exists. A privacy marker
-  is a planted random token (the gate runs under a temporary folder whose path holds words like
+  is a planted random token (a test may run under a temporary folder whose path holds words like
   `private`, so a marker such as "private" fails).
-- Run tests through `ops/agent-test.sh` (CLAUDE.md, Daily commands), which caps you so the gate can
-  run beside you: throwaway Postgres and Redis, `nice -n 15`, at most `-n 2`; journeys on one
-  worker, refused while the gate holds its lock.
+- Run tests through `ops/agent-test.sh` (CLAUDE.md, Daily commands), which caps you so other
+  agents can run beside you: throwaway Postgres and Redis, `nice -n 15`, at most `-n 2`; journeys
+  on one worker.
 - Before pushing, run the commands of CLAUDE.md, Daily commands:
   - api: the WHOLE test folder of the module you touched (every Docker marked parser file too if
     you touched the parser), then ruff check and ruff format --check in `api/`;
   - web: typecheck (it covers `web/e2e`: Playwright runs a journey without type checking it),
     vitest on the folders you touched, lint;
-  - always: `ci_plan_test.py` and `e2e_groups.py` (fast, and the gate runs them; a test that
-    globs `*.md` fails the plan test);
+  - always: `ci_plan_test.py` and `e2e_groups.py` (fast; a test that globs `*.md` fails the plan
+    test);
   - shell: when you changed a `*.sh` file, `ops/`, a `tests/*_test.sh` or a workflow step, read
     [when/shell-scripts.md](when/shell-scripts.md) first.
 - Then `grep -rn` in `api/tests` and `web/e2e` for assertions of any behaviour you changed, and
@@ -75,8 +75,8 @@ Make your own worktree from `origin/main` after `git -C <main> fetch -q origin`:
   text, the pull request body and UI strings for values your change made stale
   (`grep -rn <old value>`).
 - Dependencies: when your pull request needs another open one merged first, put
-  `Depends on #<n>` as the FIRST line of the body. `ops/ship.sh` holds it back until that one
-  merges.
+  `Depends on #<n>` as the FIRST line of the body. `ops/ship.sh` refuses it until that one is
+  merged or shipped before it.
 
 ## Pull request
 

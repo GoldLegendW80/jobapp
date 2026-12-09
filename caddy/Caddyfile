@@ -297,7 +297,7 @@
 # Both answers carry Retry-After (the module's) and the api's error shape, {"detail": ...}, from
 # handle_errors in the `app` snippet. Only on :8080, the listener Funnel reaches: :80 is
 # published on the host loopback alone (HTTP_BIND), where every caller is one address, the
-# Jetson itself or the gate's journeys, which sign in far more often than 2 per 90 seconds.
+# Jetson itself or the journeys of a scratch stack, which sign in far more often than 2 per 90 seconds.
 # Memory: one key per address seen in the last 90 seconds (plus up to the 15 seconds between two
 # sweeps, `sweep_interval`), dropped once its events are older than the window. `disable_metrics`
 # is not optional: the module's metrics carry the key as a label, a counter and a histogram per

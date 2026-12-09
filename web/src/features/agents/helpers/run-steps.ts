@@ -91,15 +91,56 @@ function statusView(data: Record<string, unknown>): StepView {
   return { icon: "status", title: label, tone: "muted" };
 }
 
+/** The preview a private run keeps of an app tool's call (api runner.preview_args, browser
+ * B25): an address or a pattern shown as is, a short word, a number or a switch, and of a typed
+ * text, a script or a list only its length (`<name>_length`) or count (`<name>_count`). */
+function previewOf(data: Record<string, unknown>): Record<string, unknown> {
+  return data.preview && typeof data.preview === "object"
+    ? (data.preview as Record<string, unknown>)
+    : {};
+}
+
+function previewEntry([key, value]: [string, unknown]): [string, string] {
+  const length = /^(.+)_length$/.exec(key);
+  if (length?.[1] && typeof value === "number")
+    return [length[1], plural(value, "character")];
+  const count = /^(.+)_count$/.exec(key);
+  if (count?.[1] && typeof value === "number")
+    return [count[1], plural(value, "item")];
+  return [key, text(value)];
+}
+
+/** Claude Code's web search (jobs J21): a private run keeps its query in `preview.query`
+ * (api runner.Recorder, 200 characters at most) and its answer's link count in `results`. */
+const WEB_SEARCH = "WebSearch";
+
 function toolCallView(data: Record<string, unknown>): StepView {
   const args =
     data.input && typeof data.input === "object"
       ? Object.entries(data.input as Record<string, unknown>)
       : [];
+  const preview = previewOf(data);
+  if (data.name === WEB_SEARCH) {
+    const query = [preview.query, Object.fromEntries(args).query].find(
+      (value): value is string => typeof value === "string" && value !== "",
+    );
+    if (query) return { icon: "tool", title: `Web search: ${query}` };
+  }
+  // The address of a navigation, or the pattern of a find, follows the tool's name.
+  const subject = [preview.url, preview.pattern].find(
+    (value): value is string => typeof value === "string" && value !== "",
+  );
   const view: StepView = {
     icon: "tool",
-    title: `Tool call: ${toolName(data.name)}`,
+    title: `Tool call: ${toolName(data.name)}${subject ? ` ${subject}` : ""}`,
   };
+  const shown = Object.entries(preview).filter(
+    ([key]) => key !== "url" && key !== "pattern",
+  );
+  if (!args.length && shown.length) {
+    view.body = { kind: "arguments", entries: shown.map(previewEntry) };
+    return view;
+  }
   if (args.length) {
     view.body = {
       kind: "arguments",
@@ -117,11 +158,25 @@ function toolCallView(data: Record<string, unknown>): StepView {
 
 function toolResultView(data: Record<string, unknown>): StepView {
   const failed = data.is_error === true;
+  // A private run keeps the error text of an app tool (browser B25), never its content.
+  const error =
+    failed && typeof data.error === "string" && data.error !== ""
+      ? data.error
+      : null;
   const view: StepView = {
     icon: failed ? "problem" : "succeeded",
-    title: failed ? "Tool error" : "Tool result",
+    title: error
+      ? `Tool error: ${error}`
+      : failed
+        ? "Tool error"
+        : "Tool result",
     tone: failed ? "error" : undefined,
   };
+  if (!failed && typeof data.results === "number") {
+    // A web search's answer: how many results it listed, never their text (jobs J21).
+    view.title = plural(data.results, "result");
+    return view;
+  }
   if (data.content === undefined && typeof data.size === "number") {
     // A private run stores the size of a result and its non-text blocks, never the content:
     // show them, and no box for a content that is not there.
@@ -154,10 +209,68 @@ function usageView(
     // The step says which kind of credential the run used; older steps do not.
     kindOfUsage(data) ?? kind,
   );
+  // Jobs J27: a follow up is a new query of the same session. Its result gives that query's
+  // tokens but the session's cost so far, so the step says which is which.
+  const followUps = Number(data.follow_ups ?? 0);
+  if (followUps > 0) {
+    return {
+      icon: "measure",
+      title: `Usage of follow up ${followUps}`,
+      body: {
+        kind: "note",
+        text: `This query: ${tokens}. Total so far: ${cost}`,
+      },
+      tone: "muted",
+    };
+  }
   return {
     icon: "measure",
     title: "Usage",
     body: { kind: "note", text: `${tokens}, ${cost}` },
+    tone: "muted",
+  };
+}
+
+/** A run that waits before it starts (agents A13, api app/agents/busy.py): Anthropic refused it
+ * as busy before it did anything, or many of the person's runs started on the agents queue in
+ * the last minute. Only a refusal names a try: a run that has not tried yet never reads one. */
+function waitingView(data: Record<string, unknown>): StepView {
+  const at = new Date(text(data.at));
+  const when = Number.isNaN(at.getTime())
+    ? "in a moment"
+    : `at ${at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  const attempt = Number(data.try ?? 0);
+  const of = Number(data.of ?? 0);
+  if (data.reason === "busy" && data.retry !== "held" && attempt >= 2) {
+    const count = of >= attempt ? ` (try ${attempt} of ${of})` : "";
+    return {
+      icon: "status",
+      title: "Anthropic is busy",
+      body: {
+        kind: "note",
+        text: `Anthropic is busy or rate limiting your credential. The app tries again ${when}${count}. Cancel stops it now.`,
+      },
+      tone: "warning",
+    };
+  }
+  if (data.reason === "pace") {
+    return {
+      icon: "status",
+      title: "Waiting its turn",
+      body: {
+        kind: "note",
+        text: `Several of your runs started in the last minute, so this one starts ${when}. Cancel stops it now.`,
+      },
+      tone: "muted",
+    };
+  }
+  return {
+    icon: "status",
+    title: "Waiting to start",
+    body: {
+      kind: "note",
+      text: `The app starts this run ${when}. Cancel stops it now.`,
+    },
     tone: "muted",
   };
 }
@@ -210,6 +323,29 @@ export function describeStep(
         body: { kind: "note", text: text(data.error) },
         tone: "error",
       };
+    // The app continued the session: the agent ended its turn with work left (jobs J27).
+    case "follow_up":
+      return {
+        icon: "measure",
+        title: `Asked to go on (${Number(data.attempt ?? 0)} of ${Number(data.of ?? 0)})`,
+        body: {
+          kind: "note",
+          text: "The assistant ended its turn with searches of its plan left, so the app asked it to go on.",
+        },
+        tone: "muted",
+      };
+    case "unfinished":
+      return {
+        icon: "problem",
+        title: "Ended with its plan unfinished",
+        body: {
+          kind: "note",
+          text: "The assistant ended its turn again after the app asked it to go on. What it found is kept.",
+        },
+        tone: "warning",
+      };
+    case "waiting":
+      return waitingView(data);
     case "rate_limit":
       return {
         icon: "problem",

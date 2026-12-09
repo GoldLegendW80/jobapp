@@ -14,8 +14,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DBAPIError
 
 from app import health
+from app.agents import activity_router, chat_router, proposals_router, token_check
 from app.agents import admin_router as agents_admin_router
-from app.agents import chat_router, proposals_router, token_check
 from app.agents import router as agents_router
 from app.agents import runs_router as agent_runs_router
 from app.agents.crypto import Keyring
@@ -43,6 +43,7 @@ from app.jobs.assess_router import router as jobs_assess_router
 from app.jobs.boards.router import router as boards_router
 from app.jobs.feeds.router import router as job_feeds_router
 from app.jobs.router import router as jobs_router
+from app.jobs.searches_router import router as searches_router
 from app.jobs.sweep_router import router as sweeps_router
 from app.logging_config import configure_logging, error_name, private_trace
 from app.mail import accounts as mail_accounts
@@ -317,11 +318,13 @@ def create_app(
     # Before the jobs router: /api/jobs/sweeps, /api/jobs/boards and /api/jobs/feeds must not be
     # read as /api/jobs/{job_id}.
     app.include_router(sweeps_router)
+    app.include_router(searches_router)
     app.include_router(boards_router)
     app.include_router(job_feeds_router)
     app.include_router(jobs_router)
     app.include_router(jobs_assess_router)
     app.include_router(agents_router.router)
+    app.include_router(activity_router.router)
     app.include_router(agent_runs_router.router)
     app.include_router(proposals_router.router)
     app.include_router(chat_router.router)

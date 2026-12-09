@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in to Example Turbines careers</title></head>
+<body>
+<!-- A29: a sign in form, an e-mail box marked as its user name and a password box in the same
+form, invented. With ?shadow=action it also holds a hidden control named action, as a site's
+login handler writes one. -->
+<h1>Sign in to your candidate account</h1>
+<form id="signin" action="/a29/signin.html" method="post">
+  <input type="hidden" id="handler" name="handler" value="login">
+  <p><label for="email">Email</label> <input id="email" name="email" type="email" autocomplete="username"></p>
+  <p><label for="password">Password</label> <input id="password" name="password" type="password" autocomplete="current-password"></p>
+  <p><label><input type="checkbox" name="remember" value="yes"> Remember me</label></p>
+  <button type="submit">Sign in</button>
+</form>
+<script>
+  const shadow = new URLSearchParams(location.search).get("shadow");
+  if (shadow) document.getElementById("handler").name = shadow;
+</script>
+</body>
+</html>

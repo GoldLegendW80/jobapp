@@ -28,6 +28,13 @@ Tightened by apply A6 (issue #296):
   after it is `submit_unknown` (`submit.py`). The one exception is a refusal proven to come
   before the click (`move`'s `click_refused`): back to `ready`, or `blocked` or `posting_closed`
   when the gate's checks again between the arm and the click refuse it as `recheck` would.
+  The other: One click Apply's arm whose lease sent nothing since, by browserd's watch and the
+  agent's own report (A35, `move(..., sent_nothing=True)`, AGENT_SENT_NOTHING), back to
+  `filling`, then the end of a run that never armed.
+  The third: the gate's click on the control Review first's agent named, whose page after
+  proves a new step of the form (A41, `hand_back.give`, `move(..., gate_step=True)`), back to
+  `filling` for the agent to go on; from then on an end that would say nothing was sent records
+  `submit_unknown` through `submitting` (`hand_back.kept_unknown`, GATE_STEP_MOVES).
 - A rehearsal (`dry_run`) never reaches `submitting`: the gate records `rehearsed` from
   `approved` after the refill and the read back, before the click. `ready` has no move to
   `rehearsed`: a rehearsal always passes the gate first.
@@ -44,6 +51,12 @@ Tightened by apply A6 (issue #296):
   run of the agent (`move(..., retried_by_person=True)`, PERSON_RETRIES), never the tick.
 - Before the click the submit lease may stop: `approved` to `ready` (a difference on the read
   back, the approval spent), `needs_person` (a captcha on the refilled form), or an end.
+- The person's Cancel at any moment (A24, owner 2026-11-26, `gate.stopped_by_person`): before
+  an end, `cancelled`; from `submitting` the table's own `submit_unknown`. Only the person's "It
+  was not sent" (`gate.not_sent`) moves `submit_unknown` to `cancelled`
+  (`move(..., not_sent_by_person=True)`, PERSON_NOT_SENT), never the app. A confirmation the
+  apply agent read before the Cancel reached its run is recorded over the Cancel's end, through
+  `submitting` (`move(..., confirmed_before_cancel=True)`, SENT_BEFORE_CANCEL).
 """
 
 from datetime import datetime
@@ -88,11 +101,45 @@ MANUAL_SENT_FROM = frozenset({S.queued, S.filling, S.needs_person})
 
 # One click Apply's agent (A19): its own first act on a submit element, never another mode's.
 # A20: Review first's run, from `ready` too: a held session lost after a step act browserd traced
-# records the possible send (confirm.lost), never a click.
+# records the possible send (confirm.lost), never a click. A32: Full auto's run on that lease.
 AGENT_MOVES = {S.filling: frozenset({S.submitting}), S.ready: frozenset({S.submitting})}
 # The apply agent (A19, Review first's A20): the person's Try again after a send it could not
 # confirm (applier.retry, only for an application the agent ran).
 PERSON_RETRIES = {S.submit_unknown: frozenset({S.queued})}
+# The person's "It was not sent" (A24): their own word frees the posting for their next Apply.
+PERSON_NOT_SENT = {S.submit_unknown: frozenset({S.cancelled})}
+# A24: the apply agent read the site's confirmation before the person's Cancel reached its run:
+# the send it confirmed is recorded over the Cancel's end (applier.finish), never a click.
+SENT_BEFORE_CANCEL = {
+    S.cancelled: frozenset({S.submitting}),
+    S.submit_unknown: frozenset({S.submitting}),
+}
+
+# Issue #871: a run after the person's Try again on `submit_unknown` (`submitted_at` kept) that
+# ends `failed` before any send of its own ends `submit_unknown` again (`run._end`), never
+# `failed`: the earlier click may have sent it.
+STILL_UNKNOWN = {
+    S.queued: frozenset({S.submit_unknown}),
+    S.filling: frozenset({S.submit_unknown}),
+    S.needs_person: frozenset({S.submit_unknown}),
+    S.ready: frozenset({S.submit_unknown}),
+    # The gate's decision on a Try again that kept `submitted_at`: a lost session or a changed
+    # form ends it from `approved` or `held` too (`confirm.lost`, `confirm._changed`).
+    S.approved: frozenset({S.submit_unknown}),
+    S.held: frozenset({S.submit_unknown}),
+}
+
+# A35: One click Apply's arm whose lease sent nothing since (`applier.sent_nothing`, browserd's
+# watch of every request and form): the run ends as one that never armed.
+AGENT_SENT_NOTHING = {S.submitting: frozenset({S.filling})}
+
+# A41: the gate's click led to a new step of the form (`hand_back.give`): the agent goes on
+# filling; after it, an end that would say nothing was sent is `submit_unknown` instead
+# (`hand_back.kept_unknown`), through `submitting`.
+GATE_STEP_MOVES = {
+    S.submitting: frozenset({S.filling}),
+    **{s: frozenset({S.submitting}) for s in (S.filling, S.ready, S.approved, S.held)},
+}
 
 # Where a `submitting` with no click goes (`move(..., click_refused=True)`): back to `ready`, or
 # the end `recheck` gives the same refusal before the arm (never apply, a closed posting).
@@ -121,6 +168,11 @@ def move(
     click_refused: bool = False,
     by_agent: bool = False,
     retried_by_person: bool = False,
+    not_sent_by_person: bool = False,
+    confirmed_before_cancel: bool = False,
+    sent_nothing: bool = False,
+    still_unknown: bool = False,
+    gate_step: bool = False,
 ) -> None:
     """Move `application` to `to`, or raise TransitionError. The caller holds its row lock and
     commits. `submitted_at` is set when the move records the click, and kept after it. Only the
@@ -138,7 +190,7 @@ def move(
     # (applier._finish_review), never to click: that agent's lease has no capability.
     agent_click = (
         by_agent
-        and application.mode in (Mode.direct, Mode.review)
+        and application.mode in (Mode.direct, Mode.review, Mode.full_auto)
         and to in AGENT_MOVES.get(current, ())
     )
     person_retry = (
@@ -146,7 +198,42 @@ def move(
         and application.mode in (Mode.direct, Mode.review)
         and to in PERSON_RETRIES.get(current, ())
     )
-    if not (sent_by_person or no_click or agent_click or person_retry or allowed(current, to)):
+    said_not_sent = not_sent_by_person and to in PERSON_NOT_SENT.get(current, ())
+    nothing_left = (
+        sent_nothing
+        and application.mode is Mode.direct
+        and to in AGENT_SENT_NOTHING.get(current, ())
+    )
+    agent_confirmed = (
+        confirmed_before_cancel
+        and application.mode in (Mode.direct, Mode.review, Mode.full_auto)
+        and to in SENT_BEFORE_CANCEL.get(current, ())
+    )
+    # Issue #871: the person's Try again after a possible send whose run then failed before any
+    # send of its own: the earlier click may still have sent it, so it stays maybe sent.
+    kept_unknown = (
+        still_unknown
+        and application.submitted_at is not None
+        and to in STILL_UNKNOWN.get(current, ())
+    )
+    stepped_on = (
+        gate_step
+        and application.mode in (Mode.review, Mode.full_auto)
+        and not application.dry_run
+        and to in GATE_STEP_MOVES.get(current, ())
+    )
+    if not (
+        sent_by_person
+        or kept_unknown
+        or stepped_on
+        or no_click
+        or agent_click
+        or person_retry
+        or said_not_sent
+        or nothing_left
+        or agent_confirmed
+        or allowed(current, to)
+    ):
         raise TransitionError(f"an application cannot move from {current.value} to {to.value}")
     if to in DECIDED and not by_gate:
         raise TransitionError(

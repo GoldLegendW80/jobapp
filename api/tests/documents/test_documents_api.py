@@ -1,6 +1,6 @@
 """D6: the documents api through the app, two e2e people. Isolation (another person's ids are
 404), the save with If-Match and its notes, the render request coalesced, the PDF and page image
-headers, versions with their corrections, restore and approve, language and template switches
+headers, versions with their corrections and restore, language and template switches
 (unknown, another person's, a frozen latest), the templates and their thumbnails, the settings,
 the literal paths before `/api/documents/{id}`, an edit kept while the render queue is full, and
 the file name's ASCII spelling."""
@@ -320,7 +320,6 @@ def test_another_persons_document_does_not_exist(
         ("GET", f"/api/documents/{document}/versions/1/pdf"),
         ("GET", f"/api/documents/{document}/versions/1/page1.png"),
         ("POST", f"/api/documents/{document}/versions/1/restore"),
-        ("POST", f"/api/documents/{document}/versions/1/approve"),
         ("GET", f"/api/jobs/{two['posting']}/documents"),
     ]:
         assert api.request(method, path, token=blake).status_code == 404, path
@@ -366,7 +365,7 @@ def test_a_hand_draft_with_an_issue_is_saved_and_rendered_with_its_note(
     )
 
 
-def test_versions_carry_their_corrections_restore_and_approve(
+def test_versions_carry_their_corrections_and_restore(
     two: dict[str, Any], api: Api, factory: sessionmaker[Session], queue: RecordingQueue, clock: Any
 ) -> None:
     alex, document = two["alex"], two["document"]
@@ -385,9 +384,6 @@ def test_versions_carry_their_corrections_restore_and_approve(
     assert restored.status_code == 200
     assert restored.json()["draft_revision"] == 4
     assert len(queue.jobs) == 1
-    approved = api.post(f"/api/documents/{document}/versions/1/approve", token=alex)
-    assert approved.status_code == 200
-    assert approved.json()["approved_at"] is not None
     listed = api.get(f"/api/documents/{document}/versions", token=alex).json()
     assert [v["number"] for v in listed] == [2, 1]
     assert api.get(f"/api/documents/{document}/versions/9/pdf", token=alex).status_code == 404
@@ -484,6 +480,7 @@ def test_templates_thumbnails_and_settings(two: dict[str, Any], api: Api) -> Non
         "no_dash_separators": False,
         "banned_phrases": [],
         "starter_phrases": False,
+        "letter_words": 350,
         "starter_list": list(STARTER_PHRASES),
     }
     saved = api.request(

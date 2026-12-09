@@ -131,6 +131,7 @@ def as_a_person(site: Jungle, answers: list, reason: str | None = None):
                 )
             )
         if reason:
+            session.routes.update(dict.fromkeys(["search_box", "search_address", "listing"]))  # B27
             answers.append(session.report_none(reason))
         return finder.Ran()
 
@@ -249,6 +250,7 @@ def test_no_match_without_any_search_is_never_a_success():
 
     async def script(session: finder.FinderSession) -> finder.Ran:
         await session.snapshot()
+        session.routes.update(dict.fromkeys(["search_box", "search_address", "listing"]))  # B27
         session.report_none("no_match")
         return finder.Ran()
 
@@ -301,6 +303,7 @@ def typed_then(steps: list[tuple[str, str]], answers: list):
         )
         for _, ref in steps:
             answers.append(await session.interact("browser_click", {"ref": ref}))
+        session.routes.update(dict.fromkeys(["search_box", "search_address", "listing"]))  # B27
         answers.append(session.report_none("no_match"))
         return finder.Ran()
 
@@ -330,6 +333,7 @@ def test_a_page_that_shows_only_a_count_is_reported_as_no_list():
 def test_a_blocker_the_agent_names_ends_the_website_with_its_own_code(reason, code):
     async def script(session: finder.FinderSession) -> finder.Ran:
         await session.snapshot()
+        session.routes.update(dict.fromkeys(["search_box", "search_address", "listing"]))  # B27
         assert session.report_none(reason) == (
             "Noted. Report any posting you opened, then stop.",
             False,
@@ -345,6 +349,7 @@ def test_a_blocker_the_agent_names_ends_the_website_with_its_own_code(reason, co
 def test_an_unknown_reason_is_refused_and_changes_nothing(reason):
     async def script(session: finder.FinderSession) -> finder.Ran:
         await session.snapshot()
+        session.routes.update(dict.fromkeys(["search_box", "search_address", "listing"]))  # B27
         assert session.report_none(reason) == ("Refused: give one reason of the list.", True)
         return finder.Ran()
 
@@ -423,7 +428,7 @@ def test_the_prompt_states_every_criterion_the_tools_the_reasons_and_the_line():
         "Run a search for each wanted title",
         "load more, open the next pages, scroll",
         "When in doubt, report it",
-        "the person's own never\napply rules exclude",
+        "the person's own never apply\nrules exclude",
         "(best right\nafter reading it)",
     ):
         assert words in prompt, words

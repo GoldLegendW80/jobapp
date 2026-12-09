@@ -11,11 +11,13 @@ import { WORDING } from "@/lib/wording";
 
 import { useOnboarding } from "../api/use-onboarding";
 import { Wizard } from "../components/wizard/wizard";
+import { WizardFrame } from "../components/wizard/wizard-frame";
 import { WELCOME_LINE } from "../helpers/words";
 
 /**
- * /welcome, the first login wizard (opportunities O5): ten steps with a progress bar, Back,
- * Next and "Skip this step" (not on the roles nor the summary). Next saves the step through the
+ * /welcome, the first login wizard (opportunities O5), in its own frame: ten steps with a progress
+ * bar, Next, "Skip this step" (not on Model access, the roles nor the summary) and Back, and no way
+ * out but Sign out (owner, 2026-11-30; RequireSetup holds a person here until Start). Next saves the step through the
  * profile's own route with the revision this page read (a second tab's save shows the profile's
  * conflict dialog) and apply's settings route for the mode after a Like. What the person typed is
  * kept in one draft for the whole wizard, so Back shows it as left. The step open is in `?step=`
@@ -34,26 +36,28 @@ export function WelcomePage() {
   // A failed refetch keeps the wizard and its draft: only a first load that fails stops here.
   if ((profile.isError && !profile.data) || (state.isError && !state.data))
     return (
-      <Page>
-        <PageHeader title={WORDING.welcome} description={WELCOME_LINE} />
-        <LoadError
-          query={{
-            error: profile.error ?? state.error,
-            isFetching: profile.isFetching || state.isFetching,
-            refetch: () => {
-              void profile.refetch();
-              void state.refetch();
-            },
-          }}
-        >
-          Your setup could not be loaded.
-        </LoadError>
-      </Page>
+      <WizardFrame>
+        <Page>
+          <PageHeader title={WORDING.welcome} description={WELCOME_LINE} />
+          <LoadError
+            query={{
+              error: profile.error ?? state.error,
+              isFetching: profile.isFetching || state.isFetching,
+              refetch: () => {
+                void profile.refetch();
+                void state.refetch();
+              },
+            }}
+          >
+            Your setup could not be loaded.
+          </LoadError>
+        </Page>
+      </WizardFrame>
     );
   if (!profile.data || !state.data || !me.data || key.isPending)
     return (
       // No h1 yet: the title shows with the wizard, so whatever waits for it finds the steps.
-      <Page>
+      <WizardFrame>
         <div
           role="status"
           aria-live="polite"
@@ -64,7 +68,7 @@ export function WelcomePage() {
           <Skeleton aria-hidden="true" className="h-1.5 w-full" />
           <Skeleton aria-hidden="true" className="h-80" />
         </div>
-      </Page>
+      </WizardFrame>
     );
   return (
     <Wizard

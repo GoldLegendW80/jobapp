@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply: Robot arm engineer at Example Turbines</title></head>
+<body>
+<!-- A29: one form wraps the whole page, as an older framework's pages do: the header's login
+block (a user name box and a password box, collapsed) and the application are in the same form,
+with a hidden control named action as such a page writes one. Invented. -->
+<form id="page" action="/a29/one-form.html" method="post">
+  <input type="hidden" name="action" value="page_post">
+  <header>
+    <a href="#home">Example Turbines</a>
+    <details id="login-block"><summary>Sign in</summary>
+      <label for="login-email">Account email</label> <input id="login-email" name="log" type="email" autocomplete="username">
+      <label for="login-password">Password</label> <input id="login-password" name="pwd" type="password" autocomplete="current-password">
+      <button type="submit" name="signin">Sign in</button>
+    </details>
+  </header>
+  <h1>Robot arm engineer</h1>
+  <p><label for="full-name">Full name</label> <input id="full-name" name="full_name" autocomplete="name"></p>
+  <p><label for="email">Email</label> <input id="email" name="email" type="email" autocomplete="email"></p>
+  <p><label for="phone">Phone</label> <input id="phone" name="phone" type="tel" autocomplete="tel"></p>
+  <p><label for="source">How did you hear about us?</label>
+    <select id="source" name="source"><option value="">Choose</option><option>Our website</option></select></p>
+  <p><label><input type="checkbox" name="consent" value="yes"> I agree to the processing of my data</label></p>
+  <button type="submit" name="apply">Send my application</button>
+</form>
+</body>
+</html>

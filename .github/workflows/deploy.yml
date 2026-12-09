@@ -1,11 +1,11 @@
 # Continuous delivery to the Jetson (SPEC-platform.md, Repository and automation; CONTRIBUTING.md).
 #
 # On demand only (issue #116, the owner's decision of 2026-10-13): nothing starts this workflow by
-# itself any more. It used to follow a green CI run on main; CI no longer runs per push, and what
-# is deployed is a tree that passed ops/local-check.sh on the Mac. ops/deploy-checked.sh holds
-# that rule (it refuses a commit whose tree has no PASS record) and then runs
-# `gh workflow run deploy.yml -f ref=<full sha>`. A dispatch typed by hand skips that check: use
-# the script. The job runs on the self-hosted runner installed on the Jetson by ./deploy.sh
+# itself any more. What is deployed is a commit of main, the merge of approved pull requests
+# (owner decision of 2026-12-08: shipping is the merge, then this workflow). ops/ship.sh merges
+# and runs ops/deploy-checked.sh, which runs `gh workflow run deploy.yml -f ref=<full sha>`, waits
+# for the run and reads its JOBAPP-VERIFY line; a dispatch typed by hand deploys the same way. The
+# job runs on the self-hosted runner installed on the Jetson by ./deploy.sh
 # runner install (labels self-hosted, jetson). The runner only connects out to GitHub; no port
 # is opened. The workflow definition always comes from main: the runner's job-started hook
 # (ops/runner/job-guard.sh) refuses every job that is not this file (or ops.yml, the operations
@@ -59,7 +59,7 @@
 #
 # The last step, "Verify the Jetson" (ops/jetson-verify.sh), prints the figures of the stack as
 # one line, JOBAPP-VERIFY services=... result=ok|fail, and in the job summary: ops/deploy-checked.sh
-# and ops/ship.sh read that line from this run's log instead of asking the Jetson over ssh (owner
+# (and ops/ship.sh through it) reads that line from this run's log instead of asking the Jetson over ssh (owner
 # decision of 2026-10-15). It fails the run when the stack is not well.
 #
 # Only main's history is deployed (review of pull request 334: a second account can dispatch):

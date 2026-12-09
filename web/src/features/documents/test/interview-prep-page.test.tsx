@@ -17,7 +17,7 @@ const PAGE = `/jobs/${JOB.id}/interview`;
 describe("the interview preparation page", () => {
   it("prepares on a click and shows the questions, each tagged with where it comes from", async () => {
     fakeSession(member);
-    fakeInterviewPrep(JOB, NOT_PREPARED, { consent: { accepted: true } });
+    fakeInterviewPrep(JOB, NOT_PREPARED);
     const user = userEvent.setup();
     renderApp(PAGE);
 
@@ -39,25 +39,19 @@ describe("the interview preparation page", () => {
     expect(questions).not.toHaveTextContent(/they asked/i);
   });
 
-  it("asks for the consent before preparing when it is missing", async () => {
+  it("prepares on the first click, with no consent asked", async () => {
     fakeSession(member);
-    fakeInterviewPrep(JOB, NOT_PREPARED, { consent: { accepted: false } });
+    fakeInterviewPrep(JOB, NOT_PREPARED);
     const user = userEvent.setup();
     renderApp(PAGE);
 
     await user.click(
       await screen.findByRole("button", { name: "Prepare for the interview" }),
     );
-    const dialog = await screen.findByRole("dialog", {
-      name: "What is sent to prepare your interview",
-    });
-    await user.click(within(dialog).getByRole("checkbox"));
-    await user.click(
-      within(dialog).getByRole("button", { name: "Agree and prepare" }),
-    );
     expect(
       await screen.findByRole("region", { name: "Your stories" }),
     ).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("proposes the ticked stories for the profile and accepts them only on the click", async () => {
@@ -115,5 +109,44 @@ describe("the interview preparation page", () => {
     expect(
       await within(debrief).findByText("Why we should hire you."),
     ).toBeVisible();
+  });
+
+  it("says what the page is for, sums up each part, and puts Practice first", async () => {
+    fakeSession(member);
+    const prep = preparedFor();
+    fakeInterviewPrep(JOB, prep);
+    renderApp(PAGE);
+
+    const glance = await screen.findByRole("region", {
+      name: "Your preparation at a glance",
+    });
+    const draft = prep.document!.draft;
+    expect(glance).toHaveTextContent(
+      `Questions to expect${(draft.expected ?? []).length}`,
+    );
+    expect(glance).toHaveTextContent(
+      `Gaps to answer${(draft.gaps ?? []).length}`,
+    );
+    expect(glance).toHaveTextContent(
+      `Your stories${(draft.stories ?? []).length}`,
+    );
+    expect(glance).toHaveTextContent(
+      `Questions to ask${(draft.ask ?? []).length}`,
+    );
+    expect((draft.expected ?? []).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(
+        `${JOB.title} at ${JOB.company}. What they may ask, what to answer, and a practice one question at a time.`,
+      ),
+    ).toBeVisible();
+    // Practice opens the rail on a wide screen and comes before the parts on a phone.
+    const practice = screen.getByRole("region", { name: "Practice" });
+    const questions = screen.getByRole("region", {
+      name: "Questions to expect",
+    });
+    expect(
+      practice.compareDocumentPosition(questions) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

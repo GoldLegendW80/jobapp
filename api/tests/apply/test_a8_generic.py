@@ -54,7 +54,7 @@ from tests.apply.test_a5_answer_agent import (  # noqa: F401  the runtime fixtur
     runs_of,
     runtime,
 )
-from tests.apply.test_a5_run import application, fill, services, started
+from tests.apply.test_a5_run import application, events, fill, services, started
 from tests.apply.test_a6_gate import TTL, approve, run_submit, submit_services
 from tests.profile.conftest import full
 
@@ -498,13 +498,17 @@ def test_the_turn_limit_keeps_what_was_filled_and_drops_the_designation(
     assert rows["text:phone#1"].value is None
 
 
-def test_an_unknown_form_in_full_auto_is_handed_to_the_person_and_the_agent_never_runs(
+def test_an_unknown_form_in_full_auto_goes_to_the_apply_agent_and_the_form_agent_never_runs(
     db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
 ) -> None:
+    # A32 (owner, 2026-11-30): the apply agent's run fills it on Review first's lease, never this
+    # fill's form agent.
     form, agent = workable(), ScriptedFormAgent(WORKABLE_SCRIPT)
     app_id, state = filled(db, factory, person_a, stub, form, WORKABLE_PATH, agent, Mode.full_auto)
-    assert state == "needs_person"
-    assert application(db, app_id).needs == "no_adapter"
+    assert state == "queued"
+    found = application(db, app_id)
+    assert (found.mode, found.needs) == (Mode.full_auto, None)
+    assert "agent_full_auto" in [e.kind for e in events(db, app_id)]
     assert agent.answers == []
     assert [c for c in form.acted() if c[0] not in ("put_file", "screenshot")] == []
 

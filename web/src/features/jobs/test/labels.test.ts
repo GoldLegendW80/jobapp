@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   SOURCE_PROBLEMS,
+  guestSentence,
   leftOutSentence,
   searchesSentence,
   sourceLabel,
   sourceName,
+  tabClosedSentence,
 } from "../helpers/labels";
 
 describe("sourceLabel", () => {
@@ -23,6 +25,19 @@ describe("sourceLabel", () => {
     expect(sourceLabel("linkedin:AI Engineer, greenhouse:example")).toBe(
       "LinkedIn, AI Engineer; greenhouse:example",
     );
+  });
+
+  it("names Anywhere on the web, alone and beside another source (jobs J21)", () => {
+    expect(sourceLabel("web")).toBe("Anywhere on the web");
+    expect(sourceLabel("linkedin:AI Engineer, web")).toBe(
+      "LinkedIn, AI Engineer; Anywhere on the web",
+    );
+    expect(sourceLabel("web, linkedin:AI Engineer")).toBe(
+      "Anywhere on the web; LinkedIn, AI Engineer",
+    );
+    expect(
+      sourceName({ kind: "web", query: "", location: null, host: "web" }),
+    ).toBe("Anywhere on the web");
   });
 
   it("keeps a comma inside search words", () => {
@@ -77,6 +92,7 @@ describe("sourceName of a job website searched in the browser (jobs J15)", () =>
       "unsupported_interaction",
       "unsupported_criteria",
       "guard_failed",
+      "browser_memory",
       "no_job_list",
       "cookie_wall",
       "signin_wall",
@@ -84,8 +100,11 @@ describe("sourceName of a job website searched in the browser (jobs J15)", () =>
       "search_refused",
       "security_check",
       "nothing_reported",
+      "web_search_failed",
+      "plan_unfinished",
       "no_credential",
       "agent_failed",
+      "agent_cancelled",
       "page_budget",
       "token_budget",
     ]) {
@@ -220,5 +239,128 @@ describe("leftOutSentence (more saved values than a website's search takes)", ()
       "1,200 saved titles and 20 saved places were left out: a website's search types plain words, the first ones that fit.",
     );
     expect(sentence).not.toMatch(/[–—]| - /);
+  });
+});
+
+describe("guestSentence", () => {
+  it("says when LinkedIn's public job search stood in for the browser search", () => {
+    expect(
+      guestSentence({ fallback: "guest", fallback_after: "linkedin_signin" }),
+    ).toBe(
+      "Searched with LinkedIn's public job search, as you are not signed in to LinkedIn.",
+    );
+    expect(
+      guestSentence({ fallback: "guest", fallback_after: "search_refused" }),
+    ).toBe(
+      "Searched with LinkedIn's public job search, as the browser search failed.",
+    );
+  });
+
+  it("says when LinkedIn's public page in the browser stood in for the public API (jobs J22)", () => {
+    expect(
+      guestSentence({
+        fallback: "page",
+        fallback_after: "linkedin_rate_limited",
+        not_searched: [{ title: "AI Engineer", place: "Reunion" }],
+      }),
+    ).toBe(
+      "Searched with LinkedIn's public job search page, as the public API refused. Not searched this time: AI Engineer in Reunion.",
+    );
+    expect(
+      guestSentence({ fallback: "page", fallback_after: "layout_changed" }),
+    ).toBe(
+      "Searched with LinkedIn's public job search page, as the public API failed.",
+    );
+    expect(
+      guestSentence({ fallback: "page", fallback_after: "page_failed" }),
+    ).toBe(
+      "Searched with LinkedIn's public job search page, as the public API failed.",
+    );
+    expect(SOURCE_PROBLEMS.linkedin_page_refused).toContain(
+      "public job search page",
+    );
+  });
+
+  it("counts the postings of other places and names the pairs not searched", () => {
+    expect(
+      guestSentence({
+        other_place: 7,
+        not_searched: [
+          { title: "AI Engineer", place: "Lyon" },
+          { title: "ML Engineer", place: null },
+        ],
+      }),
+    ).toBe(
+      "7 postings of a place you did not choose left out. Not searched this time: AI Engineer in Lyon; ML Engineer.",
+    );
+    expect(guestSentence({ other_place: 1 })).toBe(
+      "1 posting of a place you did not choose left out.",
+    );
+  });
+
+  it("says nothing for an older api or another source", () => {
+    expect(guestSentence({})).toBe("");
+    expect(guestSentence({ fallback: null, not_searched: [] })).toBe("");
+  });
+});
+
+// browser B29: a website's tab closed and opened again, by the reason the app knew.
+describe("tabClosedSentence", () => {
+  it("says each close by its reason, the MiB in use and the media left out, in one sentence", () => {
+    const said = tabClosedSentence({
+      tab_closed: 3,
+      tab_closed_reasons: { memory: 2, other: 1 },
+      tab_closed_mib: [1850, 1902],
+      media_blocked: true,
+    });
+    expect(said).toBe(
+      "The website's tab was closed and opened again 3 times (twice as the browser's memory ran short, at 1,850 MiB and 1,902 MiB; once for a reason the app did not see), and the search then loaded no images, videos or fonts.",
+    );
+    expect(said).not.toMatch(/[–—]| - /);
+    expect(said.split(". ")).toHaveLength(1);
+  });
+
+  it("names a crash, and no cause the app did not see", () => {
+    expect(
+      tabClosedSentence({ tab_closed: 1, tab_closed_reasons: { crash: 1 } }),
+    ).toBe(
+      "The website's tab was closed and opened again once as the page crashed.",
+    );
+    expect(
+      tabClosedSentence({
+        tab_closed: 1,
+        tab_closed_reasons: { memory: 1 },
+        tab_closed_mib: [1850],
+        media_blocked: true,
+      }),
+    ).toBe(
+      "The website's tab was closed and opened again once as the browser's memory ran short, at 1,850 MiB, and the search then loaded no images, videos or fonts.",
+    );
+    expect(
+      tabClosedSentence({ tab_closed: 1, tab_closed_reasons: { other: 1 } }),
+    ).not.toMatch(/memory|crash/);
+  });
+
+  it("reads a reason the app does not know as none, a key of every object included", () => {
+    for (const reason of [
+      "constructor",
+      "toString",
+      "__proto__",
+      "hasOwnProperty",
+    ]) {
+      const said = tabClosedSentence({
+        tab_closed: 1,
+        tab_closed_reasons: JSON.parse(`{"${reason}": 1}`) as Record<
+          string,
+          number
+        >,
+      });
+      expect(said).toBe("The website's tab was closed and opened again once.");
+    }
+  });
+
+  it("says nothing for an older api or a tab never closed", () => {
+    expect(tabClosedSentence({})).toBe("");
+    expect(tabClosedSentence({ tab_closed: 0, media_blocked: false })).toBe("");
   });
 });

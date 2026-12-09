@@ -70,7 +70,7 @@ from sqlalchemy.orm import Session, undefer
 from app.config import get_settings
 from app.documents import checks as doc_checks
 from app.documents import content as c
-from app.documents import templates
+from app.documents import pdf_text, templates
 from app.documents.corrections import Correction
 from app.documents.models import (
     OPEN_GENERATION,
@@ -78,7 +78,6 @@ from app.documents.models import (
     BaseSource,
     Channel,
     Document,
-    DocumentConsent,
     DocumentGeneration,
     DocumentMessage,
     DocumentSettingsRow,
@@ -396,6 +395,7 @@ def settings(db: Session, user_id: uuid.UUID) -> DocumentSettings:
         no_dash_separators=row.no_dash_separators,
         banned_phrases=list(row.banned_phrases),
         starter_phrases=row.starter_phrases,
+        letter_words=row.letter_words,
     )
 
 
@@ -407,24 +407,13 @@ def save_settings(
         "no_dash_separators": value.no_dash_separators,
         "banned_phrases": list(value.banned_phrases),
         "starter_phrases": value.starter_phrases,
+        "letter_words": value.letter_words,
         "updated_at": at,
     }
     statement = pg_insert(DocumentSettingsRow).values(user_id=user_id, **values)
     db.execute(statement.on_conflict_do_update(index_elements=["user_id"], set_=values))
     db.expire_all()
     return value
-
-
-@_busy
-def accept_consent(db: Session, user_id: uuid.UUID, text_version: int, at: datetime) -> None:
-    statement = pg_insert(DocumentConsent).values(
-        user_id=user_id, text_version=text_version, accepted_at=at
-    )
-    db.execute(statement.on_conflict_do_nothing())
-
-
-def consented(db: Session, user_id: uuid.UUID, text_version: int) -> bool:
-    return db.get(DocumentConsent, (user_id, text_version)) is not None
 
 
 # --- the language of a posting ------------------------------------------------------------------
@@ -980,8 +969,11 @@ def attach_pdf(
     fit_step: int | None,
     pages: int,
     max_bytes: int | None = None,
+    checked: list[Correction] | None = None,
 ) -> DocumentVersion:
-    """Store a render's PDF on a version, with its SHA-256 and its fit. Never on a frozen one."""
+    """Store a render's PDF on a version, with its SHA-256 and its fit. Never on a frozen one.
+    `checked`, the records of the check of its text layer (`pdf_text.records`), replace those of
+    an earlier PDF of the version among its corrections; None leaves them as they are."""
     if len(pdf) > _limit(max_bytes, "documents_max_pdf_bytes"):
         raise PdfTooLargeError(len(pdf))
     document = lock_document(db, user_id, document_id)
@@ -992,6 +984,9 @@ def attach_pdf(
     found.pdf_sha256 = hashlib.sha256(pdf).digest()
     found.legacy_file_id = None
     found.fit, found.fit_step, found.pages = fit, fit_step, pages
+    if checked is not None:
+        kept = pdf_text.split(found.corrections or [])[0]
+        found.corrections = [*kept, *(record.as_dict() for record in checked)]
     db.flush()
     return found
 
@@ -1008,37 +1003,12 @@ def _check_slug(db: Session, user_id: uuid.UUID, slug: str) -> DocumentUserTempl
 
 
 @_busy
-def approve(
-    db: Session, user_id: uuid.UUID, document_id: uuid.UUID, number: int, at: datetime
-) -> DocumentVersion:
-    """Mark one version approved, the one before loses the mark. A frozen version is never
-    changed: approving it raises, and a frozen one keeps its own mark."""
-    document = lock_document(db, user_id, document_id)
-    found = _lock_version(db, document, number)
-    if found.frozen_at is not None:
-        raise FrozenVersionError(found.id)
-    db.execute(
-        sa.update(DocumentVersion)
-        .where(
-            DocumentVersion.document_id == document.id,
-            DocumentVersion.number != number,
-            DocumentVersion.approved_at.is_not(None),
-            DocumentVersion.frozen_at.is_(None),
-        )
-        .values(approved_at=None)
-        .execution_options(synchronize_session=False)
-    )
-    found.approved_at = at
-    db.flush()
-    return found
-
-
-@_busy
 def prune(
     db: Session, user_id: uuid.UUID, document_id: uuid.UUID, *, keep: int | None = None
 ) -> int:
-    """Delete the versions beyond the latest `keep` that are neither frozen nor approved.
-    Returns how many went."""
+    """Delete the versions beyond the latest `keep` that are not frozen. A version an older
+    release approved is kept as it was then (D33: nothing approves one now). Returns how many
+    went."""
     document = lock_document(db, user_id, document_id)
     keep = _limit(keep, "documents_versions_kept")
     others = (

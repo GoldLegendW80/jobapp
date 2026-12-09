@@ -19,11 +19,25 @@
   or 10000 for an adapter-owned document-letter box; true or false for a checkbox or a yes or no
   question); 409 `not_editable` once the app clicked or after an end, `signin_first` while it
   waits for a sign in.
-- POST /api/applications/{id}/reject, /cancel: `cancelled` (reject: the form as filled, before
-  an approval; cancel: anything before the click).
+- POST /api/applications/{id}/reject, /cancel: reject: the form as filled, before an approval,
+  `cancelled`; cancel: at any moment before an end (A24, `gate.cancel`), `cancelled`, or
+  `submit_unknown` after an act on a submit element.
+- POST /api/apply/queue/cancel `{application_ids}`: Cancel all, exactly the applications the
+  confirmation named, each through `gate.cancel` in its own transaction, a result per item.
 - POST /api/applications/{id}/submitted: "It was submitted" on `submit_unknown`.
+- POST /api/applications/{id}/not-sent: "It was not sent" on `submit_unknown` (A24): `cancelled`.
 - POST /api/applications/{id}/retry: "Try again" after `submit_unknown` or `refused_by_site`:
   back to `ready`, where a new approval is needed.
+- POST /api/applications/{id}/not-sent-retry `{send_case_arm}`: "It was not sent, try again"
+  (A30, `send_doubt.not_sent_retry`) on a `submit_unknown` whose run the assistant reported as
+  sending nothing, or that waited at a sign in or account page before it filled anything, bound
+  to the run the page showed (`send_case_arm`): the duplicates a new Apply meets, then Try
+  again's own path; 409 `case_changed` for another run, `not_nothing_sent` for any other case,
+  `not_unknown`, or the duplicate's code, the application left as it was.
+- POST /api/applications/{id}/assistant: "Let the assistant apply" (A37, `assistant.let_apply`)
+  on a Review first application left `needs_person` `submit_not_designated` with nothing filled:
+  `queued` for the apply agent of Review first (A20), which ends on the person's Confirm; 409
+  `not_stuck` or `filled_already`, the application left as it was.
 
 The user always comes from the session (default deny, CSRF on every write); another person's
 application answers 404, as a missing one. Every answer is `Cache-Control: no-store`. A lock
@@ -47,11 +61,13 @@ from app import queue as queues
 from app.apply import (
     admin,
     answers,
+    assistant,
     bank,
     gate,
     model_check,
     queue_router,
     remember,
+    send_doubt,
     service,
     shots,
 )
@@ -94,6 +110,14 @@ class ConfirmIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     fields_hash: str = Field(min_length=gate.HASH_HEX, max_length=gate.HASH_HEX)
+
+
+class NotSentRetryIn(BaseModel):
+    """A30: the run the page showed, as the arm's event id the api served (`send_case_arm`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    send_case_arm: int = Field(ge=1, le=2**63 - 1)
 
 
 class ApproveIn(BaseModel):
@@ -738,7 +762,8 @@ def reject(
 def cancel(
     application_id: str, request: Request, user: CurrentUser, db: Db
 ) -> ApplicationOut | JSONResponse:
-    """Stop an application before the click."""
+    """Stop an application at any moment before an end: `cancelled`, or `submit_unknown` once
+    the form may have been sent."""
     return _person(
         request,
         user,
@@ -746,6 +771,68 @@ def cancel(
         application_id,
         lambda db, uid, aid, now: gate.cancel(db, uid, aid, now, reject=False),
     )
+
+
+class CancelAllIn(BaseModel):
+    """The applications the confirmation named, and nothing else."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    application_ids: list[uuid.UUID] = Field(min_length=1, max_length=queue_router.QUEUE_MAX)
+
+    @field_validator("application_ids")
+    @classmethod
+    def _once_each(cls, ids: list[uuid.UUID]) -> list[uuid.UUID]:
+        if len(set(ids)) != len(ids):
+            raise ValueError("Name each application once.")
+        return ids
+
+
+class CancelResultOut(BaseModel):
+    application_id: uuid.UUID
+    stopped: bool
+    state: str | None = None  # `cancelled`, or `submit_unknown`: it may have been sent
+    code: str | None = None  # why it was not stopped: `not_cancellable`, `not_found`, `busy`
+    detail: str | None = None
+
+
+class CancelAllOut(BaseModel):
+    results: list[CancelResultOut]
+    stopped: int
+    left_out: int
+
+
+@router.post("/api/apply/queue/cancel", response_model=CancelAllOut)
+def cancel_all(body: CancelAllIn, request: Request, user: CurrentUser, db: Db) -> CancelAllOut:
+    """Cancel all (A24): the person's one click for exactly the applications the confirmation
+    named, each through the cancel route's own path (`gate.cancel`), one transaction per item,
+    in the order given. One that ended or is gone since is left out with its sentence; the
+    others go on."""
+    results: list[CancelResultOut] = []
+    for application_id in body.application_ids:
+        try:
+            application = gate.cancel(
+                db, user.id, application_id, deps.clock(request), reject=False
+            )
+            db.commit()
+            results.append(
+                CancelResultOut(
+                    application_id=application_id, stopped=True, state=application.state.value
+                )
+            )
+            continue
+        except gate.NotFoundError:
+            code, detail = "not_found", NO_APPLICATION
+        except gate.RefusedError as exc:
+            code, detail = exc.code, gate.SENTENCES.get(exc.code, exc.code)
+        except jobs_service.JobBusyError:
+            code, detail = "busy", gate.SENTENCES["busy"]
+        db.rollback()
+        results.append(
+            CancelResultOut(application_id=application_id, stopped=False, code=code, detail=detail)
+        )
+    stopped = sum(one.stopped for one in results)
+    return CancelAllOut(results=results, stopped=stopped, left_out=len(results) - stopped)
 
 
 @router.post(
@@ -761,6 +848,18 @@ def submitted(
 
 
 @router.post(
+    "/api/applications/{application_id}/not-sent",
+    response_model=ApplicationOut,
+    responses={**_404, **_409},
+)
+def not_sent(
+    application_id: str, request: Request, user: CurrentUser, db: Db
+) -> ApplicationOut | JSONResponse:
+    """It was not sent: the person's word ends an application the app could not confirm."""
+    return _person(request, user, db, application_id, gate.not_sent)
+
+
+@router.post(
     "/api/applications/{application_id}/retry",
     response_model=ApplicationOut,
     responses={**_404, **_409},
@@ -770,3 +869,64 @@ def retry(
 ) -> ApplicationOut | JSONResponse:
     """Try again: back to the approval; nothing is sent without a new one."""
     return _person(request, user, db, application_id, gate.retry)
+
+
+@router.post(
+    "/api/applications/{application_id}/assistant",
+    response_model=ApplicationOut,
+    responses={**_404, **_409},
+)
+def let_assistant_apply(
+    application_id: str, request: Request, user: CurrentUser, db: Db
+) -> ApplicationOut | JSONResponse:
+    """Let the assistant apply: the apply agent of Review first takes an application whose fill
+    found no form's send and filled nothing (A37)."""
+    wanted = _uuid_or_404(application_id)
+    try:
+        application = assistant.let_apply(db, user.id, wanted, deps.clock(request))
+        db.commit()
+        if application.state is State.queued:
+            _enqueue_fill(request, wanted)
+    except gate.NotFoundError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NO_APPLICATION) from None
+    except gate.RefusedError as exc:
+        db.rollback()
+        detail = assistant.SENTENCES.get(exc.code) or gate.SENTENCES.get(exc.code, exc.code)
+        out = GateRefusalOut(detail=detail, code=exc.code)
+        return JSONResponse(status_code=409, content=out.model_dump(mode="json"), headers=NO_STORE)
+    except jobs_service.JobBusyError:
+        db.rollback()
+        return _refusal("busy")
+    return ApplicationOut.model_validate(application)
+
+
+@router.post(
+    "/api/applications/{application_id}/not-sent-retry",
+    response_model=ApplicationOut,
+    responses={**_404, **_409},
+)
+def not_sent_retry(
+    application_id: str, body: NotSentRetryIn, request: Request, user: CurrentUser, db: Db
+) -> ApplicationOut | JSONResponse:
+    """It was not sent, try again: the one click of an application whose run the assistant
+    reported as sending nothing, or that waited before it filled anything, for the run the page
+    showed (A30)."""
+    wanted = _uuid_or_404(application_id)
+    try:
+        application = send_doubt.not_sent_retry(
+            db, user.id, wanted, body.send_case_arm, deps.clock(request)
+        )
+        db.commit()
+    except gate.NotFoundError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NO_APPLICATION) from None
+    except gate.RefusedError as exc:
+        db.rollback()
+        detail = send_doubt.SENTENCES.get(exc.code) or gate.SENTENCES.get(exc.code, exc.code)
+        out = GateRefusalOut(detail=detail, code=exc.code)
+        return JSONResponse(status_code=409, content=out.model_dump(mode="json"), headers=NO_STORE)
+    except jobs_service.JobBusyError:
+        db.rollback()
+        return _refusal("busy")
+    return ApplicationOut.model_validate(application)

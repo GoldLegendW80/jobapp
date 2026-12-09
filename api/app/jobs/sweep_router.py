@@ -16,6 +16,9 @@
   automatic schedule (`search.sweep_schedule`, off by default) with its next run. The schedule
   itself is changed through PUT /api/profile/search.
 - GET /api/jobs/sweeps/{id}: one sweep, its progress and the jobs it added (best fit first).
+- Every sweep says the search it ran (`search`, jobs J32): `main`, or a saved search's id and the
+  name frozen at its start. POST /api/jobs/sweeps runs the main search and keeps its 409; a run
+  that waits in the line is POST /api/jobs/searches/{id}/run (app/jobs/searches_router.py).
 - GET /api/jobs/sweeps/{id}/events: the same as server-sent events (app/sse.py): a `progress`
   event each time it changes, then one `done` event with the final state and the jobs added,
   and the stream ends. Polling GET /api/jobs/sweeps/{id} gives the same information.
@@ -24,6 +27,7 @@ Another user's sweep answers 404, like one that does not exist. Mounted before t
 so /api/jobs/sweeps is never read as a job id.
 """
 
+import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Any
@@ -38,11 +42,12 @@ from app import sse
 from app.identity import deps
 from app.identity.models import User
 from app.identity.schemas import ErrorOut
-from app.jobs import schedule, service, sweep
+from app.jobs import schedule, searches, service, sweep
 from app.jobs.models import Sweep, SweepStatus
 from app.jobs.schemas import (
     SEARCHES_LISTED,
     BoardFailureOut,
+    ListedPagesOut,
     ScheduleOut,
     SearchRanOut,
     SearchScopeOut,
@@ -52,6 +57,7 @@ from app.jobs.schemas import (
     SweepJobOut,
     SweepList,
     SweepOut,
+    SweepSearchOut,
     SweepStartIn,
 )
 
@@ -80,6 +86,18 @@ def sessions_of(request: Request) -> sessionmaker[Session]:
 def queue_of(request: Request) -> queues.Queue:
     found: queues.Queue = request.app.state.queue
     return found
+
+
+# A refusal rule of a website's source as the api shows it (browser B25, finder.RULE).
+RULE_WORD = re.compile(r"[a-z][a-z0-9_]{0,39}")
+# Why a website's tab closed, as the stats name it (browser B29, finder.TAB_CLOSED_REASONS).
+TAB_CLOSED_REASONS = frozenset({"memory", "crash", "other"})
+# Why the app's reading of the pages of postings seen in a list ended (jobs J36,
+# listed_pages.ENDS).
+LISTED_ENDS = frozenset(
+    {"done", "time_bound", "browser_wanted", "walled", "memory", "permission", "store_failed",
+     "browser_lost", "no_tab", "no_page", "failed"}
+)  # fmt: skip
 
 
 def sweep_out(row: Sweep) -> SweepOut:
@@ -118,6 +136,86 @@ def sweep_out(row: Sweep) -> SweepOut:
             and isinstance(one.get("place"), str | None)
         ]
 
+    def refusals(value: Any) -> dict[str, int]:
+        """browserd's refusals of a website by rule (browser B25), read defensively: a short
+        lowercase word and a count each, at most 20."""
+        if not isinstance(value, dict):
+            return {}
+        return {
+            rule: number
+            for rule, number in list(value.items())[:20]
+            if isinstance(rule, str)
+            and RULE_WORD.fullmatch(rule)
+            and isinstance(number, int)
+            and not isinstance(number, bool)
+            and number > 0
+        }
+
+    def closes(item: dict[str, Any]) -> dict[str, Any]:
+        """The closes of a website's tab (browser B29), read defensively: a known reason and a
+        count each, the working sets as whole MiB, at most 20."""
+        reasons = item.get("tab_closed_reasons")
+        mib = item.get("tab_closed_mib")
+        return {
+            "tab_closed": max(0, count(item, "tab_closed")),
+            "tab_closed_reasons": {
+                reason: number
+                for reason, number in (reasons.items() if isinstance(reasons, dict) else ())
+                if reason in TAB_CLOSED_REASONS
+                and isinstance(number, int)
+                and not isinstance(number, bool)
+                and number > 0
+            },
+            "tab_closed_mib": [
+                one
+                for one in (mib[:20] if isinstance(mib, list) else ())
+                if isinstance(one, int) and not isinstance(one, bool) and one > 0
+            ],
+            "media_blocked": item.get("media_blocked") is True,
+        }
+
+    def listed_pages(value: Any) -> ListedPagesOut | None:
+        """The app's reading of the pages of postings seen in a list (jobs J36), read
+        defensively: counts below zero read as zero, an end it does not know as `failed`."""
+        if not isinstance(value, dict):
+            return None
+        left = value.get("left")
+        ended = value.get("ended")
+        return ListedPagesOut(
+            **{
+                name: max(0, count(value, name))
+                for name in ("read", "closed", "unread", "given_up")
+            },
+            left=left
+            if isinstance(left, int) and not isinstance(left, bool) and left >= 0
+            else None,
+            ended=ended if ended in LISTED_ENDS else "failed",
+        )
+
+    def reported(item: dict[str, Any]) -> dict[str, Any]:
+        """What happened to what a source reported (jobs J30), read defensively: counts below
+        zero read as zero, the verification's reasons as words, the assistant's own count."""
+        said = item.get("results_read")
+        return {
+            **{
+                name: max(0, count(item, name))
+                for name in (
+                    "duplicates",
+                    "outside",
+                    "unwanted",
+                    "opened_by_app",
+                    "other_contract",
+                    "listed",
+                    "listed_read",
+                )
+            },
+            "refused": refusals(item.get("refused")),
+            "cards_refused": refusals(item.get("cards_refused")),
+            "results_read": said
+            if isinstance(said, int) and not isinstance(said, bool) and said >= 0
+            else None,
+        }
+
     sources = [
         SourceOut(
             kind=str(item.get("kind", "")),
@@ -129,15 +227,31 @@ def sweep_out(row: Sweep) -> SweepOut:
             new=count(item, "postings"),
             skipped_by_rule=count(item, "skipped_by_rule"),
             items_skipped=max(0, count(item, "items_skipped")),
+            **reported(item),
             searches=max(0, count(item, "searches")),
             searched=searched(item.get("searched")),
+            refusals=refusals(item.get("refusals")),
+            **closes(item),
+            listed_pages=listed_pages(item.get("listed_pages")),
             planned=max(0, count(item, "planned")),
             titles_left_out=max(0, count(item, "titles_left_out")),
             places_left_out=max(0, count(item, "places_left_out")),
+            not_searched=searched(item.get("not_searched")),
+            other_place=max(0, count(item, "other_place")),
             error=item["error"] if isinstance(item.get("error"), str) else None,
             **{
                 name: item.get(name) if isinstance(item.get(name), str) else None
-                for name in ("source_id", "mode", "host", "phase", "action", "outcome", "reason")
+                for name in (
+                    "source_id",
+                    "mode",
+                    "host",
+                    "phase",
+                    "action",
+                    "outcome",
+                    "reason",
+                    "fallback",
+                    "fallback_after",
+                )
             },
         )
         for item in stats.get("sources") or []
@@ -194,10 +308,23 @@ def sweep_out(row: Sweep) -> SweepOut:
         new=number("new"),
         duplicates=number("duplicates"),
         skipped_by_rule=number("skipped_by_rule"),
+        outside=number("outside"),
         duration=float(duration) if isinstance(duration, int | float) else None,
         sources=sources,
         search_scope=summary,
+        search=search_ran(row),
     )
+
+
+def search_ran(row: Sweep) -> SweepSearchOut:
+    """The search a sweep ran (jobs J32): the saved search's frozen name, its id while it exists;
+    every other sweep, those before saved searches included, ran the main search."""
+    scope = (row.stats or {}).get("search_scope")
+    frozen = scope.get("saved_search") if isinstance(scope, dict) else None
+    if isinstance(frozen, dict) and isinstance(frozen.get("name"), str):
+        found = row.saved_search_id
+        return SweepSearchOut(id=str(found) if found else None, name=frozen["name"][:60])
+    return SweepSearchOut(id=searches.MAIN, name=searches.MAIN_NAME)
 
 
 def sweep_detail(db: Session, user_id: uuid.UUID, row: Sweep) -> SweepDetail:

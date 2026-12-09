@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Applied AI Engineer: Example VIE Board</title></head>
+<body>
+<!-- A37: the same invented offer signed in (api/tests/browser/test_a37_native.py): the site's
+header with the person's space, its search box and its footer around the candidate panel, whose
+fields alone are the application. Never a real site. -->
+<header>
+  <a href="/a37/vie-signed-in.html">Example VIE Board</a>
+  <nav><a href="/a37/vie-signed-in.html">Offres</a> <a href="/a37/vie-signed-in.html">Mon espace</a></nav>
+  <form role="search" action="/a37/vie-signed-in.html"><input type="text" name="q" aria-label="Search through site content"></form>
+</header>
+<main>
+  <h1>Applied AI Engineer</h1>
+  <p>Example Robotics, Lyon. An invented offer for a test page.</p>
+  <form aria-label="Candidature" onsubmit="return false">
+    <label>CV <input type="file" name="cv" required></label>
+    <label>Lettre de motivation <input type="file" name="letter"></label>
+    <label>Message de motivation <textarea name="message" required></textarea></label>
+    <button type="submit">Postuler</button>
+  </form>
+</main>
+<footer><a href="/a37/vie-signed-in.html">Mentions légales</a><form><input type="email" aria-label="Newsletter e-mail"></form></footer>
+</body>
+</html>

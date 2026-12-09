@@ -48,7 +48,7 @@ export const ReadTheWrittenCv: Story = {
         }),
       ],
       [first],
-      { consent: { accepted: true } },
+      {},
     );
   },
 };
@@ -66,7 +66,7 @@ export const AskForAChange: Story = {
         }),
       ],
       [first],
-      { consent: { accepted: true }, messages: CHAT_MESSAGES },
+      { messages: CHAT_MESSAGES },
     );
   },
 };
@@ -102,7 +102,7 @@ export const SeeWhatTheFactCheckCorrected: Story = {
         }),
       ],
       [first],
-      { consent: { accepted: true } },
+      {},
     );
     api.corrections.set("cv-doc", [
       {
@@ -130,12 +130,12 @@ export const WaitWhileTheCvIsWritten: Story = {
 };
 
 /** As a job seeker, I want to know why the writer is not starting, so that I give it what it waits for. */
-export const WaitingForMyConsent: Story = {
+export const WaitingForMyCredential: Story = {
   beforeEach: () => {
     fakeSession(camille);
     fakePostingDocuments(JOB, [
       postingDocument("cv", JOB.id, {
-        generation: { status: "waiting", wait_reason: "consent" },
+        generation: { status: "waiting", wait_reason: "credential" },
       }),
     ]);
   },
@@ -166,6 +166,32 @@ export const CvRunsOverOnePage: Story = {
       [
         postingDocument("cv", JOB.id, {
           latest: { ...latest, fit: "overflow", pages: 2 },
+          generation: { status: "done", wait_reason: null },
+        }),
+      ],
+      [first],
+    );
+  },
+};
+
+/** As a job seeker, I want to know when an application system cannot read part of my PDF, so that I change the template before I send it. */
+export const SeeWhatAnApplicationSystemCannotRead: Story = {
+  beforeEach: () => {
+    fakeSession(camille);
+    fakePostingDocuments(
+      JOB,
+      [
+        postingDocument("cv", JOB.id, {
+          latest: {
+            ...latest,
+            pdf_text: [
+              {
+                code: "pdf_email_not_text",
+                message:
+                  "Your e-mail is not text in this PDF, so an application system cannot read it. Choose another template, or check the e-mail of your profile.",
+              },
+            ],
+          },
           generation: { status: "done", wait_reason: null },
         }),
       ],

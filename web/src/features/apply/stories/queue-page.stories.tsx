@@ -23,8 +23,19 @@ import {
   waiting,
   written,
 } from "@/design-system/fixtures/follow-ups";
+import {
+  AT_WORK_CHAT,
+  chatWith,
+  CODE_ASK,
+  SIGNIN_ASK,
+  WAIT_NOW,
+} from "@/design-system/fixtures/agent-wait";
+import { POSTINGS } from "@/design-system/fixtures/postings";
+import type { Question } from "@/features/apply/api/apply-api";
+import type { QueueItem } from "@/features/apply/api/queue-api";
 import { fakeQueue } from "@/test/apply-queue";
 import { fakeSession, member } from "@/test/auth";
+import { makeDetail } from "@/test/jobs";
 import { server } from "@/test/server";
 
 const meta = {
@@ -35,7 +46,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's applications, of a Like or of an Apply click: what waits for their answer or approval first, then what is under way. Route /applications. Nothing is submitted without the person: Approve, a Like in Full auto or the Apply click is that approval.",
+          "The person's applications, of a Like or of an Apply click, in three groups counted at the top: what waits for them first (each card says what happened, with its stage in a pill and its one action first), then what is under way with its place in line, then what ended. Route /applications. Nothing is submitted without the person: Approve, a Like in Full auto or the Apply click is that approval.",
       },
     },
   },
@@ -53,9 +64,47 @@ const ready = () =>
   });
 const writing = () =>
   application(2, "queued", 1, {
-    needs: "documents:consent",
+    needs: "documents:writing",
     documents: {},
   });
+
+/** The person's newest applications as the api lists them, ended ones among them, and their postings. */
+function fakeRecent(items: QueueItem[]) {
+  server.use(
+    http.get("*/api/applications", () => HttpResponse.json({ items })),
+    http.get("*/api/jobs/:id", ({ params }) => {
+      const job = POSTINGS.find((one) => one.id === params.id);
+      // Any other address (the searches, the sweeps) goes on to its own handler.
+      if (!job) return undefined;
+      return HttpResponse.json(makeDetail({ ...job }));
+    }),
+  );
+}
+
+/** What ended lately: one sent, one cancelled by the person, one whose posting closed. */
+const endedLately = () => [
+  application(5, "submitted", 4, { submitted_at: "2026-11-27T09:12:00Z" }),
+  application(6, "cancelled", 5, {
+    error_code: "cancelled_by_person",
+    updated_at: "2026-11-26T16:40:00Z",
+  }),
+  application(7, "posting_closed", 6, { updated_at: "2026-11-24T08:05:00Z" }),
+];
+
+/** As a job seeker, I want what needs me, what is under way and what ended in three counted groups, so that I see at once where my applications stand. */
+export const SeeWhereEveryApplicationStands: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeFormShots();
+    const item = ready();
+    const line = application(3, "queued", 2, {
+      needs: "browser_line",
+      place: 2,
+    });
+    fakeQueue([item, writing(), line], { [item.id]: FILLED });
+    fakeRecent([item, writing(), line, ...endedLately()]);
+  },
+};
 
 /** As a job seeker, I want to read the filled form and approve it in one click, so that it is sent with answers I checked. */
 export const ApproveAReadyApplication: Story = {
@@ -116,6 +165,79 @@ export const FollowApplicationsUnderWay: Story = {
   },
 };
 
+/** As a job seeker, I want each card to say my other application to the same company, so that I know when one job found on two boards goes out twice. */
+export const SeeTwoApplicationsToOneCompany: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const first = application(3, "filling", 2, { mode: "direct" });
+    const second = application(4, "queued", 3, {
+      mode: "direct",
+      company: `${first.company} SA`,
+    });
+    fakeQueue([
+      {
+        ...first,
+        same_company: [
+          `You also apply to ${second.company} with ${second.title}.`,
+        ],
+      },
+      {
+        ...second,
+        same_company: [
+          `You also apply to ${first.company} with ${first.title}.`,
+        ],
+      },
+    ]);
+  },
+};
+
+/** As a job seeker, I want to stop every application under way in one click, told first which ones may already have been sent, so that nothing more goes out when I change my mind. */
+export const CancelAllUnderWay: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeQueue([
+      writing(),
+      application(3, "filling", 2, { mode: "direct" }),
+      application(4, "submitting", 3, { mode: "direct" }),
+    ]);
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(
+      await page.findByRole("button", { name: /Cancel all/ }),
+    );
+  },
+};
+
+/** As a job seeker, I want to stop an application the assistant is sending, told that the site may already have it, so that I know to check before I apply again. */
+export const StopAfterASendButton: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeQueue([
+      application(4, "submit_unknown", 3, {
+        mode: "direct",
+        error_code: "cancelled_by_person",
+      }),
+    ]);
+  },
+};
+
+/** As a job seeker who clicked Apply, I want the card of an application the assistant sends by itself to list its documents without asking me to review them, so that my click stays the only approval it needs. */
+export const DocumentsOfAnApplicationSentByItself: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeQueue([
+      application(3, "filling", 2, {
+        mode: "direct",
+        documents: {
+          cv: { number: 2, fit: "one_page", corrections: 0 },
+          letter: { number: 2, fit: "one_page", corrections: 2 },
+        },
+      }),
+    ]);
+  },
+};
+
 /** As a job seeker, I want to watch the assistant fill and send my applications in my browser, so that I see what it does and can take over. */
 export const WatchApplicationsInTheBrowser: Story = {
   beforeEach: () => {
@@ -140,11 +262,253 @@ export const WatchApplicationsInTheBrowser: Story = {
   },
 };
 
+/**
+ * The apply agent waits for the person on `ask` (A25): its card, the detail with the chat, and its
+ * lease waiting in the browser (`wait`: browserd's reason, `takeover` once the person has it).
+ */
+function assistantWaits(
+  ask: Question,
+  { wait = "ask_person", state = "needs_person" } = {},
+) {
+  fakeSession(member);
+  liveRoutes();
+  const item = application(3, state, 2, {
+    mode: "direct",
+    needs: "agent_waits",
+  });
+  browserHolds(
+    lease({
+      purpose: "apply_agent",
+      application_id: item.id,
+      state: "waiting_person",
+      wait_reason: wait,
+      wait_host: ask.host,
+      wait_minutes_left: 11,
+      max_s: 3600,
+    }),
+  );
+  const queue = fakeQueue([item]);
+  queue.now = WAIT_NOW;
+  queue.details[item.id] = { question: ask, chat: chatWith(ask), agent: true };
+  return fakeLiveScreens({ pages: ["form"] });
+}
+
+const watch = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  await userEvent.click(
+    await within(canvasElement).findByRole("button", {
+      name: "Watch the browser",
+    }),
+  );
+};
+
+/** As a job seeker, I want to read what the assistant asks me in its own words, answer it here or use the browser, so that the application goes on without starting again. */
+export const AnswerTheAssistant: Story = {
+  beforeEach: () => assistantWaits(SIGNIN_ASK),
+};
+
+/** As a job seeker, I want to give the code the site sent me in the app, so that the app types it on the site and the assistant never sees it. */
+export const GiveACodeInTheApp: Story = {
+  beforeEach: () => assistantWaits(CODE_ASK),
+};
+
+/** As a job seeker, I want to type a code the site sent me in the browser myself, so that the assistant goes on from the same page. */
+export const TypeACodeInTheBrowser: Story = {
+  beforeEach: () => assistantWaits(CODE_ASK),
+  play: watch,
+};
+
+/** As a job seeker, I want to write to the assistant while it fills my application and see whether it read my message, so that it knows what I want without waiting for a question. */
+export const WriteToTheAssistant: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const item = application(3, "filling", 2, { mode: "direct" });
+    const queue = fakeQueue([item]);
+    queue.now = WAIT_NOW;
+    queue.details[item.id] = { chat: AT_WORK_CHAT, agent: true };
+  },
+};
+
+/** As a job seeker, I want to know why the assistant stopped when a page showed my code again, so that I check the site, then finish in the browser or apply again. */
+export const TheCodeShowedAgain: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeQueue([
+      application(3, "submit_unknown", 2, {
+        mode: "direct",
+        error_code: "code_shown",
+      }),
+    ]);
+  },
+};
+
+/** As a job seeker, I want to know that the browser is mine until I give it back and for how long, so that I finish what the site asks in time. */
+export const UseTheBrowserDuringAWait: Story = {
+  beforeEach: () => assistantWaits(SIGNIN_ASK, { wait: "takeover" }),
+  play: watch,
+};
+
+/** As a job seeker, I want to be told when a send button was clicked before the assistant asked, so that I check the site before anything else. */
+export const AnAskAfterASendButton: Story = {
+  beforeEach: () =>
+    assistantWaits(
+      { ...SIGNIN_ASK, after_send: true },
+      { state: "submitting" },
+    ),
+};
+
+/** As a job seeker who did not come in time, I want to read what the assistant asked and try again when I am ready, so that nothing is lost. */
+export const TheAssistantStoppedWaiting: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const item = application(3, "needs_person", 2, {
+      mode: "direct",
+      needs: "agent_asked",
+    });
+    const queue = fakeQueue([item]);
+    queue.details[item.id] = {
+      question: { ...SIGNIN_ASK, live: false },
+      chat: chatWith(SIGNIN_ASK, "person_late"),
+    };
+  },
+};
+
+/** As a job seeker who did not come to a sign in after a send button, I want Resume first and It was sent beside it, so that I go on without sending twice. */
+export const NobodyCameToASignInAfterASendButton: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const item = application(5, "submit_unknown", 2, {
+      mode: "direct",
+      error_code: "person_late",
+      send_case: "may_have_sent",
+      send_case_arm: 27,
+    });
+    const queue = fakeQueue([item]);
+    queue.details[item.id] = {
+      agent: true,
+      question: { ...SIGNIN_ASK, live: false, after_send: true },
+      chat: chatWith(SIGNIN_ASK, "person_late"),
+    };
+  },
+};
+
+/** As a job seeker, I want each send the app could not confirm to say what the assistant saw, with one click to try again when it says nothing was sent, so that I answer what really happened without a needless step. */
+export const WhatTheAssistantSaidOfTheSend: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const said = application(4, "submit_unknown", 2, {
+      mode: "direct",
+      error_code: "no_confirmation",
+      send_case: "said_not_sent",
+      send_case_arm: 41,
+    });
+    const queue = fakeQueue([
+      application(1, "submit_unknown", 3, {
+        mode: "direct",
+        error_code: "send_clicked",
+        send_case: "may_have_sent",
+        send_case_arm: 12,
+      }),
+      application(2, "submit_unknown", 1, {
+        mode: "direct",
+        error_code: "person_late",
+        send_case: "waited_at_wall",
+        send_case_arm: 27,
+      }),
+      said,
+    ]);
+    queue.details[said.id] = {
+      summary:
+        "The posting leads to a partner page with no form to apply. Nothing was typed.",
+    };
+  },
+};
+
+/** As a job seeker, when the app could not fill an offer's form and nothing is in it, I want "Let the assistant apply", so that the assistant finds the form itself, asks me to sign in and shows me the list to confirm. */
+export const LetTheAssistantApply: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeQueue([
+      application(1, "needs_person", 2, {
+        mode: "review",
+        needs: "submit_not_designated",
+        offers_assistant: true,
+      }),
+    ]);
+  },
+};
+
 /** As a job seeker, I want to say whether an application went through when the app could not tell, so that it is never sent twice. */
 export const ConfirmWhatTheAppCouldNotSee: Story = {
   beforeEach: () => {
     fakeSession(member);
     fakeQueue([application(1, "submit_unknown", 2)]);
+  },
+};
+
+/** What did not go through lately: two failed, one a guardrail stopped, one the person cancelled, beside one sent. */
+const failedLately = () => [
+  application(11, "failed", 0, {
+    mode: "direct",
+    error_code: "agent_failed",
+    updated_at: "2026-12-06T10:20:00Z",
+  }),
+  application(12, "failed", 1, {
+    mode: "direct",
+    error_code: "anthropic_busy",
+    updated_at: "2026-12-06T09:02:00Z",
+  }),
+  application(13, "blocked", 2, {
+    error_code: "documents_not_written",
+    updated_at: "2026-12-05T17:45:00Z",
+  }),
+  application(14, "cancelled", 3, {
+    error_code: "cancelled_by_person",
+    updated_at: "2026-12-05T08:30:00Z",
+  }),
+  application(15, "submitted", 4, { submitted_at: "2026-12-04T15:00:00Z" }),
+];
+const mayHaveBeenSent = () =>
+  application(16, "submit_unknown", 5, { mode: "direct" });
+
+/** As a job seeker, I want to see only what failed and select it all at once, so that relaunching a bad morning takes one click. */
+export const SelectWhatFailedToRelaunch: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const unknown = mayHaveBeenSent();
+    fakeQueue([unknown]);
+    fakeRecent([unknown, ...failedLately()]);
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(await page.findByRole("radio", { name: /Failed/ }));
+    await userEvent.click(
+      await page.findByRole("button", { name: /Select all/ }),
+    );
+  },
+};
+
+/** As a job seeker, I want one confirmation that lists every application I relaunch, how its end reads and how the new ones apply, so that nothing starts that I did not see. */
+export const ConfirmARelaunchOfMixedStates: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    const unknown = mayHaveBeenSent();
+    fakeQueue([unknown]);
+    fakeRecent([unknown, ...failedLately()]);
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(
+      await page.findByRole("button", { name: /Select all/ }),
+    );
+    await userEvent.click(
+      await page.findByRole("checkbox", {
+        name: /to relaunch/,
+        checked: false,
+      }),
+    );
+    await userEvent.click(
+      await page.findByRole("button", { name: /Relaunch 5 applications/ }),
+    );
   },
 };
 

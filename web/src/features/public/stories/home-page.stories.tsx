@@ -13,7 +13,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "What the app is, for a visitor without a session, and the way to sign in. Route /; a signed in visitor goes straight to Jobs.",
+          "What the app is, for a visitor without a session, with Sign in beside it, in the panel of the new look without the signed in shell. Route /; a signed in visitor goes straight to Jobs.",
       },
     },
   },

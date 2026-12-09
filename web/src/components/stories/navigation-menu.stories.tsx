@@ -12,7 +12,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "shadcn's NavigationMenu, styled as the app's sections: one white pill, the current section black and marked `aria-current=\"page\"`. The header uses it through PillNav, the phone's tab bar directly (app/layouts/bottom-nav.tsx).",
+          "shadcn's NavigationMenu, styled as the app's sections: one white pill, the current section black and marked `aria-current=\"page\"`. The public pages use it through PillNav, the phone's tab bar directly (app/layouts/bottom-nav.tsx); the signed in sidebar has its own links (app/layouts/sidebar.tsx).",
       },
     },
   },

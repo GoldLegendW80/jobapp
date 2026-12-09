@@ -24,7 +24,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Everything the search, the documents and the forms read about the person, one tab per part so no part needs a long scroll (owner, 2026-11-07): CVs (/profile), Experience (/profile/experience), About you (/profile/about: Markdown, with the skills and answers as fields while no model key is saved, and fact parts that move up and down above the size of the fact base), and Contact (/profile/contact). Skills stored as regular expressions keep scoring; the page that edited them is gone (owner, 2026-11-08). The person and what the profile is Ready for stay in the side rail on every tab. The old addresses `?tab=`, `#contact` and the like, and /profile/cv land on the tab that holds what they showed.",
+          "Everything the search, the documents and the forms read about the person, one tab per part so no part needs a long scroll (owner, 2026-11-07): CVs (/profile), Experience (/profile/experience), About you (/profile/about: Markdown, with the skills and answers as fields while no model key is saved, and fact parts that move up and down above the size of the fact base), and Contact (/profile/contact). Skills stored as regular expressions keep scoring; the page that edited them is gone (owner, 2026-11-08). What the profile still needs for each use (scoring postings, writing CVs, filling forms), with the button that fixes it, opens the page above the tabs at every width; the person stays in the side rail. The old addresses `?tab=`, `#contact` and the like, and /profile/cv land on the tab that holds what they showed.",
       },
     },
   },

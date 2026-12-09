@@ -12,13 +12,17 @@ import { defineConfig, devices } from "@playwright/test";
  *   apply-a7   the Apply section of a posting: apply, review, approve, applied (task A7)
  *   apply-a17  one approved fake submission, with foreign-user and signed-out private reads
  *
- * A task of the module adds its spec as apply-a<n>.spec.ts and it runs here: the local check
- * (ops/local-check.sh, group apply) names this config, not the specs, and
+ * A task of the module adds its spec as apply-a<n>.spec.ts and it runs here: the group
+ * runs with this config, not a list of specs (ops/agent-test.sh --playwright -c
+ * e2e/apply-all.config.ts against a stack started as below), and
  * .github/scripts/e2e_groups.py reads SPEC_PREFIX below to know which files that covers.
  *
- *   ATS_FORMS_STUB_PORT=8100 HTTP_PORT=8095 docker compose -p jobapp-a1 -f compose.yml \
- *     -f tests/ats-stub.compose.yml -f tests/ats-forms-stub.compose.yml up -d --build --wait
+ *   COMPOSE_PROFILES=browser,mail ATS_FORMS_STUB_PORT=8100 GMAIL_STUB_PORT=8098 HTTP_PORT=8095 \
+ *     docker compose -p jobapp-a1 -f compose.yml -f tests/ats-stub.compose.yml \
+ *     -f tests/ats-forms-stub.compose.yml -f tests/gmail-stub.compose.yml \
+ *     -f tests/mail-send.compose.yml up -d --build --wait
  *   E2E_CADDY_URL=http://127.0.0.1:8095 E2E_ATS_FORMS_URL=http://127.0.0.1:8100 \
+ *     E2E_GMAIL_STUB_URL=http://127.0.0.1:8098 \
  *     E2E_COMPOSE_PROJECT=jobapp-a1 pnpm --dir web exec playwright test -c e2e/apply-all.config.ts
  */
 const SPEC_PREFIX = "apply-";

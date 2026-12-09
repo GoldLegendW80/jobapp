@@ -20,7 +20,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's own counts, reached from the Jobs page's More actions menu: the funnel from found to interview, interviews by fit, by application site and by source, the days to a first answer, the reasons given to Passes, and the silent applications with their reviewed close. No model and no advice; a group under its floor says Too few to say. Route /jobs/insights.",
+          "The person's own counts, reached from the Jobs page's More actions menu: four key figures first (postings found, applications, the answer and interview rates), then the funnel from found to interview, interviews by fit, by application site and by source, the days to a first answer, the reasons given to Passes, and the silent applications with their reviewed close. No model and no advice; a group under its floor says Too few to say. Route /jobs/insights.",
       },
     },
   },

@@ -25,13 +25,9 @@ export const defaultApplySettings = {
   min_fit: 80,
   min_fit_chosen: false,
   safety_ceiling: 30,
-  hold_s: 900,
-  hold_min_s: 900,
   company_days: 30,
   show_postings_from: null,
   write_documents_from: null,
-  rehearsals: 3,
-  rehearsals_done: 0,
   full_auto_since: null,
   review_before_send: false,
 };
@@ -57,11 +53,28 @@ export const emptySweeps = {
   },
 };
 
+/** The main search alone, as GET /api/jobs/searches answers a new account (jobs J32). */
+export const mainSearchOnly = {
+  items: [
+    {
+      id: "main",
+      name: "Main search",
+      main: true,
+      revision: 1,
+      criteria: {},
+      schedule: emptySweeps.schedule,
+      request: null,
+    },
+  ],
+  running_sweep_id: null,
+};
+
 export const noFeedKeys = {
   feeds: [
     { name: "arbeitnow", needs_key: false, key_stored: false, key_last4: null },
     { name: "himalayas", needs_key: false, key_stored: false, key_last4: null },
     { name: "adzuna", needs_key: true, key_stored: false, key_last4: null },
+    { name: "freehire", needs_key: false, key_stored: false, key_last4: null },
   ],
   keys_available: true,
 };
@@ -134,6 +147,10 @@ export const handlers = [
   ),
   http.get("*/api/jobs", () => HttpResponse.json(emptyJobsPage)),
   http.get("*/api/jobs/sweeps", () => HttpResponse.json(emptySweeps)),
+  http.get("*/api/jobs/searches", () => HttpResponse.json(mainSearchOnly)),
+  http.get("*/api/jobs/facets", () =>
+    HttpResponse.json({ places: [], sources: [] }),
+  ),
   // The job feeds, no Adzuna key stored (Find jobs and the Account page's Adzuna key card).
   http.get("*/api/jobs/feeds", () => HttpResponse.json(noFeedKeys)),
   // Find jobs' list of addresses: no address is a company job board, and no board ideas.
@@ -184,6 +201,16 @@ export const handlers = [
   http.get("*/api/browser/sites", () => HttpResponse.json({ sites: [] })),
   // No agent run and no proposal yet (job detail's Agent assessment section).
   http.get("*/api/agents/runs", () => HttpResponse.json({ items: [] })),
+  // No workflow run yet (Activity).
+  http.get("*/api/activity/workflows", () => HttpResponse.json({ items: [] })),
+  http.get("*/api/activity/runs", () => HttpResponse.json({ items: [] })),
+  // A sweep's run in Activity (the search summary reads its assistants' words, jobs J30): none.
+  http.get("*/api/activity/runs/:id", () =>
+    HttpResponse.json({ detail: "Not found" }, { status: 404 }),
+  ),
+  http.get("*/api/activity/count", () =>
+    HttpResponse.json({ under_way: 0, ended: [] }),
+  ),
   http.get("*/api/proposals", () => HttpResponse.json({ items: [] })),
   // No chat thread yet (job detail's Chat panel).
   http.get("*/api/agents/threads", () => HttpResponse.json({ items: [] })),
@@ -256,6 +283,7 @@ export const handlers = [
       banned_phrases: [],
       starter_phrases: false,
       starter_list: ["passionate about", "proven track record", "leveraged"],
+      letter_words: 350,
     }),
   ),
   // No application started for a posting (job detail's Apply section).
@@ -268,9 +296,12 @@ export const handlers = [
   http.get("*/api/apply/followups", () =>
     HttpResponse.json({ enabled: true, today: "2026-11-07", items: [] }),
   ),
-  // Nothing waits in the review queue (the app shell's Applications count).
+  // Nothing waits in the review queue (the app shell's Applications count, the Overview).
   http.get("*/api/apply/queue/count", () =>
     HttpResponse.json({ waiting_on_you: 0 }),
+  ),
+  http.get("*/api/apply/queue", () =>
+    HttpResponse.json({ items: [], waiting_on_you: 0 }),
   ),
   // The browser free (the job page's live view slot, apply A10a).
   http.get("*/api/browser", () =>

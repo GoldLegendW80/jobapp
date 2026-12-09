@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { Page, PageBody } from "@/components/blocks/page";
@@ -15,9 +16,10 @@ import { useTitle } from "@/hooks/use-title";
 import { NameCard } from "../components/name-card";
 import { PasswordCard } from "../components/password-card";
 
-/** /account, one settings section per group: the model credential your agents use first, then
- * your name, your password, your Gmail where the server offers it (GmailCard hides itself
- * otherwise), the websites your browser is signed in to, and your other keys. */
+/** /account, one settings section per card, in three groups: your assistants (the model
+ * credential your agents use, first), signing in (your name, your password), connected services
+ * (your Gmail where the server offers it, GmailCard hides itself otherwise, the websites your
+ * browser is signed in to, and your other keys). */
 export function AccountPage() {
   useTitle("Account");
   const { data: user } = useMe();
@@ -35,19 +37,46 @@ export function AccountPage() {
         }
       />
       <PageBody>
-        <ModelAccessCard />
-        <NameCard key={user.name} user={user} />
-        <PasswordCard user={user} />
-        <GmailCard />
-        <BrowserCard />
-        <Section
-          layout="side"
-          title="Other keys"
-          description="Your own keys for the job feeds Find jobs reads."
-        >
-          <AdzunaKeyCard />
-        </Section>
+        <AccountGroup label="Your assistants">
+          <ModelAccessCard />
+        </AccountGroup>
+        <AccountGroup label="Signing in">
+          <NameCard key={user.name} user={user} />
+          <PasswordCard user={user} />
+        </AccountGroup>
+        <AccountGroup label="Connected services">
+          <GmailCard />
+          <BrowserCard />
+          <Section
+            layout="side"
+            title="Other keys"
+            description="Your own keys for the job feeds Find jobs reads."
+          >
+            <AdzunaKeyCard />
+          </Section>
+        </AccountGroup>
       </PageBody>
     </Page>
+  );
+}
+
+/** A group of the account's sections, under a small caps label like the sidebar's groups. */
+function AccountGroup({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-col gap-8">
+      <p
+        aria-hidden="true"
+        className="border-b pb-2 text-xs font-medium tracking-[0.1em] text-muted-foreground uppercase"
+      >
+        {label}
+      </p>
+      {children}
+    </div>
   );
 }

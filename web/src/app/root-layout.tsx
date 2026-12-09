@@ -17,7 +17,9 @@ const DevFeedback =
 /**
  * What every page shares: the session, one provider for every Tooltip, the toasts and the scroll
  * position. Scroll: a new page opens at its top, and Back to a page seen before returns to where
- * it was left, kept per path, so a change of the filters in the address keeps it too.
+ * it was left, kept per path, so a change of the filters in the address keeps it too. This is the
+ * window's, which scrolls the page on a phone; on a wide screen the frame's panel does the same
+ * (`ScrollPanel`).
  */
 export function RootLayout() {
   return (

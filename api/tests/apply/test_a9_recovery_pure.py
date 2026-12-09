@@ -126,12 +126,12 @@ def test_the_tick_writes_ended_manual_sessions_before_it_queues(
 
     def due(db, *args, **kwargs):
         order.append("due")
-        return []
+        return run.Turns([], [], {})
 
     monkeypatch.setattr(worker, "sessions_of", lambda ctx: Sessions)
     monkeypatch.setattr(manual, "ended_ids", lambda db: list(ended))
     monkeypatch.setattr(manual, "recover_ended", recover)
-    monkeypatch.setattr(run, "due", due)
+    monkeypatch.setattr(run, "turns", due)
     monkeypatch.setattr(submit, "due", lambda db: [])
     monkeypatch.setattr(submit, "undecided_of", lambda db, approved: set())
     assert asyncio.run(worker.apply_tick({"apply_services": given})) == 0

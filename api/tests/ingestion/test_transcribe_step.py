@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.agents import failures, fake_backend, runner
 from app.agents import runs as agent_runs
 from app.agents.crypto import Keyring
-from app.agents.models import AgentRun, Proposal, RunStatus
+from app.agents.models import AgentRun, CredentialKind, Proposal, RunStatus
 from app.config import Settings
 from app.ingestion import agents, engine, estimate
 from app.ingestion.models import IngestionDocument, IngestionImage, TextStatus
@@ -234,14 +234,17 @@ def test_the_prompt_treats_the_image_as_data_and_asks_for_one_line() -> None:
     assert "one line" in agents.TRANSCRIBE_FIRST_MESSAGE
 
 
-def test_the_cli_is_never_told_to_cut_a_tool_result() -> None:
-    """MAX_MCP_OUTPUT_TOKENS must stay absent from the CLI's environment: lowered, the CLI
-    replaces a page by a thumbnail (plan, G0). Nothing of the app or of its stacks names it."""
+def test_the_cli_is_never_told_to_cut_a_tool_result(tmp_path: Path) -> None:
+    """The runner alone sets MAX_MCP_OUTPUT_TOKENS and never under the CLI's default: lowered, the
+    CLI replaces a page by a thumbnail (plan, G0)."""
+    cli_default = 25_000  # tokens, an image counts 1,600 flat (plan, G0)
     places = [*(REPO / "api" / "app").rglob("*.py"), *REPO.glob("compose*.yml")]
     places += [REPO / "api" / "Dockerfile", *(REPO / "ops").glob("*.sh")]
     named = [path.name for path in places if "MAX_MCP_OUTPUT_TOKENS" in path.read_text("utf-8")]
+    env = runner.build_env(CredentialKind.anthropic_api_key, "secret", tmp_path)
     assert len(places) > 50
-    assert named == []
+    assert named == [Path(runner.__file__).name]
+    assert int(env["MAX_MCP_OUTPUT_TOKENS"]) >= cli_default
 
 
 # --- the chain ----------------------------------------------------------------------------------

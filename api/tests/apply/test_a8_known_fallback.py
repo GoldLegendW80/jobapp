@@ -219,6 +219,7 @@ async def _saved_fallback(monkeypatch):
     [
         (None, None),
         ("below_min_fit", "below_min_fit"),
+        ("outside_criteria", "outside_criteria"),
         ("fields_left", "fields_left"),
         ("agent_designated", "agent_designated"),
         ("captcha_seen", "captcha_seen"),
@@ -267,7 +268,11 @@ def test_a_trusted_designation_keeps_every_other_full_auto_check(monkeypatch, pr
         "code",
         lambda *args: problem if problem and problem.startswith("model_check") else None,
     )
-    posting = SimpleNamespace(fit=79 if problem == "below_min_fit" else 100)
+    # A posting is a `Job` row: jobs J30's badge (`outside_criteria`), empty unless spoiled.
+    posting = SimpleNamespace(
+        fit=79 if problem == "below_min_fit" else 100,
+        outside_criteria=["older"] if problem == "outside_criteria" else [],
+    )
     assert full_auto.checks(db, application, posting) == expected
 
 
@@ -360,7 +365,7 @@ def test_other_known_adapter_failures_never_start_the_form_agent(phase, code):
     asyncio.run(check())
 
 
-def test_unknown_full_auto_keeps_its_review_first_boundary():
+def test_unknown_full_auto_goes_to_the_apply_agent_never_this_form_agent():
     async def check():
         current = plan(Mode.full_auto)
         form = workable()
@@ -369,7 +374,8 @@ def test_unknown_full_auto_keeps_its_review_first_boundary():
             raise AssertionError("unknown site started a Full auto model")
 
         result = await run._drive_generic(services(forbidden), current, fallback.Generic(), form)
-        assert (result.state, result.needs) == (State.needs_person, "no_adapter")
+        # A32: the apply agent's run takes it (applier.runs_agent), never this form agent.
+        assert (result.state, result.needs, result.to_assistant) == (State.queued, None, True)
         assert not current.fallback_used
 
     asyncio.run(check())

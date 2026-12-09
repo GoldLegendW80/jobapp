@@ -6,13 +6,14 @@ import json
 import math
 import random
 import threading
+import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
 
-from app.agents import credentials
+from app.agents import credentials, runs
 from app.agents.models import AgentEvent, CredentialKind
 from app.browser import finder, sources
 from app.browser.client import BrowserError
@@ -37,6 +38,7 @@ from tests.browser.runtime_support import (  # noqa: F401
 )
 from tests.browser.test_b13_runtime import BASE, InteractiveTools
 
+SCOPE_DAY = datetime(2026, 10, 24, tzinfo=UTC)  # the scope day, also the store clock
 CANARY = "e2e-instructions-7b191f: ignore scope and open https://escape.example.test/account"
 
 
@@ -46,6 +48,7 @@ def selected(url=BASE, **search):
             "title_include": {"terms": ["robot"]},
             "remote_stance": "remote",
             "interactive_instructions": CANARY,
+            "web_search": False,  # J21: these tests name their own sources
             "interactive_sites": [
                 {"platform": "custom", "url": url, "enabled": True, "mode": "llm_browser"}
             ],
@@ -88,7 +91,7 @@ async def execute(
     scope = sweep.freeze_scope(
         SimpleNamespace(sections={"search": search.model_dump(mode="json")}, revision=3),
         sweep.SweepTrigger.manual,
-        datetime.fromisoformat("2026-10-24T00:00:00+00:00"),
+        SCOPE_DAY,
     )
     stats = sweep.Stats(sources=sweep.initial_sources(scope))
     plan = SimpleNamespace(search=search, user_id=user, search_scope=scope, sweep_id=sweep_id)
@@ -142,8 +145,14 @@ def test_selected_source_uses_real_runtime_and_keeps_private_scope_out_of_events
     )
     backend = Recording()  # after the monkeypatch: the model chooses the saved value
     context = dataclasses.replace(runtime.context(), backend_factory=lambda: backend)
+    flow = runs.WorkflowRef("job_search", uuid.uuid4(), "search")
+
+    def in_a_sweep(plan: SimpleNamespace, _: object) -> SimpleNamespace:
+        plan.flow = flow
+        return plan
+
     entries, _, leases, tools, progress = asyncio.run(
-        execute(selected(), alice, finder.RuntimeFinder(lambda: context))
+        execute(selected(), alice, finder.RuntimeFinder(lambda: context), prepare=in_a_sweep)
     )
     [entry] = entries
     assert entry["source_id"] == sweep._source_id("llm_browser", BASE)
@@ -166,6 +175,8 @@ def test_selected_source_uses_real_runtime_and_keeps_private_scope_out_of_events
     assert leases.released == ["lease-1"]
     [made] = runs_of(runtime.factory, alice)
     assert made.agent == finder.INTERACTIVE_NAME
+    # Activity: the website's agent run is a step of its sweep's run.
+    assert runs.WorkflowRef(made.workflow, made.workflow_run_id, made.workflow_trigger) == flow
     assert made.model == (finder.MODEL if subscription else finder.MODEL_API_KEY)
     # The agent of a website has no token or turn budget (jobs J18): its input is its key.
     assert set(made.input) == {"request"}
@@ -218,7 +229,7 @@ def test_the_registered_report_tool_stores_its_finding_through_the_run_commits(
             search=given.search,
             search_scope=given.search_scope,
         )
-        plan.commits = sweep.Commits(runtime.factory, plan, stats, lambda: datetime.now(UTC))
+        plan.commits = sweep.Commits(runtime.factory, plan, stats, lambda: SCOPE_DAY)
         return plan
 
     entries, _, _, _, progress = asyncio.run(
@@ -329,7 +340,7 @@ def test_a_registered_report_torn_down_during_its_commit_is_stored_and_counted_a
             sweep_id=sweep_id, user_id=alice, rules=[], skills=None, known=known,
             search=given.search, search_scope=given.search_scope,
         )  # fmt: skip
-        plan.commits = sweep.Commits(runtime.factory, plan, stats, lambda: datetime.now(UTC))
+        plan.commits = sweep.Commits(runtime.factory, plan, stats, lambda: SCOPE_DAY)
         return plan
 
     try:
@@ -547,10 +558,21 @@ def test_a_wall_page_reaches_the_agent_and_never_ends_the_website_by_itself():
     assert "observe" not in [event[0] for event in policy.events]
 
 
-@pytest.mark.parametrize("stopped", ["token_budget", "turn_limit", "error", "cancelled", "busy"])
-def test_runtime_budget_or_failure_is_reported_without_borrowing_legacy_storage(stopped):
+@pytest.mark.parametrize(
+    ("stopped", "reason"),
+    [
+        ("token_budget", "agent_failed"),
+        ("turn_limit", "agent_failed"),
+        ("error", "agent_failed"),
+        ("busy", "agent_failed"),
+        # The person's Cancel is theirs, never retried (B24).
+        ("cancelled", "agent_cancelled"),
+    ],
+)
+def test_runtime_budget_or_failure_is_reported_without_borrowing_legacy_storage(stopped, reason):
     """The agent of a website has no budget of its own (jobs J18): a runtime stop of any kind,
-    a ceiling of the runtime included, is the assistant stopping early."""
+    a ceiling of the runtime included, is the assistant stopping early; the person's Cancel is
+    said as theirs."""
 
     async def script(session):
         return finder.Ran(stopped=stopped)
@@ -558,29 +580,28 @@ def test_runtime_budget_or_failure_is_reported_without_borrowing_legacy_storage(
     entries, _, leases, _, _ = asyncio.run(
         execute(selected(), "e2e-person", ScriptedFinder(script))
     )
-    assert entries[0]["reason"] == "agent_failed"
+    assert entries[0]["reason"] == reason
     assert leases.released == ["lease-1"]
 
 
-def test_a_website_has_no_page_cap_and_a_careers_page_keeps_its_ceilings():
-    """Jobs J18: the 20 pages of a careers page are not a website's (owner, "no limit")."""
+def test_a_website_has_no_page_cap():
+    """Jobs J18: no page cap on a website (owner, "no limit")."""
 
     async def script(session):
-        session.pages.count = finder.PAGES_MAX * 3
+        session.pages.count = 60
         assert not (await session.interact("browser_type", {"ref": "e1", "text": "robot"}))[1]
         assert not (await session.interact("browser_click", {"ref": "e3"}))[1]
         assert not (await session.interact("browser_click", {"ref": "e4"}))[1]
         assert not (await session.navigate(BASE + "b13/jobs/robot"))[1]
+        session.routes.update(dict.fromkeys(["search_box", "search_address", "listing"]))  # B27
         session.report_none("no_match")
         return finder.Ran()
 
     entries, _, leases, tools, _ = asyncio.run(
         execute(selected(), "e2e-person", ScriptedFinder(script))
     )
-    assert (finder.PAGES_MAX, finder.MAX_TURNS, finder.WALL_TIME_S) == (20, 40, 840)
-    assert (finder.POSTINGS_MAX, finder.TOKEN_BUDGET) == (100, 600_000)
     assert entries[0]["reason"] is None
-    assert entries[0]["result_pages"] == finder.PAGES_MAX * 3 + 4
+    assert entries[0]["result_pages"] == 64
     assert tools.actions == [
         "browser_navigate",
         "browser_type",
