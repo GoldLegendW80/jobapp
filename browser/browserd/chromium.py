@@ -58,10 +58,9 @@ def switches(
     shared: bool = False,
 ) -> list[str]:
     """SPEC-browser's switches. Never --no-sandbox, never --headless. The user agent is
-    Chromium's own (B1: "X11; Linux x86_64" with the client hint architecture "arm"): a
-    fingerprint that lies is never set. WebGL stays off under Xvfb (no SwiftShader): the
-    owner's question in B2's pull request; on for every sweep lease (B20). `port` None: no
-    debugging port at all (a person's
+    Chromium's own (B1: "X11; Linux x86_64" with the client hint architecture "arm"). WebGL
+    stays off under Xvfb (no SwiftShader): the owner's question in B2's pull request; on for
+    every sweep lease (B20). `port` None: no debugging port at all (a person's
     own session, browserd/signin.py), and no --disable-blink-features=AutomationControlled
     either: nothing automates that session. The address comes last, after `--`, so Chromium
     never reads it as a switch; the first `--` stops the option loop of Debian's wrapper script
