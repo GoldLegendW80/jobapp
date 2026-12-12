@@ -349,6 +349,8 @@ const REVIEW_REASONS: Record<string, string> = {
     "This posting's fit is below your threshold for Full auto, so it waits for you.",
   outside_criteria:
     "This posting is outside the criteria of your search, so it waits for you.",
+  work_permit:
+    "This posting asks for a right to work your profile does not say you have, and offers no sponsorship, so it waits for you.",
   unsupported_source:
     "Full auto does not apply on this site yet, so it waits for you.",
   full_auto_off:
