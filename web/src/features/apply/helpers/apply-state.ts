@@ -11,6 +11,8 @@ import type {
   Approval,
   ApprovalDocument,
 } from "../api/apply-api";
+import { usageLimitLine } from "@/lib/wording";
+
 import { waitStatusLine } from "./agent-wait";
 
 export const APPLY_POLL_MS = 1500;
@@ -183,11 +185,7 @@ function waitingLine(
 
 /** Agents A15: the person's Claude credential waits for its usage limit's reset. */
 function limitLine(resumesAt: string): string {
-  const at = new Date(resumesAt);
-  const when = Number.isNaN(at.getTime())
-    ? "when it resets"
-    : `at ${at.toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}, when it resets`;
-  return `Your Claude credential reached its usage limit, so the assistant starts again ${when}. Nothing was sent.`;
+  return `${usageLimitLine(resumesAt)} Nothing was sent.`;
 }
 
 /** Apply myself: the person fills and sends the form, the app only records it (A9). */
