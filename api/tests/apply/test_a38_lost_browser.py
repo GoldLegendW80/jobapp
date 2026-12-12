@@ -158,8 +158,9 @@ def test_a_lease_lost_before_any_act_is_retried_twice_at_most_then_failed(
     said = retries(db, app_id)
     assert [one["delay_s"] for one in said] == list(DELAYS[first:])
     assert all(one["code"] == "lease_ended" and one["needs"] == "retry" for one in said)
+    # A42: the agent's report after the loss is recorded, and the retry still holds.
     assert [e.data.get("outcome") for e in events(db, app_id) if e.kind == "agent_done"] == [
-        None
+        "failed"
     ] * len(written)
     assert "agent_submit" not in [e.kind for e in events(db, app_id)]
 
@@ -498,8 +499,8 @@ def test_a_lost_lease_out_of_filling_is_not_retried(
 def test_a_said_send_then_a_lost_lease_is_not_retried(
     db: Session, factory: sessionmaker[Session], person_a: Person, sent: str
 ) -> None:
-    """apply_done(failed, sent) is recorded, then a later call finds the lease ended: `stopped`
-    hides the outcome, so only the word of the send holds it."""
+    """apply_done(failed, sent) is recorded, then a later call finds the lease ended: the word
+    of the send holds it."""
     app_id = started(db, person_a, Mode.direct)
 
     async def script(session: applier.ApplySession, message: str) -> applier.Ran:

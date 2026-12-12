@@ -199,7 +199,7 @@ def test_nobody_in_time_ends_the_run_needs_person_with_its_sentence_and_try_agai
     app_id = started(db, person_a, Mode.direct)
     site, script = AskSite(), asking("captcha")
     assert go_apply(svc(factory, site, script), app_id) == "needs_person"
-    assert script.said == (applier.ENDS[applier.PERSON_LATE], True)
+    assert script.said == (f"{applier.ENDS[applier.PERSON_LATE]} {applier.REPORT_STILL}", True)
     assert site.polls == WAIT_S // int(applier.ASK_POLL_S)
     found = application(db, app_id)
     assert (found.state, found.needs) == (State.needs_person, applier.ASKED)
@@ -539,7 +539,7 @@ def test_the_lease_ending_during_the_wait_leaves_the_sentence_and_try_again(
 
     site, script = AskSite({3: lease_gone}), asking("captcha")
     assert go_apply(svc(factory, site, script), app_id) == "needs_person"
-    assert script.said == (applier.ENDS["lease_ended"], True)
+    assert script.said == (f"{applier.ENDS['lease_ended']} {applier.REPORT_STILL}", True)
     found = application(db, app_id)
     assert (found.state, found.needs) == (State.needs_person, applier.ASKED)
     assert applier.chat(db, found)[0]["end"] == "run_ended"
