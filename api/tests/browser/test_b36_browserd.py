@@ -186,3 +186,40 @@ def test_the_memory_guard_closes_a_search_tab_before_an_applications() -> None:
     )
     [kept] = alone.pages  # its only tab: a blank one stays open
     assert kept.url == actions.ABOUT_BLANK
+
+
+def test_the_memory_guard_skips_a_blank_search_tab_while_another_tab_frees_memory() -> None:
+    """B29's reopened blank tab of a search frees nothing: the application's loaded tab goes,
+    and among a search's tabs the loaded one goes before a newer blank one."""
+    search, apply = Context(), Context()
+    blank_search, apply_page = search.pages[0], apply.pages[0]
+    apply_page.url = FORM
+    owners = {id(search): ("sweep", 1), id(apply): ("apply_agent", 0)}
+    events: list[dict[str, Any]] = []
+    asyncio.run(
+        chromium.guard_memory(
+            SimpleNamespace(contexts=[apply, search]),
+            90,
+            lambda **e: events.append(e),
+            lambda: (1850 << 20, LIMIT),
+            owner=lambda context: owners[id(context)],
+        )
+    )
+    assert apply_page.closed
+    assert not blank_search.closed
+    assert events[0]["purpose"] == "apply_agent"
+
+    both = Context(pages=2)
+    loaded, newer_blank = both.pages
+    loaded.url = "https://jobs.example-robotics.test/search?q=robotics"
+    asyncio.run(
+        chromium.guard_memory(
+            SimpleNamespace(contexts=[both]),
+            90,
+            lambda **e: None,
+            lambda: (1850 << 20, LIMIT),
+            owner=lambda _: ("sweep", 1),
+        )
+    )
+    assert loaded.closed
+    assert not newer_blank.closed
