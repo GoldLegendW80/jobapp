@@ -142,8 +142,9 @@ def wizard_agent(*, crash_on_step: bool = False) -> Any:
         await session.interact("browser_click", {"ref": "e1"})
         await session.interact("browser_type", {"ref": "e2", "text": "Alex Example"})
         await session.interact("browser_type", {"ref": "e3", "text": "e2e-alex@example.org"})
-        await session.interact("browser_click", {"ref": NEXT})
-        session.ready_at(NEXT, [])
+        control = SEND if f"[ref={SEND}]" in session.page else NEXT
+        await session.interact("browser_click", {"ref": control})
+        session.ready_at(control, [])
         return applier.Ran(100, 20)
 
     go.briefs = []  # type: ignore[attr-defined]
@@ -398,6 +399,7 @@ def test_a_wall_after_the_hand_back_never_clears_the_gate_s_click(
     session.done, session.sent = ("failed", "A sign in wall.", ""), "no"
     assert applier.before_a_wall(session, "failed")
     written = applier.finish(db, found.id, session, applier.Ran(1, 1), AT)
+    db.commit()
     assert written == State.submit_unknown.value
     assert application(db, found.id).error_code == "sent_before_confirm"
 
@@ -409,7 +411,7 @@ def test_full_auto_decides_once_more_per_click_handed_back(db: Session, person_a
 
     def like() -> None:
         db.add(Authorisation(id=uuid.uuid4(), user_id=found.user_id, application_id=found.id,
-                             kind=AuthorisationKind.full_auto_like, answers_hash=b"x",
+                             kind=AuthorisationKind.full_auto_like, answers_hash=b"x" * 32,
                              created_at=AT, expires_at=AT + full_auto.LIKE_VALID))  # fmt: skip
         db.commit()
 
@@ -434,9 +436,11 @@ def test_a_list_after_a_hand_back_never_hashes_as_the_one_before(
     session.ready = {"label": "Next"}
     found.state = State.filling
     confirm.write_ready(db, found, session, AT)
+    db.commit()
     first = bytes(found.answers_hash)
     found.state = State.filling
     run._event(db, found, hand_back.GATE_STEP, AT, n=1)
+    db.commit()
     confirm.write_ready(db, found, session, AT)
     db.commit()
     found = application(db, found.id)
@@ -454,7 +458,7 @@ def full_auto_item(db: Session, person: Person, state: State, *, handed: bool) -
     found.state = state
     if handed:
         db.add(Authorisation(id=uuid.uuid4(), user_id=found.user_id, application_id=found.id,
-                             kind=AuthorisationKind.full_auto_like, answers_hash=b"x",
+                             kind=AuthorisationKind.full_auto_like, answers_hash=b"x" * 32,
                              created_at=AT, expires_at=AT + full_auto.LIKE_VALID))  # fmt: skip
         run._event(db, found, "gate_submit", AT)
         run._event(db, found, hand_back.GATE_STEP, AT, n=1)
