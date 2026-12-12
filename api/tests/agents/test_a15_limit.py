@@ -73,6 +73,13 @@ REACHED = [
     "you've hit your session limit · resets 10:20am (utc)",
     "You’ve hit your session limit · resets 10:20am",
     "You've\thit your\nsession limit",
+    "Error: Claude AI usage limit reached|1893456000",
+    "Opus limit reached · resets 4pm",
+    "You hit your session limit.",
+    "You have reached your weekly limit, resets Jan 2, 9am",
+    "Note: the run stopped.\nSession limit reached ∙ resets 11pm",
+    "You've hit your Sonnet weekly limit · resets Jan 2, 9am",
+    "You've hit your five-hour limit!",
 ]
 NOT_REACHED = [
     "API Error: 429 rate_limit_error: This request would exceed your rate limit.",
@@ -95,6 +102,46 @@ NOT_REACHED = [
     "This request would exceed the rate limit for your organization",
     "Spend wisely",
     "You've hit the target",
+    # Ordinary errors that name some other limit (review of PR #991): the plan's words only.
+    "You've hit the per-minute limit",
+    "Error: hit your concurrency limit",
+    "Reached the maximum turns limit",
+    "Claude hit the max_tokens limit",
+    "You've hit the output tokens limit",
+    "You've reached the request size limit",
+    "hit the tool call limit",
+    "Error: reached the maximum budget limit for this run",
+    "Error: the session limit for browser leases was reached",
+    "Browser daily limit exceeded",
+    "API Error: 400 messages: the usage limit of attachments",
+    "You've hit the session limit for browser leases",
+    "You've hit your session limit of 3 open tabs",
+    "You've reached your weekly limit of saved searches",
+    "Browser session limit reached",
+    "Error: browser session limit reached",
+    "The worker reached the session limit",
+    "Your job reached the daily limit",
+    "You've hit your file upload limit",
+    "You've hit your API key limit",
+    "You've reached the limit of 5 sessions",
+    "You've hit your session limits",
+    "Session limit exceeded",
+    "Daily limit: 10 postings",
+    "Weekly limit reached for saved searches",
+    "Usage limit reached for attachments",
+    "Rate limit reached",
+    "Token limit reached",
+    "Concurrency limit reached",
+    "Context limit reached",
+    "Request size limit reached · try a smaller file",
+    "If you've hit your session limit, wait for the reset",
+    "When you hit your usage limit the run waits",
+    "You haven't hit your session limit",
+    "You have not reached your usage limit",
+    "You've almost hit your session limit",
+    "The model wrote: you've hit your session limitless plan",
+    "Your session limit is 5 hours",
+    "Error: hit the 5-hour limit of the sandbox",
 ]
 
 
@@ -164,6 +211,33 @@ def test_the_back_off_without_a_reset_is_15_then_30_then_60_minutes_while_limits
     assert limits.backoff(NOW, None, NOW) == 900
     assert limits.backoff(NOW - timedelta(hours=1, seconds=1), 1800, NOW) == 900
     assert limits.backoff(NOW - timedelta(hours=1), 1800, NOW) == 3600
+
+
+def test_refusals_at_one_moment_share_the_first_step_of_the_back_off(
+    factory: sessionmaker[Session], keyring: Keyring
+) -> None:
+    owner = _person(factory, keyring)
+    with factory() as db:
+        used = db.get(ModelCredential, owner)
+        assert used is not None
+        checked_at = used.updated_at
+    first_step = T0 + timedelta(seconds=900)
+    # The CV and the letter of one Apply, and a chat, meet the limit at once: one 15 minute hold.
+    for _ in range(3):
+        with factory() as db:
+            assert limits.record(db, owner, checked_at, None, T0) == first_step
+            db.commit()
+    assert _limited(factory, owner) == (first_step, 900)
+    # One second before its end the hold still stands; at its end the next refusal steps up.
+    with factory() as db:
+        assert limits.record(db, owner, checked_at, None, first_step - timedelta(seconds=1)) == (
+            first_step
+        )
+        assert limits.record(db, owner, checked_at, None, first_step) == first_step + timedelta(
+            seconds=1800
+        )
+        db.commit()
+    assert _limited(factory, owner) == (first_step + timedelta(seconds=1800), 1800)
 
 
 # --- the runs ---------------------------------------------------------------------------------
@@ -275,6 +349,37 @@ def test_a_limit_wait_counts_no_try_however_many_times_the_limit_comes_back(
     # Six limits, well past A13's four tries in 30 minutes: still waiting, never failed.
     assert run_row(factory, run_id).status is RunStatus.queued
     assert all(wait["try"] == 1 for wait in _waits(factory, run_id))
+
+
+def test_a_run_starts_no_new_limit_wait_a_day_after_its_first_and_fails_busy(
+    settings: Settings, factory: sessionmaker[Session], keyring: Keyring
+) -> None:
+    clock, backends = Clock(), Backends()
+    rc = _rc(settings, factory, keyring, clock, backends)
+    owner = _person(factory, keyring)
+    met = new_run(factory, owner, {"message": "hello", "script": "limit_no_reset"})
+    held = new_run(factory, owner, {"message": "hello", "script": "limit_no_reset"})
+    assert _run(rc, met, may_wait=True) is RunStatus.queued
+    assert _run(rc, held, may_wait=True) is RunStatus.queued
+    assert _waits(factory, held)[-1]["retry"] == "held"
+    # One second short of a day since its first limit wait: the limit comes back, it waits again.
+    clock.move_to(T0 + limits.RUN_WAIT_MAX - timedelta(seconds=1))
+    assert _run(rc, met, may_wait=True) is RunStatus.queued
+    # A day after: a limit that never lifts makes it fail busy, as a run that cannot wait.
+    clock.move_to(T0 + limits.RUN_WAIT_MAX)
+    assert _run(rc, met, may_wait=True) is RunStatus.failed
+    assert run_row(factory, met).error == failures.BUSY
+    # A run held at its claim a day ago is held no more: it fails busy, with no call into the limit.
+    with factory() as db:
+        db.execute(
+            sa.update(ModelCredential)
+            .where(ModelCredential.user_id == owner)
+            .values(limited_until=SPEND_RESET + timedelta(days=1), limited_backoff_s=None)
+        )
+        db.commit()
+    made = len(backends.made)
+    assert _run(rc, held, may_wait=True) is RunStatus.failed
+    assert (run_row(factory, held).error, len(backends.made)) == (failures.BUSY, made)
 
 
 def test_a_spend_limit_waits_for_the_weekly_reset_its_words_name(

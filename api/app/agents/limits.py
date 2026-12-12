@@ -10,7 +10,9 @@ limit") nor an overload (529): those keep the short retry of agents A13 (busy.py
 they name none or one this server does not know), the next such time after now; Anthropic's own
 `resets_at` of a refusing rate limit event comes first when the run had one. A reset in the past
 or further than LIMIT_MAX away is not believed. Without one, the back off of BACKOFF_S: 15, 30,
-then 60 minutes while the limits follow each other within STREAK of the last reset.
+then 60 minutes while the limits follow each other within STREAK of the last reset. A run
+starts no new wait RUN_WAIT_MAX after its first one (`waited_out`): it fails busy, as a run that
+cannot wait.
 
 **One place** (`record`, `held_until`): `model_credentials.limited_until` of the person's
 credential, written only on the credential the run used (`updated_at` unchanged): a new
@@ -28,19 +30,30 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.agents.busy import LIMIT as LIMIT  # the `waiting` step's reason
-from app.agents.models import ModelCredential
+from app.agents.busy import WAITING
+from app.agents.models import AgentEvent, ModelCredential
 
 BACKOFF_S = (900, 1800, 3600)
 STREAK = timedelta(hours=1)
 LIMIT_MAX = timedelta(days=8)
+RUN_WAIT_MAX = timedelta(hours=24)
 TEXT_MAX = 2000
 
-# What names the plan's own limit; "rate" before "limit" is the API's, never the plan's.
+# Claude Code's two forms for a limit of the plan, an allow list of its words: "You've hit your
+# [plan words] limit" and "[Claude [AI]] <plan words> limit reached", each ending where its
+# sentence or a "· resets" ends. Any other word before "limit" (rate, tokens, turns) is no limit.
+_PLAN = r"(?:session|usage|spend|spending|individual|weekly|daily|5-hour|five-hour|opus|sonnet)"
+_END = r"(?=[ \t]*(?:$|[·∙.,;:!|(]|set\s+by\b|resets?\b|for\s+this\s+organi[sz]ation\b))"
 _REACHED = re.compile(
-    r"\b(?:hit|reached)\s+(?:your|the)\s+(?P<a>(?:[\w-]+\s+){0,3}?)limit\b"
-    r"|\b(?P<b>session|usage|spend|spending|weekly|daily|5-hour|five-hour|opus|sonnet)\s+limit\b",
-    re.IGNORECASE,
+    rf"\byou(?:['\u2019]ve|\s+have)?\s+(?:hit|reached)\s+(?:your|the)\s+"
+    rf"(?:{_PLAN}\s+){{0,3}}limit{_END}"
+    rf"|^[ \t]*(?:(?:API\s+)?Error:\s*)?(?:Claude\s+(?:AI\s+)?)?(?:{_PLAN}\s+){{1,3}}"
+    rf"limit\s+reached{_END}",
+    re.IGNORECASE | re.MULTILINE,
 )
+# Words that make the sentence a condition, not a refusal ("If you've hit your session limit, ...").
+_CONDITIONS = frozenset({"if", "when", "once", "unless", "until", "before", "after", "whether"})
+
 _MONTHS = {
     name: number
     for number, names in enumerate(
@@ -78,9 +91,10 @@ def reached(text: str | None) -> bool:
     """Whether Claude Code's words say the credential hit a usage limit of its plan."""
     if not text:
         return False
-    for found in _REACHED.finditer(text[:TEXT_MAX]):
-        words = (found.group("a") or "").lower().split()
-        if "rate" not in words and "context" not in words and "token" not in words:
+    text = text[:TEXT_MAX]
+    for found in _REACHED.finditer(text):
+        before = text[: found.start()].split()
+        if not before or before[-1].lower().strip(",;:") not in _CONDITIONS:
             return True
     return False
 
@@ -167,8 +181,8 @@ def record(
 ) -> datetime | None:
     """Write the limit on the person's credential when it is still the one the run used
     (`updated_at` = `checked_at`), under its row lock; a limit already recorded that ends later
-    is kept. The time the credential's runs wait for; None when the credential changed. The
-    caller commits."""
+    is kept, and so is a hold not ended yet when no reset is named. The time the credential's
+    runs wait for; None when the credential changed. The caller commits."""
     row = db.execute(
         sa.select(ModelCredential.limited_until, ModelCredential.limited_backoff_s)
         .where(ModelCredential.user_id == user_id, ModelCredential.updated_at == checked_at)
@@ -178,6 +192,9 @@ def record(
         return None
     if reset is not None:
         until, step = reset, None
+    elif row.limited_until is not None and row.limited_until > now:
+        # Runs refused at once by one limit (a CV and its letter) share its hold: no next step.
+        return row.limited_until
     else:
         step = backoff(row.limited_until, row.limited_backoff_s, now)
         until = now + timedelta(seconds=step)
@@ -224,3 +241,16 @@ def clear(db: Session, user_id: uuid.UUID, checked_at: datetime, now: datetime) 
         .execution_options(synchronize_session=False)
     )
     return bool(result.rowcount)
+
+
+def waited_out(db: Session, run_id: uuid.UUID, now: datetime) -> bool:
+    """Whether the run's first wait for a usage limit's reset began RUN_WAIT_MAX or more before
+    `now`: it waits no more, so a limit that never lifts cannot keep it queued for good."""
+    first = db.scalar(
+        sa.select(sa.func.min(AgentEvent.at)).where(
+            AgentEvent.run_id == run_id,
+            AgentEvent.kind == WAITING,
+            AgentEvent.data["reason"].astext == LIMIT,
+        )
+    )
+    return first is not None and now - first >= RUN_WAIT_MAX

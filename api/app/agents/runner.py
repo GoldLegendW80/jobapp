@@ -1493,7 +1493,12 @@ def _claim(context: RunContext, run_id: uuid.UUID, how: _Waits) -> _Claimed | st
         if user_id is None:
             return None
         limited = limits.held_until(db, user_id, now)
-        if limited is not None and how.may_wait and (how.until is None or limited <= how.until):
+        if (
+            limited is not None
+            and how.may_wait
+            and (how.until is None or limited <= how.until)
+            and not limits.waited_out(db, run_id, now)
+        ):
             step = busy.wait_step(limits.LIMIT, limited, "held", len(refused) + 1, bounds, paced)
             held = runs.hold_queued(db, run_id, step, now)
             db.commit()
@@ -1557,7 +1562,8 @@ def _wait_limit(
     """Agents A15: a run that met its credential's session or spend limit records the reset on
     the credential (`limits.record`), for every run of it. When `how` lets this run wait that
     long, it goes back to `queued` with its `waiting` step, counted as no try. The reset; None
-    when the credential changed meanwhile, or the run could not be queued again."""
+    when the credential changed meanwhile, the run could not be queued again, or its limit waits
+    began a day ago (`limits.waited_out`)."""
     now = context.clock()
     reset = limits.reset_of(state.limit_words, state.resets_at, now)
     with context.sessions() as db:
@@ -1567,6 +1573,13 @@ def _wait_limit(
             return None
         if how is None or (how.until is not None and until > how.until):
             db.commit()
+            return None
+        if limits.waited_out(db, run.id, now):
+            db.commit()
+            logger.info(
+                "agent run stops waiting: it waited for usage limits for a day already",
+                extra={"run_id": str(run.id), "user_id": str(run.user_id)},
+            )
             return None
         bounds = busy.bounds(context.settings)
         step = busy.wait_step(
