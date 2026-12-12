@@ -36,6 +36,30 @@ describe("a run that waits in the step log", () => {
     expect(words).not.toMatch(DASHES);
   });
 
+  it("says a run waits for its credential's usage limit to reset, with no try (A15)", () => {
+    for (const retry of ["refused", "held"]) {
+      const view = describeStep(
+        step({
+          reason: "limit",
+          at: "2026-12-12T10:20:00Z",
+          retry,
+          try: 1,
+          of: 4,
+        }),
+        null,
+      );
+      expect(view?.title).toBe("Usage limit reached");
+      expect(view?.tone).toBe("warning");
+      const body = view?.body;
+      const words = body && "text" in body ? body.text : "";
+      expect(words).toMatch(
+        /^Your Claude credential reached its usage limit, so this run starts at \w{3},? \d{2}:\d{2}, when the limit resets\. Cancel stops it now\.$/,
+      );
+      expect(words).not.toMatch(/try \d/);
+      expect(words).not.toMatch(DASHES);
+    }
+  });
+
   it("says a run waits its turn when many runs started in the last minute", () => {
     const view = describeStep(
       step({

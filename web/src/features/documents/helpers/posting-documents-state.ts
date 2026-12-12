@@ -14,7 +14,7 @@ export const LETTER_FOLLOW_MS = 15_000;
 /** What a card says first. Open work wins, then a failure, then the state of the latest version. */
 export type CardState =
   | { tag: "waiting"; reason: WaitReason | null }
-  | { tag: "writing" }
+  | { tag: "writing"; resumesAt?: string }
   | { tag: "failed"; error: string | null }
   | { tag: "drawing" }
   | { tag: "sent"; at: string }
@@ -39,7 +39,9 @@ export function cardState(
   if (isOpen(generation) && generation !== null) {
     return generation.status === "waiting"
       ? { tag: "waiting", reason: generation.wait_reason }
-      : { tag: "writing" };
+      : generation.resumes_at
+        ? { tag: "writing", resumesAt: generation.resumes_at }
+        : { tag: "writing" };
   }
   if (generation?.status === "failed")
     return { tag: "failed", error: generation.error ?? null };

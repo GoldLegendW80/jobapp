@@ -446,6 +446,43 @@ describe("the Documents section of a posting", () => {
     );
   });
 
+  it("says when a writer waiting for the credential's usage limit starts again (A15)", async () => {
+    fakePosting([
+      postingDocument("cv", {
+        latest: null,
+        generation: {
+          status: "running",
+          wait_reason: null,
+          resumes_at: "2026-12-12T10:20:00Z",
+        },
+      }),
+      postingDocument("letter", {
+        latest: null,
+        generation: { status: "running", wait_reason: null, resumes_at: null },
+      }),
+    ]);
+    const { section } = await openSection();
+    const cv = within(section).getByTestId("posting-cv");
+    expect(within(cv).getByTestId("card-state").textContent).toMatch(
+      /^Your Claude credential reached its usage limit, so the assistant starts again at \w{3},? \d{2}:\d{2}, when it resets\.$/,
+    );
+    expect(cv).not.toHaveTextContent("Writing the CV");
+    expect(within(section).getByTestId("posting-letter")).toHaveTextContent(
+      "Writing the letter",
+    );
+    expect(
+      cardState(
+        postingDocument("cv", {
+          generation: {
+            status: "running",
+            wait_reason: null,
+            resumes_at: "2026-12-12T10:20:00Z",
+          },
+        }),
+      ),
+    ).toEqual({ tag: "writing", resumesAt: "2026-12-12T10:20:00Z" });
+  });
+
   it("reads the documents again while one is being written, and shows the result", async () => {
     const api = fakePosting([
       postingDocument("cv", {

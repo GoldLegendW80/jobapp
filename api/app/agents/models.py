@@ -61,6 +61,9 @@ class ModelCredential(Base):
     updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
     )
+    # Agents A15 (app/agents/limits.py): the session or spend limit's reset, and the back off used.
+    limited_until: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    limited_backoff_s: Mapped[int | None] = mapped_column(sa.Integer)
 
 
 # --- A2: agent runs and their events --------------------------------------------------------

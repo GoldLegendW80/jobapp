@@ -67,9 +67,12 @@ def test_schema(at_head: sa.Engine) -> None:
         "verified_at",
         "created_at",
         "updated_at",
+        "limited_until",  # agents A15, migration 0057
+        "limited_backoff_s",
     }
-    assert columns["verified_at"]["nullable"] is True
-    assert all(c["nullable"] is False for n, c in columns.items() if n != "verified_at")
+    nullable = {"verified_at", "limited_until", "limited_backoff_s"}
+    assert all(columns[name]["nullable"] is True for name in nullable)
+    assert all(c["nullable"] is False for n, c in columns.items() if n not in nullable)
     assert inspector.get_pk_constraint("model_credentials")["constrained_columns"] == ["user_id"]
     with at_head.connect() as conn:
         labels = conn.execute(

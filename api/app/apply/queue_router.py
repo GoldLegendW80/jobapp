@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.agents import limits
 from app.apply import (
     assistant,
     failures,
@@ -382,6 +383,7 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
     refused = _refused_decisions(db, user.id, ids)
     places = _places(db, user.id)
     doubts = send_doubt.doubts(db, (application for application, _, _ in rows))
+    limited = limits.held_until(db, user.id, deps.clock(request))  # agents A15
     from app.apply import applier, confirm, run
     from app.apply.models import ApplicationEvent
 
@@ -400,7 +402,10 @@ def read_queue(request: Request, user: CurrentUser, db: Db) -> QueueOut:
         open_left, required_left = left.get(application.id, (0, 0))
         items.append(
             QueueItem(
-                **ApplicationOut.model_validate(application).model_dump(),
+                **{
+                    **ApplicationOut.model_validate(application).model_dump(),
+                    "resumes_at": limited if application.state is State.queued else None,
+                },
                 company=company,
                 title=title,
                 shot_id=shots.get(application.id),
