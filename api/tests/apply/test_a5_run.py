@@ -56,8 +56,9 @@ def started(
     db: Session, person: Person, mode: Mode = Mode.review, dry_run: bool = False
 ) -> uuid.UUID:
     located(db, person)
+    # The person's own start (the route's): another posting of the same job only warns (A44).
     return service.start(
-        db, person.user_id, person.posting_id, mode, dry_run, now=AT
+        db, person.user_id, person.posting_id, mode, dry_run, now=AT, warn_same_job=True
     ).application.id
 
 

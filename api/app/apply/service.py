@@ -13,7 +13,7 @@ order of the gate (SPEC-apply, "Guardrails"), so two starts at once make one row
    person decides; the app never clicks there);
 5. the same job (`same_job.other`, apply A44): another posting of the person whose application
    to the same job is under way or sent refuses a Like (`same_job`), and is a warning for a click
-   of the person (`warn_same_job`, and Apply myself), which goes on.
+   of the person (`warn_same_job`, One click Apply and Apply myself), which goes on.
 
 Steps 2 to 5 are `plan`, which writes nothing: the confirmation of Apply to the selected postings
 reads the same refusals before the click (apply/bulk_router.py).
@@ -184,8 +184,9 @@ def plan(
         for code in refusal.also:
             _refuse(code, mode, warnings)
     other = same_job.other(db, user_id, posting, now)
-    if other is not None:
-        if not warn_same_job and mode is not Mode.manual:
+    # A2's `same_role` already said it of a sent role.
+    if other is not None and "same_role" not in warnings:
+        if not warn_same_job and mode not in (Mode.manual, Mode.direct):
             raise RefusedError(guardrails.Refusal(same_job.CODE, other))
         warnings.append(same_job.CODE)
     return Plan(
@@ -195,7 +196,7 @@ def plan(
         ats="email" if email_application else guardrails.ats_of(read_as),
         form_url=form_url or f"mailto:{recipients[0]}",
         sent_to_review=sent_to_review,
-        same_job=other,
+        same_job=other if same_job.CODE in warnings else None,
     )
 
 
