@@ -323,6 +323,10 @@ REPORTED_AFTER = frozenset({
     "lease_ended", "unavailable", "refused", "busy", "waiting_person", PERSON_LATE,
 })  # fmt: skip
 REPORT_STILL = "Call apply_done once with what you saw (the browser takes no more calls)."
+AFTER_A_STOP_UNREAD = (
+    "Refused: no page can be read after the stop and this run read no confirmation page. "
+    "Call apply_done with outcome failed and sent unsure."
+)
 REVIEW_SUBMIT = (
     "Refused: this control may send the application, which only the person's Confirm does. "
     "When every field and every step before it is filled, call apply_ready with this ref. "
@@ -1057,6 +1061,8 @@ class ApplySession:
         reported = self.done is not None and self.done[0] in ("failed", "posting_closed")
         if not (self.armed and reported and self.sent == "no") or self.sent_seen or self.review:
             return
+        if self.stopped:  # A42: `sent_nothing` reads no report made after a stop
+            return
         try:
             answer = await self.tools.call("browser_tabs", {"action": "list"})
         except Exception as exc:
@@ -1269,6 +1275,8 @@ class ApplySession:
         if outcome == "submitted":
             address = confirmation if isinstance(confirmation, str) else ""
             if address not in (self.read_since_submit if self.armed else self.read):
+                if self.stopped:
+                    return AFTER_A_STOP_UNREAD, True
                 return (
                     "Refused: read the confirmation page with browser_snapshot, then report "
                     "its address as confirmation_url.",
@@ -2026,12 +2034,14 @@ def before_a_wall(session: ApplySession, outcome: str | None) -> bool:
     (`step_named` False), and the agent reported failed or closed with no send clicked. A site
     that sends on a step with nothing typed holds the person's profile, so it does not ask who
     they are after it. Any other end after a traced step act stays maybe sent
-    (tasks/apply/todo.md, A34's table). A step act known from the events only is never cleared
-    here: `prepare` refuses that run (`already_run`, `_clicked_before`)."""
+    (tasks/apply/todo.md, A34's table), a report made after a stop (A42) among them. A step
+    act known from the events only is never cleared here: `prepare` refuses that run
+    (`already_run`, `_clicked_before`)."""
     return (
         session.step_sent
         and session.walled
         and not session.step_named
+        and not session.stopped
         and outcome in ("failed", "posting_closed")
         and session.sent == "no"
     )
