@@ -1,0 +1,29 @@
+<!doctype html><html lang="fr"><meta charset="utf-8">
+<title>Ingénieur robotique, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A45: an invented volunteering board's posting. Its Apply buttons hold no link: the page's
+script opens the form, one way per button, as the board's own scripts do.
+- "Postuler": window.open of the form, in the click itself.
+- "Postuler sur le site de l'employeur": the board's widget, a frame from another host, opens the
+  form when the page tells it to; that window.open comes outside the click, which Chromium's pop
+  up blocker drops without a trace.
+- "Candidater": no link and no window: the page asks its server where the form is, then goes
+  there in the same tab. -->
+<h1>Ingénieur robotique</h1>
+<p>Example Robotics, Bordeaux. Mission de 18 mois sur les bras de nos robots d'entrepôt.</p>
+<button type="button" id="open">Postuler</button>
+<button type="button" id="widget">Postuler sur le site de l'employeur</button>
+<div role="button" tabindex="0" id="handler" data-offer="a45-0042">Candidater</div>
+<iframe id="frame" title="Example Hire" src="//jobs.a45-hire.test:8080/forms/a45/widget.html" width="1" height="1"></iframe>
+<script>
+document.getElementById("open").addEventListener("click", () => window.open("apply.html?via=open", "_blank"));
+document.getElementById("widget").addEventListener("click", () => {
+  const form = new URL("apply.html?via=widget", location.href).href;
+  document.getElementById("frame").contentWindow.postMessage({open: form}, "*");
+});
+document.getElementById("handler").addEventListener("click", async event => {
+  const offer = event.currentTarget.dataset.offer;
+  const answer = await fetch("where.json?offer=" + encodeURIComponent(offer));
+  location.assign((await answer.json()).form);
+});
+</script></body></html>
