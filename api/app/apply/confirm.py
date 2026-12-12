@@ -30,11 +30,13 @@ holds that capability. On the last step the agent names the control that sends t
   (`live`): the run's `agent_ready` is newer than the last Try again or end, and the hold beat
   within BEAT_S;
 - the wait never takes the apply queue's one slot: the fill job hands the held session over
-  (`hand_over`) to a job of its own queue (`queue.APPLY_HOLD`, at most HOLDS_MAX at once and
-  one per person), which waits, clicks on the Confirm and releases the lease. The hold keeps
-  the one browser (its `apply_review` lease, tier 1, its active time counted): it gives it up
-  at its next poll when another person's lease waits, or a submit or an own session of the
-  same person does (`yields`): the person's own other fills wait behind it, 15 minutes at most.
+  (`hand_over`) to a job of its own queue (`queue.APPLY_HOLD`, at most HOLDS_MAX at once, a
+  person's two slots among them), which waits, clicks on the Confirm and releases the lease.
+  The hold keeps its slot of the browser (its `apply_review` lease, tier 1, its active time
+  counted): it gives it up at its next poll when another person's lease waits, or a submit or
+  an own session of the same person does (`yields`): the person's own other fills wait behind
+  it, 15 minutes at most. The lease is lost only when it is gone, or when browserd gave no
+  answer for KEEP_LOST_S; while the person holds its input the hold beats without a call (B36).
 
 Full auto on a form no adapter knows (A32, `assistant.py`) runs the same agent on the same lease,
 the item `full_auto` with FULL_AUTO_EVENT. Its held session waits for Full auto's decision (the
@@ -77,6 +79,7 @@ from app.apply.models import (
     State,
 )
 from app.browser.client import BrowserError
+from app.browser.leases import StoreUnavailableError
 
 if TYPE_CHECKING:
     from app.apply.applier import ApplySession
@@ -89,8 +92,9 @@ READY_WAIT_S = 900.0  # the held session waits this long for the person's Confir
 POLL_S = 2.0
 KEEP_S = 60.0  # a call on the lease this often keeps browserd's idle timer (300 s) away
 BEAT_S = 180  # a held session that wrote no beat for this long is gone (Confirm refused)
+KEEP_LOST_S = 150  # no answer of browserd for this long: the hold ends before its idle timer
 _REF = re.compile(r"\s*\[ref=e[0-9]+\]")
-HOLDS_MAX = 2  # held sessions at once, one per person (one browser holds one in practice)
+HOLDS_MAX = 2  # held sessions at once: the browser's slots, one person's two fills (B36)
 # The same person's waiters a hold gives the browser up for: a submit, or their own session in
 # the browser. Their other fills wait behind it (else each would end the list being read).
 OWN_YIELDS = frozenset({"apply_submit", "full_auto", "takeover", "signin", "apply_manual",
@@ -433,15 +437,31 @@ async def hold(
                 return given_up
             continue
         if now_m - last_keep >= KEEP_S:
-            try:
-                kept = await tools.call("browser_wait_for", {"time": 0.1})
-            except BrowserError:
-                kept = {"ok": False}
-            if not kept.get("ok"):
+            kept = await _keep(tools)
+            if kept == "ended" or (kept is None and now_m - last_keep >= KEEP_LOST_S):
                 return await db(lambda s: _end_lost(s, application_id, clock()))
-            last_keep = session.monotonic()
-            await db(lambda s: _beat(s, application_id, clock()))
+            if kept is not None:
+                last_keep = session.monotonic()
+                await db(lambda s: _beat(s, application_id, clock()))
         await session.sleep(POLL_S)
+
+
+async def _keep(tools: Any) -> str | None:
+    """B36: one keep of the held lease. "held" while the person holds its input (browserd's
+    timers wait then, and a tool call would wait for their Give back), "kept" on any answer of
+    browserd's tool, a refusal or a page error included (the call reset its idle timer, and the
+    Confirm reads the page again), "ended" once the lease is gone, None when browserd did not
+    answer (tried again at the next poll)."""
+    try:
+        where = await tools.ask_state()
+        if where in ("held", "ended"):
+            return where
+        await tools.call("browser_wait_for", {"time": 0.1})
+    except BrowserError as exc:
+        return "ended" if exc.code == "ended" else None
+    except StoreUnavailableError:
+        return None
+    return "kept"
 
 
 async def _go(
@@ -461,6 +481,8 @@ async def _go(
     tools, ready = session.tools, session.ready or {}
     try:
         shot = await tools.call("browser_snapshot", {})
+        if shot.get("error") == "person_used":  # their Give back: the page is read again
+            shot = await tools.call("browser_snapshot", {})
     except BrowserError:
         return await db(lambda s: _end_lost(s, application_id, clock()))
     page = shot.get("snapshot") if shot.get("ok") else None

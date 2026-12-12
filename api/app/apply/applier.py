@@ -727,6 +727,10 @@ class ApplySession:
         if self._code_shown(shot):
             return self._ended()
         text = shot.get("snapshot")
+        if shot.get("error") == "tab_closed":  # B36: browserd's own sentence of the close
+            return json.dumps(
+                {"error": "tab_closed", "message": plain(shot.get("message"), 300)}
+            ), True
         if not shot.get("ok") or not isinstance(text, str):
             return "The page could not be read.", True
         self.url = str(shot.get("url") or "")[:2000]
@@ -2886,12 +2890,12 @@ _HELD: dict[uuid.UUID, Held] = {}
 
 
 def keep_held(held: Held) -> bool:
-    """Room for one more held session (confirm.HOLDS_MAX, one per person)."""
+    """Room for one more held session (confirm.HOLDS_MAX, the browser's slots): a person's two
+    Review first fills side by side each hold their own slot (B36)."""
     from app.apply import confirm
 
-    user = held.brief.user_id
     with _LOCK:
-        if len(_HELD) >= confirm.HOLDS_MAX or any(h.brief.user_id == user for h in _HELD.values()):
+        if len(_HELD) >= confirm.HOLDS_MAX:
             return False
         _HELD[held.application_id] = held
         return True

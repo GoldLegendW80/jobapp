@@ -120,7 +120,7 @@ Apply hold queue (app.queue.APPLY_HOLD, apply A20, app/apply/confirm.py):
 - apply_hold(application_id): Review first's held session after the agent filled the form,
   handed over by the fill job so the wait for the person's Confirm (15 minutes at most) never
   takes the apply queue's slot: it waits, the gate clicks on the Confirm, the agent reads the
-  page, the lease is released. At most confirm.HOLDS_MAX at once, one per person.
+  page, the lease is released. At most confirm.HOLDS_MAX at once, one per slot.
 
 Shutdown (SIGTERM from docker stop, SIGINT): every Worker stops picking jobs and cancels the
 running ones; a cancelled sweep is failed with "interrupted" (sweep.run_sweep) before exit, a
