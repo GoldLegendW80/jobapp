@@ -293,6 +293,20 @@ def _outside(db: Session, person: Person) -> None:
     db.execute(sa.update(Job).where(where).values(outside_criteria=["location"]))
 
 
+def _permit(db: Session, person: Person, *_: Any) -> None:
+    # Jobs J47: the posting requires the right to work in the US, offers no sponsorship, and the
+    # profile does not say the person may work there.
+    said = [
+        {
+            "code": "work_permit",
+            "quote": "Must be authorized to work in the US.",
+            "value": "United States",
+        },
+        {"code": "no_sponsorship", "quote": "No visa sponsorship.", "value": None},
+    ]
+    db.execute(sa.update(Job).where(Job.id == person.posting_id).values(signals=said))
+
+
 def _paused(db: Session, person: Person) -> None:
     db.execute(
         sa.update(ApplySettings).where(ApplySettings.user_id == person.user_id).values(paused=True)
@@ -301,7 +315,12 @@ def _paused(db: Session, person: Person) -> None:
 
 @pytest.mark.parametrize(
     ("change", "code"),
-    [(_fit, "below_min_fit"), (_outside, "outside_criteria"), (_paused, "paused_by_you")],
+    [
+        (_fit, "below_min_fit"),
+        (_outside, "outside_criteria"),
+        (_permit, "work_permit"),
+        (_paused, "paused_by_you"),
+    ],
 )
 def test_the_guards_of_full_auto_still_refuse_an_item_of_the_agent(
     db: Session,
@@ -543,6 +562,7 @@ def _ceiling(db: Session, person: Person) -> None:
     [
         (_fit, "below_min_fit"),
         (_outside, "outside_criteria"),
+        (_permit, "work_permit"),
         (_passed, "passed"),
         (_never, "never_apply_role"),
     ],

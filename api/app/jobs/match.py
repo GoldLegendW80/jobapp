@@ -1,9 +1,10 @@
 """The career and culture reading (jobs J38, issue #876; SPEC-jobs.md, "Career and culture"): a
 model reads, in batches, how each posting matches the career and the culture the person's profile
 states, and the app stores that reading on the posting (`jobs.match`, migration 0055) and serves
-it with `scoring.blend`. Nothing reads it to decide yet: the fit, the order of the lists, the
-minimum fit and Full auto stay as they are. The two dimensions and their bands are adapted from
-the evaluation rubric of ai-job-search (MIT, NOTICE).
+it with `scoring.blend`. Nothing reads the scores to decide yet: the fit, the order of the
+lists, the minimum fit and Full auto stay as they are. Its `permit` (jobs J47), the place where
+the posting requires the right to work, is read by code (work_permit.py). The two dimensions and
+their bands are adapted from the evaluation rubric of ai-job-search (MIT, NOTICE).
 
 The agent `jobs_match` (prompts/match.md) runs as the posting reader does (reader.py): `internal`
 (started by the reader's backlog only), bound in code to at most BATCH_MAX postings of one person
@@ -13,9 +14,9 @@ shows the profile's parts (`profile_view`) and each bound posting with the text 
 shown, in parts as the reader's (jobs J43, reader.in_parts: the profile in part 1 only), and
 `submit_ratings` checks and stores its rows (`submit`).
 
-`jobs.match` holds the reading (`career`, `culture`, `strengths`, `gaps`, `rated_at`, and `text`,
-the digest of the text read) and the rating's bookkeeping: `attempts` on the text `tried`, and
-`run`, the run holding the last attempt until its end is settled (`settle`).
+`jobs.match` holds the reading (`career`, `culture`, `strengths`, `gaps`, `permit`, `rated_at`,
+and `text`, the digest of the text read) and the rating's bookkeeping: `attempts` on the text
+`tried`, and `run`, the run holding the last attempt until its end is settled (`settle`).
 
 Which postings (`_ratable`), when and how many (`start`, the turn the reader's backlog gives
 once it starts nothing): SPEC-jobs.md, "Career and culture". Logs carry ids and counts, never a

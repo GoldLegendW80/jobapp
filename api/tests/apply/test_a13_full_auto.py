@@ -276,6 +276,20 @@ def _outside(db: Session, person: Person, app_id: uuid.UUID) -> None:
     db.execute(sa.update(Job).where(Job.id == person.posting_id).values(outside_criteria=["older"]))
 
 
+def _permit(db: Session, person: Person, *_: Any) -> None:
+    # Jobs J47: the posting requires the right to work in the US, offers no sponsorship, and the
+    # profile does not say the person may work there.
+    said = [
+        {
+            "code": "work_permit",
+            "quote": "Must be authorized to work in the US.",
+            "value": "United States",
+        },
+        {"code": "no_sponsorship", "quote": "No visa sponsorship.", "value": None},
+    ]
+    db.execute(sa.update(Job).where(Job.id == person.posting_id).values(signals=said))
+
+
 def _left(db: Session, person: Person, app_id: uuid.UUID) -> None:
     db.execute(
         sa.update(ApplicationAnswer)
@@ -348,6 +362,7 @@ CHECKS = [
     ("below_min_fit", lambda db, p, a: _fit(db, p, 69)),
     ("below_min_fit", lambda db, p, a: _fit(db, p, None)),
     ("outside_criteria", _outside),
+    ("work_permit", _permit),
     ("fields_left", _left),
     ("model_check_not_run", _agent_text),
     ("agent_designated", _designated),
