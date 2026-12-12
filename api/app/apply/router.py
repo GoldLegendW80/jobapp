@@ -34,6 +34,7 @@ posting or application answers 404, as a missing one. Every answer is `Cache-Con
 """
 
 import contextlib
+import functools
 import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -273,7 +274,12 @@ def start_application(
     if closed is not None:
         out = RefusalOut(detail=closed, code="posting_closed")
         return JSONResponse(status_code=409, content=out.model_dump(mode="json"), headers=NO_STORE)
-    start = likes.on_apply if body.mode == "apply" else service.start
+    # Every start of this route is the person's click: the same job is a warning (apply A44).
+    start = (
+        likes.on_apply
+        if body.mode == "apply"
+        else functools.partial(service.start, warn_same_job=True)
+    )
     try:
         started = start(
             db,

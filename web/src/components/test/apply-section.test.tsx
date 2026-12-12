@@ -254,6 +254,37 @@ describe("starting", () => {
     expect(said.textContent).not.toMatch(SEPARATOR);
   });
 
+  it("says first that the same job has another application, and goes on (A44)", async () => {
+    const api = fakeApply({ application: null });
+    const sameJob =
+      "You already applied, or are applying, to this job through another posting.";
+    api.startWarnings = [
+      {
+        code: "same_company",
+        sentence: "You also apply to Unitedmedia with Data Engineer.",
+      },
+      { code: "same_job", sentence: sameJob },
+    ];
+    const { user, section } = await openSection();
+    await user.click(
+      await within(section).findByRole("button", { name: "Apply" }),
+    );
+    const said = await within(section).findByRole("list", {
+      name: "Your other applications to this company",
+    });
+    expect(
+      within(said)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([sameJob, "You also apply to Unitedmedia with Data Engineer."]);
+    expect(api.started).toBe(1);
+    expect(
+      await within(section).findByText(/Waiting for a browser/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(said.textContent).not.toMatch(SEPARATOR);
+  });
+
   it("says nothing of other applications when the click's answer names none", async () => {
     const api = fakeApply({ application: null });
     const { user, section } = await openSection();

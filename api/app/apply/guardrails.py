@@ -118,6 +118,7 @@ SENTENCES = {
     "same_form": "This application form was already used for another of your postings.",
     "same_address": "Another of your postings with this address is marked as applied.",
     "same_role": "You applied to the same role at this company less than 180 days ago.",
+    "same_job": "You already applied, or are applying, to this job through another posting.",
 }
 # What Apply myself shows instead of refusing: the person decides, the app does not click.
 WARNINGS = {
@@ -125,6 +126,7 @@ WARNINGS = {
     "rules_unreadable": "Your never apply rules could not be read.",
     "same_address": SENTENCES["same_address"],
     "same_role": SENTENCES["same_role"],
+    "same_job": SENTENCES["same_job"],
     "passed": SENTENCES["passed"],
 }
 

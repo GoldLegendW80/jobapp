@@ -28,9 +28,9 @@ with the multi select to apply at all selected"; SPEC-apply, "API").
 Two refusals of the bulk's own, read again at the click, each toward applying less: a posting on
 LinkedIn while LinkedIn work is not allowed (`linkedin_off`, `linkedin_paused`: its own Apply is
 not offered then, and its run would end `blocked` before any lease), and another posting of the
-same role at the same company with an application under way (`same_role_live`, the Like's rule:
-one selection holding the same job found on two sites applies once). An application by e-mail is
-Review first, as from its own Apply (CLAUDE.md rule 3).
+same job with an application under way (`same_role_live`, the Like's rule, read with A44's keys,
+`same_job.role_keys`: one selection holding the same job found on two sites applies once). An
+application by e-mail is Review first, as from its own Apply (CLAUDE.md rule 3).
 
 The bound (`LIMIT`, 25 a click): the apply queue fills one application at a time (one browser,
 `worker.apply_queue`), and one run of the apply agent takes minutes (3 to 8 seconds between two
@@ -58,7 +58,7 @@ from sqlalchemy.orm import Session
 
 from app.agents import credentials
 from app.agents.models import CredentialKind
-from app.apply import caps, gate, guardrails, likes, same_company, service
+from app.apply import caps, gate, guardrails, likes, same_company, same_job, service
 from app.apply.models import Mode
 from app.apply.router import BUSY, NO_STORE, RefusalOut
 from app.browser import linkedin_guard
@@ -236,6 +236,7 @@ def _check(
         mode,
         now=now,
         stub_base=request.app.state.settings.apply_stub_base_url,
+        warn_same_job=True,
     )
     if caps.host_of(planned.ats, planned.form_url) == "linkedin":
         code = linkedin_guard.refusal(db, user_id, now)
@@ -272,7 +273,7 @@ def preview(body: PreviewIn, request: Request, user: CurrentUser, db: Db) -> Pre
     writing: list[estimate.RunEstimate] = []
     # What the earlier postings of this click take, as their committed applications will.
     keys: set[str] = set()
-    roles: set[tuple[str, str]] = set()
+    roles: set[same_job.Key] = set()
     shown: list[Job] = []
     for posting_id in body.posting_ids:
         posting = _posting(db, user.id, posting_id)
@@ -291,12 +292,12 @@ def preview(body: PreviewIn, request: Request, user: CurrentUser, db: Db) -> Pre
         if len(items) >= LIMIT:
             beyond.append(PostingOut(**names))
             continue
-        role = (guardrails.company_key(posting.company), guardrails.title_key(posting.title))
+        role = same_job.role_keys(posting.company, posting.title, posting.location)
         try:
             planned, kinds = _check(db, user.id, posting, mode, request)
             if planned.key in keys:
                 raise service.RefusedError(guardrails.Refusal("same_form"))
-            if role in roles:
+            if role & roles:
                 raise service.RefusedError(guardrails.Refusal("same_role_live"))
         except service.RefusedError as exc:
             code = exc.refusal.code
@@ -306,7 +307,7 @@ def preview(body: PreviewIn, request: Request, user: CurrentUser, db: Db) -> Pre
             left_out.append(LeftOut(**names, code=exc.code, detail=_sentence(exc.code)))
             continue
         keys.add(planned.key)
-        roles.add(role)
+        roles |= role
         named[posting.id] = company = same_company.names_of(
             posting.company, planned.ats, planned.form_url
         )
