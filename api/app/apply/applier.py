@@ -2236,7 +2236,9 @@ def _wait_anthropic(
     db: Session, application: Application, session: ApplySession, ran: Ran, now: datetime
 ) -> str | None:
     """Issue #871: the apply agent's run Anthropic refused as busy before any act (`ran_of`):
-    `queued` again until the time of the agents' plan (`failures.anthropic_busy_at`), its lease
+    `queued` again until its credential's reset when a usage limit holds it (agents A15,
+    `failures.limit_at`, counting no attempt), else the time of the agents' plan
+    (`failures.anthropic_busy_at`), its lease
     let go; None when its tries or its time are used up, or when an act was made or a send may
     have happened before (`submitted_at`, the person's Try again after a possible send): then it
     ends as before, with its own code, never `error`."""
@@ -2244,14 +2246,18 @@ def _wait_anthropic(
 
     if session.acts or application.submitted_at is not None:
         return None
-    due = failures.anthropic_busy_at(db, application, now, ran.retry_at)
+    limited = failures.limit_at(db, application, now)
+    due = limited or failures.anthropic_busy_at(db, application, now, ran.retry_at)
     if due is None:
         return None
     states.move(application, State.queued, now)
     application.needs, application.error_code = failures.RETRY, failures.ANTHROPIC_BUSY
+    if limited is not None:
+        # Agents A15: the wait for the credential's reset is no attempt of the application.
+        application.attempt = max(0, application.attempt - 1)
     run._event(db, application, "retry", now, needs=failures.RETRY, code=failures.ANTHROPIC_BUSY,
                attempt=application.attempt, delay_s=round((due - now).total_seconds()),
-               due=due.isoformat())  # fmt: skip
+               due=due.isoformat(), limit=limited is not None)  # fmt: skip
     return State.queued.value
 
 

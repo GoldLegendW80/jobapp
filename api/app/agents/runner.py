@@ -167,7 +167,17 @@ from claude_agent_sdk import (
 )
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agents import busy, chat, credentials, definitions, live, overrides, runs, sdk_options
+from app.agents import (
+    busy,
+    chat,
+    credentials,
+    definitions,
+    limits,
+    live,
+    overrides,
+    runs,
+    sdk_options,
+)
 from app.agents import tools as app_tools
 from app.agents.backend import Backend, BackendFactory, BackendRequest
 from app.agents.crypto import DecryptError, Keyring
@@ -1023,6 +1033,8 @@ class _State:
     follow_ups: int = 0
     # Agents A13: when Anthropic's rate limit event, refusing the run, said its limit resets.
     resets_at: datetime | None = None
+    # Agents A15: Claude Code's words for a session or spend limit of the plan (limits.reached).
+    limit_words: str | None = None
     # Jobs J27: every result of the run, one per query. Measured in Claude Code 2.1.286: a
     # result's `usage` and `num_turns` are its own query's, while `total_cost_usd` is the
     # session's total so far; the run's tokens and turns are the sums, its cost the last one.
@@ -1071,6 +1083,8 @@ async def _handle(message: Any, state: _State, recorder: Recorder) -> None:
             data = {"error": str(message.error)}
             if words:
                 data["text"] = shorten(words, TEXT_MAX, recorder.secret)
+                if limits.reached(words):
+                    state.limit_words = words
             await recorder.emit("api_error", data)
             for block in message.content:
                 if isinstance(block, ToolUseBlock):  # never seen: counted, as any call
@@ -1111,6 +1125,8 @@ async def _handle(message: Any, state: _State, recorder: Recorder) -> None:
                     await recorder.emit("tool_result", recorder.tool_result(block))
     elif isinstance(message, ResultMessage):
         state.took(message)
+        if message.is_error and limits.reached(message.result):
+            state.limit_words = state.limit_words or message.result
         # The kind goes with the amount: the browser words the amount by kind (a cost, or an
         # estimate on a subscription) and has it in the same step, without waiting for the
         # run's detail to be read again (issue #80: the label flickered until then).
@@ -1239,7 +1255,11 @@ def outcome_of(
         return runs.Outcome(status=RunStatus.failed, error=message, **usage)
     if result.is_error:
         status = result.api_error_status
-        if state.no_credit:
+        if state.limit_words is not None:
+            # Agents A15: a session or spend limit is a refusal of the credential's plan, whatever
+            # the status or the error kind it comes with; the runner waits for its reset.
+            message = BUSY
+        elif state.no_credit:
             # Before the status: a balance that is too low comes as HTTP 400, which read alone
             # is the run's own content, and a chain would fail every remaining step on it.
             message = NO_CREDIT
@@ -1441,6 +1461,9 @@ class _Claimed:
     run: Any
     seq: int
     refused: tuple[datetime, ...] = ()  # when Anthropic refused it as busy before (A13)
+    tried: int = 0  # how many times Anthropic refused it, busy or at a limit (the fake's try)
+    # Agents A15: its credential waits for a reset this run may not wait for: it fails unstarted.
+    limited: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -1452,30 +1475,38 @@ class _Waits:
     until: datetime | None = None
 
 
-def _claim(context: RunContext, run_id: uuid.UUID, paced: bool) -> _Claimed | str | None:
-    """The run, now running; "waits" when `paced` and its turn among the person's starts on the
-    agents queue has not come (agents A13, `busy.start_at`: its `waiting` step is written); None
-    when it is not queued."""
+def _claim(context: RunContext, run_id: uuid.UUID, how: _Waits) -> _Claimed | str | None:
+    """The run, now running; "waits" when `how.paced` and its turn among the person's starts on
+    the agents queue has not come (agents A13, `busy.start_at`), or when its credential waits for
+    the reset of a session or spend limit (agents A15, `limits.held_until`) and the run may wait
+    that long: its `waiting` step is written. None when it is not queued."""
+    paced = how.paced
     with context.sessions() as db:
         now = context.clock()
         refused = tuple(busy.refusals(db, run_id))
-        if paced:
-            user_id = db.scalar(
-                sa.select(AgentRun.user_id).where(
-                    AgentRun.id == run_id, AgentRun.status == RunStatus.queued
-                )
+        bounds = busy.bounds(context.settings)
+        user_id = db.scalar(
+            sa.select(AgentRun.user_id).where(
+                AgentRun.id == run_id, AgentRun.status == RunStatus.queued
             )
-            if user_id is None:
-                return None
+        )
+        if user_id is None:
+            return None
+        limited = limits.held_until(db, user_id, now)
+        if limited is not None and how.may_wait and (how.until is None or limited <= how.until):
+            step = busy.wait_step(limits.LIMIT, limited, "held", len(refused) + 1, bounds, paced)
+            held = runs.hold_queued(db, run_id, step, now)
+            db.commit()
+            return "waits" if held else None
+        if paced and limited is None:
             runs.lock_user(db, user_id)
             queued = db.get(AgentRun, run_id, populate_existing=True)
             if queued is None or queued.status is not RunStatus.queued:
                 db.rollback()
                 return None
-            limits = busy.bounds(context.settings)
-            turn = busy.start_at(db, queued, now, limits)
+            turn = busy.start_at(db, queued, now, bounds)
             if turn is not None:
-                step = busy.wait_step(busy.PACE, turn, "held", len(refused) + 1, limits, paced)
+                step = busy.wait_step(busy.PACE, turn, "held", len(refused) + 1, bounds, paced)
                 held = runs.hold_queued(db, run_id, step, now)
                 db.commit()
                 return "waits" if held else None
@@ -1486,7 +1517,7 @@ def _claim(context: RunContext, run_id: uuid.UUID, paced: bool) -> _Claimed | st
         seq = runs.next_seq(db, run_id)
         runs.append_event(db, run_id, seq, "status", busy.running(paced), now)
         db.commit()
-        return _Claimed(run, seq + 1, refused)
+        return _Claimed(run, seq + 1, refused, busy.tried(db, run_id), limited)
 
 
 def _wait_again(
@@ -1512,6 +1543,52 @@ def _wait_again(
             return None
         db.commit()
     return at
+
+
+def _wait_limit(
+    context: RunContext,
+    run: Any,
+    seq: int,
+    claimed: _Claimed,
+    state: _State,
+    secret: "_Secret",
+    how: _Waits | None,
+) -> datetime | None:
+    """Agents A15: a run that met its credential's session or spend limit records the reset on
+    the credential (`limits.record`), for every run of it. When `how` lets this run wait that
+    long, it goes back to `queued` with its `waiting` step, counted as no try. The reset; None
+    when the credential changed meanwhile, or the run could not be queued again."""
+    now = context.clock()
+    reset = limits.reset_of(state.limit_words, state.resets_at, now)
+    with context.sessions() as db:
+        until = limits.record(db, run.user_id, secret.checked_at, reset, now)
+        if until is None:
+            db.rollback()
+            return None
+        if how is None or (how.until is not None and until > how.until):
+            db.commit()
+            return None
+        bounds = busy.bounds(context.settings)
+        step = busy.wait_step(
+            limits.LIMIT, until, "refused", len(claimed.refused) + 1, bounds, how.paced
+        )
+        if not runs.requeue(db, run.id, seq, step, now):
+            db.commit()  # the limit stays recorded for the credential's other runs
+            return None
+        db.commit()
+    logger.info(
+        "agent run waits: usage limit",
+        extra={"run_id": str(run.id), "user_id": str(run.user_id), "until": until.isoformat()},
+    )
+    return until
+
+
+def _limit_passed(context: RunContext, user_id: uuid.UUID, secret: "_Secret") -> None:
+    with context.sessions() as db:
+        if limits.clear(db, user_id, secret.checked_at, context.clock()):
+            db.commit()
+        else:
+            db.rollback()
 
 
 @dataclass(frozen=True)
@@ -1796,7 +1873,7 @@ async def _execute(
     wall_time_max_s: float | None,
     how: _Waits,
 ) -> RunStatus | None:
-    claimed = await asyncio.to_thread(_claim, context, run_id, how.paced)
+    claimed = await asyncio.to_thread(_claim, context, run_id, how)
     if claimed is None:
         logger.info("agent run skipped: not queued", extra={"run_id": str(run_id)})
         return None
@@ -1818,6 +1895,14 @@ async def _execute(
     # What a private run has to say about its failures, written once they are handled.
     later: _Later = []
     try:
+        if claimed.limited is not None:
+            # Agents A15: no call into a limit that holds; the caller reads the reset there.
+            await recorder.emit(
+                "rate_limit",
+                {"status": "rejected", "resets_at": claimed.limited.isoformat(), "held": True},
+            )
+            outcome = runs.Outcome(status=RunStatus.failed, error=BUSY)
+            return RunStatus.failed
         try:
             definition = context.definition(run.agent)
         except definitions.UnknownAgentError:
@@ -1857,7 +1942,7 @@ async def _execute(
         # The fake backend's stream may name what the definition says of this run (jobs J23).
         variables.update(definition.stream_variables(data))
         # The fake's `before_try` and `from_try` (A13).
-        variables["try"] = str(len(claimed.refused) + 1)
+        variables["try"] = str(claimed.tried + 1)
         binding: Mapping[str, Any] | None = None
         if definition.bind is not None:
             # What the run works on, decided here, in code, before a tool or a model call.
@@ -1990,7 +2075,16 @@ async def _execute(
             del options, request, prompt
         outcome = outcome_of(state, definition, stopped, model)
         tokens = _tokens(state)
-        if (
+        if outcome.error == BUSY and state.limit_words is not None:
+            untouched = busy.untouched(state.tool_calls, state.denied, state.text_blocks, *tokens)
+            waits = how if how.may_wait and untouched else None
+            at = await asyncio.to_thread(
+                _wait_limit, context, run, recorder.seq, claimed, state, secret, waits
+            )
+            if at is not None and waits is not None:
+                outcome = None  # not ended: queued again until the reset
+                return RunStatus.queued
+        elif (
             how.may_wait
             and outcome.error == BUSY
             and busy.untouched(state.tool_calls, state.denied, state.text_blocks, *tokens)
@@ -2012,6 +2106,8 @@ async def _execute(
             and not secret.verified
         ):
             await asyncio.to_thread(_mark_verified, context, run.user_id, secret)
+        if outcome.status is RunStatus.done:
+            await asyncio.to_thread(_limit_passed, context, run.user_id, secret)
         return outcome.status
     except asyncio.CancelledError:
         # The worker is stopping (SIGTERM): the run cannot finish, say so, then let go.

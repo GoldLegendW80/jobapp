@@ -2038,11 +2038,15 @@ def waiting_for_fill(
     now: datetime | None, delays: Sequence[int] | None = None
 ) -> sa.ColumnElement[bool]:
     """An application the tick reads: `queued`, not Apply myself, a retry (A10a) once its time
-    came by `now` (None: the database's clock)."""
+    came by `now` (None: the database's clock), its person's credential not waiting for the
+    reset of a usage limit (agents A15: no lease is taken for a run that cannot start)."""
+    from app.agents import limits
+
     return sa.and_(
         Application.state == State.queued,
         Application.mode != Mode.manual,
         ~failures.retry_waiting(now, failures.retry_delays() if delays is None else delays),
+        ~limits.held(Application.user_id, now),
     )
 
 

@@ -132,6 +132,9 @@ def save(
         "last4": secret[-4:],
         "verified_at": None,
         "updated_at": now,
+        # A new credential has no limit of the old one's (agents A15).
+        "limited_until": None,
+        "limited_backoff_s": None,
     }
     statement = (
         insert(ModelCredential)

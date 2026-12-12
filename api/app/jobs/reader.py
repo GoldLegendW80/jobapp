@@ -81,7 +81,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session, sessionmaker, undefer
 
 from app import queue as queues
-from app.agents import credentials, definitions, failures, runs
+from app.agents import credentials, definitions, failures, limits, runs
 from app.agents.models import AgentRun, RunStatus
 from app.browser.nature import nature_contract
 from app.browser.words import words as _words
@@ -1215,6 +1215,14 @@ class SweepReader:
         if not has_key:
             reading["skipped"] = "no_credential"
             return
+        limited = await asyncio.to_thread(
+            _in_db, context.sessions, lambda db: limits.held_until(db, user_id, context.clock())
+        )
+        if limited is not None:
+            # Agents A15: the credential waits for its usage limit's reset; the backlog reads
+            # these postings after it (`paused`).
+            reading["skipped"] = "provider_failure"
+            return
         stopped: list[str] = []
         left_s = min(self.reading_s, deadline - SWEEP_MARGIN_S - time.monotonic())
         with contextlib.suppress(TimeoutError):
@@ -1326,7 +1334,10 @@ def _active(user_id: uuid.UUID | None = None) -> sa.Select[tuple[int]]:
 def paused(db: Session, user_id: uuid.UUID, now: datetime) -> bool:
     """Whether the person's last reading run failed for the credential, the provider or the
     worker (`failed_for`) less than BACKLOG_PAUSE before `now`: the next would fail the same
-    way, so a revoked key or a usage limit is not tried again each minute."""
+    way, so a revoked key or a usage limit is not tried again each minute. While the person's
+    credential waits for the reset of a session or spend limit (agents A15), paused until then."""
+    if limits.held_until(db, user_id, now) is not None:
+        return True
     last = db.execute(
         sa.select(AgentRun.status, AgentRun.error, AgentRun.finished_at, AgentRun.created_at)
         .where(AgentRun.agent == NAME, AgentRun.user_id == user_id)
