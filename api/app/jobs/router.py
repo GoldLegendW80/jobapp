@@ -448,11 +448,11 @@ def _detail(db: Session, user: User, job: Job, today: date) -> JobDetail:
         events=[EventOut.model_validate(e) for e in events],
         events_total=events_total,
         notices=notices.notices_of(db, user.id, [job], today)[job.id],
-        match=_match_of(job, notices.person_of(db, user.id)),
+        match=_match_of(db, user.id, job),
     )
 
 
-def _match_of(job: Job, person: notices.Person) -> MatchOut | None:
+def _match_of(db: Session, user_id: uuid.UUID, job: Job) -> MatchOut | None:
     """The reading, the right to work the posting requires and the person lacks first among its
     gaps (jobs J47, work_permit.py)."""
     read = match.reading(job.match)
@@ -460,7 +460,7 @@ def _match_of(job: Job, person: notices.Person) -> MatchOut | None:
         return None
     current = match.is_current(read, job.posting_text)
     out = MatchOut(**read.model_dump(exclude={"text", "permit"}), current=current)
-    found = work_permit.of_job(job, person)
+    found = work_permit.of_job(job, notices.person_of(db, user_id))
     if found is not None:
         out.gaps = [found.line, *out.gaps]
     return out
