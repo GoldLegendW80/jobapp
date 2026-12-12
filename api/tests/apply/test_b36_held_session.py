@@ -148,3 +148,70 @@ def test_a_persons_two_review_first_fills_are_held_one_per_slot() -> None:
     finally:
         for one in (first, second, third):
             applier.drop_held(one.application_id)
+
+
+class EditedInTakeOver(HeldSite):
+    """The person changes the answer while they hold the input; the Confirm's read waits for
+    their Give back, answers `person_used`, and the page read again shows their change."""
+
+    def __init__(self, held: int, used: int = 1) -> None:
+        super().__init__(held=held)
+        self.used = used
+
+    def act(self, name: str, args: dict[str, Any], capability: Any) -> dict[str, Any]:
+        if name == "browser_snapshot" and self.held > 0 and self.states:
+            self.used -= 1
+            if self.used <= 0:
+                self.held = 0
+            self.values["e7"] = "changed by the page"
+            return dict(PERSON_USED)
+        return super().act(name, args, capability)
+
+
+def test_a_form_the_person_changed_in_their_take_over_is_never_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    app_id = ticked(db, person_a)
+    site = EditedInTakeOver(held=10_000)
+    services_ = svc(factory, site, review_agent())
+    codes = confirm_at(services_, factory, person_a, app_id, 200)
+    run(services_, app_id)
+    assert codes == ["confirmed"]
+    found = application(db, app_id)
+    assert (found.state, found.error_code) == (State.failed, "form_changed")
+    assert site.submissions == []
+    assert site.gate_clicks == []
+
+
+def test_a_confirm_read_answering_person_used_twice_is_never_sent(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    app_id = ticked(db, person_a)
+    site = EditedInTakeOver(held=10_000, used=2)
+    services_ = svc(factory, site, review_agent())
+    codes = confirm_at(services_, factory, person_a, app_id, 200)
+    run(services_, app_id)
+    assert codes == ["confirmed"]
+    found = application(db, app_id)
+    assert (found.state, found.error_code) == (State.failed, "form_changed")
+    assert site.submissions == []
+
+
+class GoneSite(HeldSite):
+    async def ask_state(self) -> str:
+        self.states += 1
+        return "ended"
+
+
+def test_a_lease_gone_ends_the_hold_session_lost_at_its_first_keep(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    app_id = ticked(db, person_a)
+    site = GoneSite()
+    services_ = svc(factory, site, review_agent())
+    assert run(services_, app_id) == "failed"
+    found = application(db, app_id)
+    assert (found.state, found.error_code) == (State.failed, "session_lost")
+    assert services_.monotonic() < confirm.KEEP_LOST_S  # at the first keep, not 150 s later
+    assert site.states == 1
+    assert site.submissions == []
