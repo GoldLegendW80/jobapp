@@ -504,6 +504,7 @@ class Chromium:
         # At most TABS_MAX tabs per session: a further one opened by a page is closed.
         if len(page.context.pages) > c.TABS_MAX:
             self._event(event="tab_closed", reason="tabs_max")
+            self._tasks = [task for task in self._tasks if not task.done()]
             self._tasks.append(asyncio.ensure_future(page.close()))
         self._memory_page(page)
 

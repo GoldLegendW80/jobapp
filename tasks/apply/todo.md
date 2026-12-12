@@ -556,8 +556,13 @@ origin frame never open; without it both open.
   `window.open` in the click, by a framed widget's `window.open` outside it, and by a script with
   no link that asks its server then navigates; test_a45_native.py reaches the form each way.
 - Done: the agent's prompt: wait, list the tabs, look for a dialog or a frame, then open the
-  address the button holds (its link, else outside Review first its attributes read with
-  browser_evaluate).
+  link's url the snapshot shows for the button. Never a script on the button: on an apply lease
+  browser_evaluate arms the send, so a run that only read the button would end `submit_unknown`
+  (review round 1); reading a button's attributes would need a read only browserd tool.
+- Done: what a page's pop ups can grow per lease is bounded: `Lease.events` keeps the last 20 (the
+  ones its snapshot serves), the event log says the first three of a kind per browser then one
+  line, and
+  `Chromium._tasks` drops its finished tasks (test_a45_popup_bounds).
 - Ruled out from the code: the apply lease closing the new tab (only past three tabs, or off a
   public address; a popup's address at its first event is its target or about:blank, both kept);
   a synthetic click (a Playwright click is a trusted gesture: a direct window.open opens with the
