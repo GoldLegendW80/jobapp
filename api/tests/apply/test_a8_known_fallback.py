@@ -220,6 +220,7 @@ async def _saved_fallback(monkeypatch):
         (None, None),
         ("below_min_fit", "below_min_fit"),
         ("outside_criteria", "outside_criteria"),
+        ("work_permit", "work_permit"),
         ("fields_left", "fields_left"),
         ("agent_designated", "agent_designated"),
         ("captcha_seen", "captcha_seen"),
@@ -257,6 +258,7 @@ def test_a_trusted_designation_keeps_every_other_full_auto_check(monkeypatch, pr
     monkeypatch.setattr(full_auto.caps, "linkedin_daily", lambda *args: False)
     monkeypatch.setattr(full_auto.caps, "settings_of", lambda *args: SimpleNamespace(min_fit=80))
     monkeypatch.setattr(full_auto, "_captcha_seen", lambda *args: problem == "captcha_seen")
+    monkeypatch.setattr(full_auto, "lacks_permit", lambda *args: problem == "work_permit")
     monkeypatch.setattr(full_auto.service, "_rules", lambda *args: [])
     monkeypatch.setattr(
         full_auto.guardrails,

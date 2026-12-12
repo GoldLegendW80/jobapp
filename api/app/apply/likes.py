@@ -8,9 +8,10 @@ plans. A Like is the application itself:
    is refused `passed` at once, in Full auto too: the undo of the Pass puts it back first. Then,
    under that lock and the person's apply lock (the order of `service.start` and
    of the gate): never apply (`guardrails.never_apply`, A2's fold) refuses at once; then the one
-   refusal of a Like's own, `same_role_live`: another posting of the person at the same company
-   with the same title (A2's `company_key` and `title_key`) has an application under way, not
-   clicked yet (a clicked one is A2's `same_role`, over 180 days).
+   refusal of a Like's own, `same_role_live`: another posting of the person of the same job
+   (`same_job.keys`, apply A44: the employer and the title, spaces aside, or J25's key) has an
+   application under way, not clicked yet (a clicked one is A2's `same_role`, over 180 days, or
+   A44's `same_job` at the start).
 2. The documents the posting lacks are asked of the documents module, as its "Write now" click
    asks them (trigger `click`: never held by the fit threshold or the daily ceiling, held by a
    credential; the documents tick starts it): the CV and its letter, or the letter
@@ -46,7 +47,8 @@ person stopped it) ends the application `blocked` with `documents_not_written` b
 filled (apply/run.py, `prepare`). The click stays the approval of a `direct` item (CLAUDE.md rule
 4), and a Review first item still waits for the person's Approve once filled. The click says the
 person's other applications to the same company and is never refused for it (apply A28,
-`same_company.py`).
+`same_company.py`); an application to the same job on another posting is a warning of the
+click, never a refusal (apply A44, `same_job.py`).
 """
 
 import logging
@@ -58,7 +60,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.apply import caps, full_auto, guardrails, service, states
+from app.apply import caps, full_auto, guardrails, same_job, service, states
 from app.apply.models import ENDED, Application, Mode
 from app.documents import estimate, generate, store, writer_base
 from app.documents import freeze as documents
@@ -90,9 +92,9 @@ class Liked:
 
 
 def _same_role_live(db: Session, user_id: uuid.UUID, posting: Job) -> uuid.UUID | None:
-    role = (guardrails.company_key(posting.company), guardrails.title_key(posting.title))
+    role = same_job.role_keys(posting.company, posting.title, posting.location)
     rows = db.execute(
-        sa.select(Application.id, Job.company, Job.title)
+        sa.select(Application.id, Job.company, Job.title, Job.location)
         .join(Job, sa.and_(Job.id == Application.posting_id, Job.user_id == Application.user_id))
         .where(
             Application.user_id == user_id,
@@ -101,8 +103,8 @@ def _same_role_live(db: Session, user_id: uuid.UUID, posting: Job) -> uuid.UUID 
         )
         .order_by(Application.created_at, Application.id)
     ).all()
-    for application_id, company, title in rows:
-        if (guardrails.company_key(company), guardrails.title_key(title)) == role:
+    for application_id, company, title, location in rows:
+        if same_job.role_keys(company, title, location) & role:
             return application_id
     return None
 
@@ -266,5 +268,5 @@ def on_apply(
     asked = ask_documents(db, user_id, posting.id, now)
     return service.start(
         db, user_id, posting.id, mode, dry_run, now=now, stub_base=stub_base, documents=asked,
-        agent_review=agent_review, say_same_company=True,
+        agent_review=agent_review, say_same_company=True, warn_same_job=True,
     )  # fmt: skip

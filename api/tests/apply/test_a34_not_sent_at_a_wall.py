@@ -290,7 +290,7 @@ def test_nobody_in_time_at_the_wall_stays_maybe_sent(
     app_id = ticked(db, person_a)
     script = agent()
     assert go_apply(svc(factory, Wall(back=False), script), app_id) == "submit_unknown"
-    assert script.said == (applier.ENDS[applier.PERSON_LATE], True)
+    assert script.said == (f"{applier.ENDS[applier.PERSON_LATE]} {applier.REPORT_STILL}", True)
     assert ended(db, app_id) == MAYBE_SENT
 
 

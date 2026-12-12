@@ -10,13 +10,17 @@ order of the gate (SPEC-apply, "Guardrails"), so two starts at once make one row
 3. the form address: none (`no_address`) refuses in every mode;
 4. duplicates (`guardrails.duplicates`): every code refuses in every mode, except `same_role` and
    `same_address`, and a passed posting (`passed`), which Apply myself shows as warnings (the
-   person decides; the app never clicks there).
+   person decides; the app never clicks there);
+5. the same job (`same_job.other`, apply A44): another posting of the person whose application
+   to the same job is under way or sent refuses a Like (`same_job`), and is a warning for a click
+   of the person (`warn_same_job`, One click Apply and Apply myself), which goes on.
 
-Steps 2 to 4 are `plan`, which writes nothing: the confirmation of Apply to the selected postings
+Steps 2 to 5 are `plan`, which writes nothing: the confirmation of Apply to the selected postings
 reads the same refusals before the click (apply/bulk_router.py).
 
 Then the `applications` row (`queued`, attempt 0) and its `created` event, which holds the mode,
-whether it is a rehearsal and the warning codes: ids and codes only. A click on Apply
+whether it is a rehearsal and the warning codes, with the application a `same_job` warning names:
+ids and codes only. A click on Apply
 (`likes.on_apply`) also says the person's other applications to the same company, never a
 refusal: the code `same_company` with the ids of those it names (apply A28, `same_company.py`),
 and their sentences in `Started.said`. Full auto's own checks (the
@@ -34,7 +38,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.apply import guardrails
+from app.apply import guardrails, same_job
 from app.apply.models import Application, ApplicationEvent, Mode, State
 from app.jobs import service as jobs_service
 from app.jobs import sweep
@@ -123,6 +127,8 @@ class Plan:
     ats: str
     form_url: str
     sent_to_review: str | None
+    # The application to the same job a warning names (`same_job`).
+    same_job: uuid.UUID | None = None
 
 
 def plan(
@@ -133,8 +139,9 @@ def plan(
     *,
     now: datetime,
     stub_base: str | None = None,
+    warn_same_job: bool = False,
 ) -> Plan:
-    """Steps 2 to 4 of the module docstring on one of the person's postings: raises RefusedError,
+    """Steps 2 to 5 of the module docstring on one of the person's postings: raises RefusedError,
     else answers what `start` creates. Writes nothing, so the confirmation of Apply to the
     selected postings reads the same refusals before the click (apply/bulk_router.py)."""
     warnings: list[str] = []
@@ -176,6 +183,12 @@ def plan(
         _refuse(refusal.code, mode, warnings, refusal.application_id)
         for code in refusal.also:
             _refuse(code, mode, warnings)
+    other = same_job.other(db, user_id, posting, now)
+    # A2's `same_role` already said it of a sent role.
+    if other is not None and "same_role" not in warnings:
+        if not warn_same_job and mode not in (Mode.manual, Mode.direct):
+            raise RefusedError(guardrails.Refusal(same_job.CODE, other))
+        warnings.append(same_job.CODE)
     return Plan(
         mode=mode,
         warnings=tuple(warnings),
@@ -183,6 +196,7 @@ def plan(
         ats="email" if email_application else guardrails.ats_of(read_as),
         form_url=form_url or f"mailto:{recipients[0]}",
         sent_to_review=sent_to_review,
+        same_job=other if same_job.CODE in warnings else None,
     )
 
 
@@ -198,20 +212,24 @@ def start(
     documents: Sequence[str] = (),
     agent_review: bool = False,
     say_same_company: bool = False,
+    warn_same_job: bool = False,
 ) -> Started:
     """Create the application, or raise RefusedError or PostingNotFoundError. Commits on success;
     the caller rolls back on an error. Raises ValueError for a rehearsal in Apply myself.
     `documents`: the kinds the Apply click asked the documents module for (likes.on_apply),
     kept in a `documents_asked` event so the fill waits for each of them. `say_same_company`:
     the click on Apply says the person's other applications to the same company (apply A28,
-    `same_company.py`), never a refusal."""
+    `same_company.py`), never a refusal. `warn_same_job`: the start is a click of the person, so
+    an application to the same job is a warning, never a refusal (apply A44, `same_job.py`)."""
     if dry_run and mode is Mode.manual:
         raise ValueError("Apply myself is never a rehearsal")
     posting = jobs_service.lock_job(db, user_id, posting_id)
     if posting is None:
         raise PostingNotFoundError(str(posting_id))
     _lock_person(db, user_id)
-    planned = plan(db, user_id, posting, mode, now=now, stub_base=stub_base)
+    planned = plan(
+        db, user_id, posting, mode, now=now, stub_base=stub_base, warn_same_job=warn_same_job
+    )
     mode, warnings = planned.mode, list(planned.warnings)
     from app.apply import same_company
 
@@ -252,6 +270,7 @@ def start(
         dry_run=dry_run,
         warnings=[*warnings, same_company.CODE] if named else warnings,
         **({same_company.CODE: said_ids} if named else {}),
+        **({same_job.CODE: str(planned.same_job)} if planned.same_job else {}),
     )
     if documents:
         _event(db, application, "documents_asked", now, kinds=[str(kind) for kind in documents])

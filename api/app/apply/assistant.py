@@ -216,16 +216,19 @@ def why_not(db: Session, application: Application, now: datetime) -> str | None:
 
 def refusal(db: Session, application: Application, posting: Job, now: datetime) -> str | None:
     """The decision's refusals that no fill changes, read for a Full auto item before its fill:
-    the fit threshold, outside criteria, never apply, LinkedIn's guard, duplicates (a passed or
-    closed posting among them), the caps, one per company and the safety ceiling. The decision
-    runs every check again before the click. The caller holds the gate's locks."""
-    from app.apply import caps, gate, guardrails
+    the fit threshold, outside criteria, the right to work (jobs J47), never apply, LinkedIn's
+    guard, duplicates (a passed or closed posting among them), the caps, one per company and the
+    safety ceiling. The decision runs every check again before the click. The caller holds the
+    gate's locks."""
+    from app.apply import caps, full_auto, gate, guardrails
 
     values = caps.settings_of(db, application.user_id)
     if posting.fit is None or posting.fit < values.min_fit:
         return "below_min_fit"
     if posting.outside_criteria:
         return "outside_criteria"
+    if full_auto.lacks_permit(db, application.user_id, posting):
+        return "work_permit"
     swept = guardrails.swept_never_apply(db, application.user_id, posting.id)
     rules = gate._rules(db, application.user_id)
     code = guardrails.never_apply(posting, rules, swept=swept, mode=Mode.full_auto)
