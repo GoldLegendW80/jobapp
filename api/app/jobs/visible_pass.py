@@ -1,7 +1,10 @@
 """The pass over the postings stored before jobs J39 (issue #877; SPEC-jobs.md, "Text as a reader
 sees it"): their texts become what a store writes now, by the same function
 (app/jobs/visible_text.py), and an Arbeitnow posting stored with its HTML left in is repaired
-(feeds/arbeitnow.py, `repair`: markup removed, never a word), with nobody's click.
+(feeds/arbeitnow.py, `repair`: markup removed, never a word), with nobody's click. Jobs J48: a
+title stored as the JSON text of an object (a card of a script's result, #987) becomes that
+object's "title" string (`data_title.title_of`), cleaned as a store cleans it; one with none is
+left and counted (`data_title`).
 
 The rescore's tick (rescore.py, a cron of the sweeps queue every TICK_SECONDS) gives it SLICE_S
 after the rescores asked for. `step` walks every posting in id order, SCAN_ROWS at a time (a plain
@@ -20,8 +23,9 @@ read, no lock), and rewrites the ones whose texts change, one posting per transa
 A posting is done when its texts are what a store writes now: the walk then writes nothing for
 it. The worker remembers that a walk ended with nothing left held (`State.done`) and walks no
 more until it restarts; after a restart it walks once more and writes nothing. An Arbeitnow
-posting whose text holds a block tag the repair leaves (`State.left`, by reason) is counted in
-the log line with its id. Logs carry ids and counts only, never a text.
+posting whose text holds a block tag the repair leaves, and a data title with no title in it
+(`State.left`, by reason), is counted in the log line with its id. Logs carry ids and counts
+only, never a text.
 """
 
 import logging
@@ -35,7 +39,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker, undefer
 
-from app.jobs import scoring, service, signals
+from app.jobs import data_title, posting_titles, scoring, service, signals
 from app.jobs.feeds import arbeitnow
 from app.jobs.models import VISIBLE_COLUMNS, Job, Sweep, SweepStatus, as_stored
 from app.profile.schemas import SearchSection, SkillsSection
@@ -50,7 +54,7 @@ LOGGED_IDS = 50  # of the postings the repair left, in the log line
 @dataclass
 class State:
     """Where this worker's walk is: the last id read, the postings left for now, whether it
-    ended with none left, and the Arbeitnow postings the repair left as stored, with why."""
+    ended with none left, and the postings the repairs left as stored, with why."""
 
     after: uuid.UUID | None = None
     walked: bool = False
@@ -65,8 +69,18 @@ _STATE = State()
 def texts_of(row: Any, left: dict[uuid.UUID, str] | None = None) -> dict[str, Any]:
     """The texts a store writes now for a stored posting (`row`: its id, its five texts and its
     source), only those that differ from the stored ones. An Arbeitnow text the repair leaves
-    as stored joins `left` with why."""
+    as stored, and a data title that gives no title, join `left` with why."""
     new = {name: as_stored(name, getattr(row, name)) for name in VISIBLE_COLUMNS}
+    if isinstance(row.title, str) and data_title.shaped(row.title):
+        title = data_title.title_of(row.title)
+        if title is not None:
+            # As the store cleans a title (sweep._read_of), the company it names kept.
+            cleaned = posting_titles.clean(title, row.company, row.location)
+            new["title"] = as_stored("title", cleaned.title)
+            if cleaned.company and posting_titles.stated(row.company) is None:
+                new["company"] = as_stored("company", cleaned.company)
+        elif left is not None:
+            left[row.id] = "data_title"
     stored = row.posting_text
     if stored and arbeitnow.is_its(row.source):
         repair = arbeitnow.repair(stored)
