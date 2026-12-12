@@ -69,6 +69,7 @@ from app.browser.same_posting import (
     posting_page,
 )
 from app.browser.words import words as _words
+from app.jobs import data_title
 
 if TYPE_CHECKING:
     from app.agents.runner import RunContext
@@ -216,6 +217,8 @@ CARDS_MAX = 5_000
 CARD_SOURCES_MAX = 2
 CARD_TEXT_MAX = 1_000
 CARD_NODES_MAX = 200  # the nodes a link's own text is read from
+# Jobs J48: the levels of JSON text inside a script's result read as JSON (`_unwrapped`).
+DECODED_MAX = 3
 LIST_CARDS_MIN = 5
 LISTS_MAX = 2_000
 CARD_KINDS = ("page", "fetch", "script")
@@ -905,8 +908,13 @@ def _held(card: Card, keys: Iterable[str]) -> str:
     card: its first unit that does, in the order of `Card.units` (a heading wins over a smaller
     unit, as in `title_on`). A script's item: its longest string that does, else its smallest
     run of strings in a row. "" (`card_not_seen`) when none does, when a unit not read whole
-    comes first, or when the unit is over TITLE_MAX (never cut). Table: test_j31_listing.py."""
-    keys = tuple(keys)
+    comes first, or when the unit is over TITLE_MAX (never cut), or is data (J48,
+    `data_title.shaped`). Table: test_j31_listing.py."""
+    held = _held_unit(card, tuple(keys))
+    return "" if data_title.shaped(held) else held
+
+
+def _held_unit(card: Card, keys: tuple[str, ...]) -> str:
     if card.kind != "script":
         for unit in card.units:
             if unit is None or _holds(unit, keys):
@@ -1072,6 +1080,46 @@ def _written(given: str, link: str, code: str) -> bool:
     )
 
 
+def _json_text(text: str) -> Any:
+    """J48: the JSON a text of a script's result holds, None when it holds none: the text of an
+    object, a list or a string (`JSON.stringify(cards)`, stringified again), else its lines,
+    each one that is read so (`cards.map(c => JSON.stringify(c)).join("\\n")`, a cut last line
+    kept as a line)."""
+    if data_title.shaped(text) or text.lstrip().startswith('"'):
+        try:
+            value = json.loads(text)
+        except (ValueError, RecursionError):
+            value = None
+        if isinstance(value, list | dict | str):
+            return value
+    if "\n" not in text:
+        return None
+    lines: list[Any] = text.split("\n")
+    decoded = [found if (found := _json_text(line)) is not None else line for line in lines]
+    return decoded if decoded != lines else None
+
+
+def _unwrapped(value: Any) -> Any:
+    """J48: a script's result with the JSON texts in it read as JSON (`_json_text`), DECODED_MAX
+    levels deep, so the strings of an object a script stringified are a card's strings and its
+    text is never one of them. Iterative; each text is parsed once a level."""
+    holder: list[Any] = [value]
+    stack: list[tuple[list[Any] | dict[str, Any], int]] = [(holder, 0)]
+    while stack:
+        box, depth = stack.pop()
+        for key in range(len(box)) if isinstance(box, list) else list(box):
+            one, level = box[key], depth  # type: ignore[index]
+            while isinstance(one, str) and level < DECODED_MAX:
+                found = _json_text(one)
+                if found is None:
+                    break
+                box[key] = one = found  # type: ignore[index]
+                level += 1
+            if isinstance(one, list | dict):
+                stack.append((one, level))
+    return holder[0]
+
+
 def _script_cards(url: str, raw: object, code: str) -> list[tuple[str, str, Units]]:
     """The cards of a script's result (J31): each object in it, its own addresses (`_own_links`)
     with its strings and its nested objects' as text and title units (a cut one None); each
@@ -1080,12 +1128,14 @@ def _script_cards(url: str, raw: object, code: str) -> list[tuple[str, str, Unit
     writes is no card's word, and an address it writes (`_written`) no card. B31: on a board's
     page (BOARDS), an object giving a posting id in a field the board names (`_item_ids`) is
     also the card of the board's own address of that posting, unless its code writes the id.
-    Pure; linear in the result."""
+    J48: the JSON texts in it are read as JSON first (`_unwrapped`). Pure; linear in the result
+    for each of DECODED_MAX levels."""
     text = raw if isinstance(raw, str) else ""
     try:
         value: Any = json.loads(text)
     except (ValueError, RecursionError):
         value = text
+    value = _unwrapped(value)
     board = board_of(canonical(url))
     found: list[tuple[list[str], list[str], list[str]]] = []
     lines: list[str] = []
@@ -1316,7 +1366,13 @@ def title_on(page: PageRead, title: str) -> tuple[str, str] | None:
     - else the primary heading when it shares a meaningful word with them (`_meaningful`, rule
       `primary_heading`).
     None when none of them holds: an error page's heading, or any other one, never stands for
-    a title it shares no word with."""
+    a title it shares no word with; None too when what holds them is data (J48, a page that is a
+    JSON answer: `data_title.shaped`)."""
+    found = _title_on(page, title)
+    return None if found is None or data_title.shaped(found[0]) else found
+
+
+def _title_on(page: PageRead, title: str) -> tuple[str, str] | None:
     words = _words(title)
     bare_title = _bare(title)
     bare = words if bare_title is title else _words(bare_title)
@@ -1336,6 +1392,14 @@ def title_on(page: PageRead, title: str) -> tuple[str, str] | None:
     if page.primary_heads and page.primary_words & _meaningful(bare):
         return page.head_shown[0], "primary_heading"
     return None
+
+
+def reported_title(title: str) -> str:
+    """A title the agent reported, its spacing folded; an object's JSON text given as the title
+    (J48) stands for its "title" string (`data_title.title_of`), which the page or the card must
+    then show as any title."""
+    folded = " ".join(title.split())
+    return data_title.title_of(folded) or folded
 
 
 def claimed(value: object, key: str, page: PageRead) -> str | None:
@@ -3364,7 +3428,7 @@ class FinderSession:
             return None, "not_a_posting"
         if not all(isinstance(item.get(k), str) for k in ("title", "url", "text")):
             return None, "missing_field"
-        title = " ".join(item["title"].split())
+        title = reported_title(item["title"])
         if not title or len(title) > TITLE_MAX or not item["text"].strip():
             return None, "missing_field"
         if len(item["url"]) > 2000 or len(item["text"]) > TEXT_MAX:
@@ -3452,7 +3516,7 @@ class FinderSession:
             return None, "not_a_posting"
         if not all(isinstance(item.get(k), str) for k in ("title", "url")):
             return None, "missing_field"
-        title = " ".join(item["title"].split())
+        title = reported_title(item["title"])
         if not title or len(title) > TITLE_MAX or len(item["url"]) > 2000:
             return None, "missing_field"
         if CONTROLS.search(title) or CONTROLS.search(item["url"]) or not _words(_bare(title)):
@@ -3534,7 +3598,7 @@ class FinderSession:
         if not all(isinstance(v, str) for k, v in values.items() if k != "location"):
             return "missing_field"
         location = values["location"] if isinstance(values["location"], str) else ""
-        title, text = " ".join(values["title"].split()), values["text"].strip()
+        title, text = reported_title(values["title"]), values["text"].strip()
         if not title or not text:
             return "missing_field"
         if len(title) > TITLE_MAX:
