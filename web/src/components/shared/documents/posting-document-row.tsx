@@ -22,6 +22,7 @@ import {
   useWriteNow,
 } from "@/features/documents/api/use-posting-documents";
 import { type BaseCv } from "@/features/documents/api/base-cvs-api";
+import { usageLimitLine } from "@/lib/wording";
 import {
   failedSentence,
   formatWhen,
@@ -290,6 +291,12 @@ function StateLine({
       );
     }
     case "writing":
+      if (state.resumesAt)
+        return (
+          <p role="status" data-testid="card-state" className="text-sm">
+            {usageLimitLine(state.resumesAt)}
+          </p>
+        );
       return (
         <p
           role="status"

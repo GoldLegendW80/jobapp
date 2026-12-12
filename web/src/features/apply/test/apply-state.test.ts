@@ -81,6 +81,34 @@ describe("phaseOf and what each phase reads", () => {
       expect(line).not.toMatch(SEPARATOR);
   });
 
+  it("says when a queued application resumes after the credential's usage limit (A15)", () => {
+    const line = statusLine(
+      fakeApplication("queued", {
+        needs: "retry",
+        error_code: "anthropic_busy",
+        resumes_at: "2026-12-12T10:20:00Z",
+      }),
+    );
+    expect(line).toMatch(
+      /^Your Claude credential reached its usage limit, so the assistant starts again at \w{3},? \d{2}:\d{2}, when it resets\. Nothing was sent\.$/,
+    );
+    expect(line).not.toMatch(SEPARATOR);
+    // Any queued application of the person says it, whatever it waited for before.
+    const fresh = statusLine(
+      fakeApplication("queued", { resumes_at: "2026-12-12T10:20:00Z" }),
+    );
+    expect(fresh).toBe(line);
+    // Not once the limit is over, nor for an application that is not queued.
+    expect(
+      statusLine(fakeApplication("queued", { resumes_at: null })),
+    ).not.toMatch(/usage limit/);
+    expect(
+      statusLine(
+        fakeApplication("filling", { resumes_at: "2026-12-12T10:20:00Z" }),
+      ),
+    ).not.toMatch(/usage limit/);
+  });
+
   it("says a queued fill waits for the person's own sign in, not for a free browser", () => {
     const line = statusLine(
       fakeApplication("queued", { needs: "browser_signin" }),

@@ -161,11 +161,21 @@ def anthropic_busy_at(
             ApplicationEvent.kind == RETRY,
             ApplicationEvent.data["code"].astext == ANTHROPIC_BUSY,
             ApplicationEvent.at >= since,
+            # Agents A15: a wait for a usage limit's reset counts no try.
+            sa.func.coalesce(ApplicationEvent.data["limit"].astext, "") != "true",
         )
         .order_by(ApplicationEvent.at)
     ).all()
     provider = (provider_at - now).total_seconds() if provider_at is not None else None
     return busy.plan(list(refused), now, provider, limits)
+
+
+def limit_at(db: Session, application: Application, now: datetime) -> datetime | None:
+    """Agents A15: when the application's person's credential may start runs again after a
+    session or spend limit; None when nothing holds it."""
+    from app.agents import limits
+
+    return limits.held_until(db, application.user_id, now)
 
 
 def needs_count(db: Session, user_id: uuid.UUID) -> int:

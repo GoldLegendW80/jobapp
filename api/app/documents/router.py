@@ -51,6 +51,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from app import queue as queues
+from app.agents import limits
+from app.agents.models import AgentRun, RunStatus
 from app.db import get_session
 from app.documents import content as c
 from app.documents import (
@@ -191,6 +193,8 @@ class GenerationOut(BaseModel):
     status: GenerationStatus
     wait_reason: GenerationWait | None
     error: str | None = None  # a code of generate.ERRORS, only on a failed one
+    # Agents A15: when its writer's run, waiting for the credential's usage limit, starts again.
+    resumes_at: datetime | None = None
 
 
 class PostingDocumentOut(DocumentOut):
@@ -499,7 +503,9 @@ def _failed_generation(
 
 
 @router.get("/api/jobs/{job_id}/documents", response_model=PostingDocumentsOut)
-def posting_documents(job_id: uuid.UUID, user: CurrentUser, db: Db) -> PostingDocumentsOut:
+def posting_documents(
+    job_id: uuid.UUID, request: Request, user: CurrentUser, db: Db
+) -> PostingDocumentsOut:
     """The posting's CV and letter, as far as they exist: state, latest version, notes, the
     sent versions, the open generation and why it waits, else the latest one when it failed (with
     its error code)."""
@@ -509,6 +515,7 @@ def posting_documents(job_id: uuid.UUID, user: CurrentUser, db: Db) -> PostingDo
     if owned is None:
         raise _error(status.HTTP_404_NOT_FOUND, POSTING_NOT_FOUND)
     out = []
+    held = limits.held_until(db, user.id, deps.clock(request))
     for document in store.posting_documents(db, user.id, job_id):
         if document.kind is Kind.interview_prep:  # its own route: interview_prep_router.py
             continue
@@ -529,6 +536,7 @@ def posting_documents(job_id: uuid.UUID, user: CurrentUser, db: Db) -> PostingDo
                         status=generation.status,
                         wait_reason=generation.wait_reason,
                         error=generation.error,
+                        resumes_at=_resumes_at(db, generation, held),
                     )
                     if generation is not None
                     else None
@@ -536,6 +544,21 @@ def posting_documents(job_id: uuid.UUID, user: CurrentUser, db: Db) -> PostingDo
             )
         )
     return PostingDocumentsOut(documents=out)
+
+
+def _resumes_at(
+    db: Session, generation: DocumentGeneration, held: datetime | None
+) -> datetime | None:
+    """Agents A15: the reset its person's credential waits for, while the generation's run is
+    queued; None when nothing holds it."""
+    if (
+        held is None
+        or generation.run_id is None
+        or generation.status is not GenerationStatus.running
+    ):
+        return None
+    run = db.scalar(sa.select(AgentRun.status).where(AgentRun.id == generation.run_id))
+    return held if run is RunStatus.queued else None
 
 
 # --- one document -------------------------------------------------------------------------------

@@ -402,3 +402,15 @@ export const SUGGESTION_WORDS = {
   clearName: "Clear what you told the assistant",
   fromProfile: "from your profile",
 } as const;
+
+/**
+ * Agents A15: a run waiting for the reset of the person's Claude usage limit, the same sentence
+ * on every page: "... starts again at Sat 10:20, when it resets." in the browser's time zone.
+ */
+export function usageLimitLine(resumesAt: string): string {
+  const at = new Date(resumesAt);
+  const when = Number.isNaN(at.getTime())
+    ? "when it resets"
+    : `at ${at.toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}, when it resets`;
+  return `Your Claude credential reached its usage limit, so the assistant starts again ${when}.`;
+}

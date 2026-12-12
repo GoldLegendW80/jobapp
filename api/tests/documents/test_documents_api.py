@@ -12,6 +12,7 @@ import copy
 import io
 import json
 import uuid
+from datetime import datetime, timedelta
 from typing import Any
 
 import pypdfium2 as pdfium
@@ -21,6 +22,10 @@ from fastapi import FastAPI
 from PIL import Image
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.agents import runs as agent_runs
+from app.agents.crypto import Keyring
+from app.agents.definitions import DEFAULT_MODEL
+from app.agents.models import AgentRun, ModelCredential, RunStatus
 from app.body_limit import DEFAULT_MAX_BYTES, TOO_LARGE, limit_for
 from app.documents import content, render_job, store
 from app.documents.models import (
@@ -33,6 +38,8 @@ from app.documents.models import (
 )
 from app.documents.router import NAME_MAX, UNDRAWABLE, ascii_name
 from app.documents.settings import STARTER_PHRASES
+from tests.agents.conftest import new_key
+from tests.agents.run_helpers import save_credential
 from tests.documents.render_support import (
     CV,
     FakeRenderer,
@@ -255,11 +262,64 @@ def test_posting_documents_name_a_failed_generation_until_a_later_one_replaces_i
             db.commit()
             if status == "failed":
                 shown = api.get(url, token=alex).json()["documents"][0]["generation"]
-                assert shown == {"status": "failed", "wait_reason": None, "error": "token_limit"}
+                assert shown == {
+                    "status": "failed",
+                    "wait_reason": None,
+                    "error": "token_limit",
+                    "resumes_at": None,
+                }
                 clock.advance(seconds=1)
     assert api.get(url, token=alex).json()["documents"][0]["generation"] is None
     other = api.get(url, token=two["blake"])
     assert other.status_code == 404
+
+
+def test_a_writer_waiting_for_the_usage_limit_s_reset_says_when_it_resumes(
+    two: dict[str, Any], api: Api, factory: sessionmaker[Session], clock: Any
+) -> None:
+    """Agents A15: the posting's documents serve the reset while the writer's run is queued."""
+    alex, alex_id = two["alex"], two["alex_id"]
+    url = f"/api/jobs/{two['posting']}/documents"
+    reset = clock() + timedelta(hours=5)
+    save_credential(factory, Keyring.from_text(new_key()), alex_id)
+    with factory() as db:
+        generation = store.create_generation(
+            db,
+            alex_id,
+            two["document"],
+            GenerationMode.posting,
+            GenerationTrigger.click,
+            at=clock(),
+            estimate={},
+            token_ceiling=1000,
+            status=GenerationStatus.running,
+        )
+        run = agent_runs.create_run(
+            db, alex_id, "echo", two["posting"], {"message": "hello"}, DEFAULT_MODEL, clock()
+        )
+        generation.run_id, run_id = run.id, run.id
+        db.execute(
+            sa.update(ModelCredential)
+            .where(ModelCredential.user_id == alex_id)
+            .values(limited_until=reset)
+        )
+        db.commit()
+
+    def shown() -> Any:
+        return api.get(url, token=alex).json()["documents"][0]["generation"]["resumes_at"]
+
+    assert datetime.fromisoformat(shown()) == reset
+    clock.advance(seconds=5 * 3600 - 1)
+    assert datetime.fromisoformat(shown()) == reset
+    clock.advance(seconds=1)
+    assert shown() is None  # the reset has come: the run starts
+    clock.advance(seconds=-1)
+    with factory() as db:
+        db.execute(
+            sa.update(AgentRun).where(AgentRun.id == run_id).values(status=RunStatus.running)
+        )
+        db.commit()
+    assert shown() is None  # a writer that runs waits for nothing
 
 
 @pytest.mark.parametrize(

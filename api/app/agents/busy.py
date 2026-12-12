@@ -21,8 +21,9 @@ waits carry `PACED`; the runs the hiring panel starts inside its job and the app
 neither count nor wait.
 
 A waiting run is `queued` (cancelled at once, as any queued run) and its last event is a
-`waiting` step: `{"reason": "busy" | "pace", "at": <ISO time>, "retry": "refused" | "held",
-"try": <next try>, "of": <tries>, "paced": <on the agents queue>}`. The credential is the
+`waiting` step: `{"reason": "busy" | "pace" | "limit", "at": <ISO time>, "retry": "refused" |
+"held", "try": <next try>, "of": <tries>, "paced": <on the agents queue>}` (limit: agents A15,
+limits.py, a wait that counts no try). The credential is the
 person's own, so every count here is the person's, never the app's.
 """
 
@@ -40,6 +41,7 @@ from app.agents.models import AgentEvent, AgentRun, RunStatus
 WAITING = "waiting"
 BUSY = "busy"
 PACE = "pace"
+LIMIT = "limit"  # agents A15, app/agents/limits.py: a session or spend limit's reset
 PACED = "paced"  # the key that marks a start or a wait of the agents queue
 MINUTE = timedelta(seconds=60)
 # Kinds of step that show the run did something: a tool call (let through or refused), a text.
@@ -161,18 +163,36 @@ def last_wait(db: Session, run_id: uuid.UUID) -> tuple[int, dict[str, Any]] | No
     return row.seq, dict(row.data)
 
 
-def refusals(db: Session, run_id: uuid.UUID) -> list[datetime]:
-    """When the run was refused as busy, oldest first (one `waiting` step of reason busy each)."""
+def _refused_steps(db: Session, run_id: uuid.UUID) -> list[tuple[datetime, str]]:
+    """The run's waits after a refusal, oldest first: when, and the reason (busy or limit)."""
     rows = db.execute(
-        sa.select(AgentEvent.at, AgentEvent.data["retry"].astext.label("retry"))
+        sa.select(
+            AgentEvent.at,
+            AgentEvent.data["reason"].astext.label("reason"),
+            AgentEvent.data["retry"].astext.label("retry"),
+        )
         .where(
             AgentEvent.run_id == run_id,
             AgentEvent.kind == WAITING,
-            AgentEvent.data["reason"].astext == BUSY,
+            AgentEvent.data["reason"].astext.in_((BUSY, LIMIT)),
         )
         .order_by(AgentEvent.seq)
     ).all()
-    return [row.at for row in rows if row.retry == "refused"]
+    return [(row.at, row.reason) for row in rows if row.retry == "refused"]
+
+
+def refusals(db: Session, run_id: uuid.UUID) -> list[datetime]:
+    """When the run was refused as busy since its last wait for a usage limit's reset (agents
+    A15: that wait counts no try, and the tries start again after it), oldest first."""
+    found: list[datetime] = []
+    for at, reason in _refused_steps(db, run_id):
+        found = [] if reason == LIMIT else [*found, at]
+    return found
+
+
+def tried(db: Session, run_id: uuid.UUID) -> int:
+    """How many times the run was refused, busy or at a usage limit."""
+    return len(_refused_steps(db, run_id))
 
 
 def _at(data: Any) -> datetime | None:

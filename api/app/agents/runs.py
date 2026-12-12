@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.agents.models import (
     FINAL_STATUSES,
@@ -445,8 +445,18 @@ def reap_stale(
         if kept:
             stale_running = sa.and_(stale_running, AgentRun.id.not_in(kept))
     count = _fail_where(db, stale_running, STALE, now)
+    later = aliased(AgentEvent)
     stale_queued = sa.and_(
-        AgentRun.status == RunStatus.queued, AgentRun.created_at < now - queued_after
+        AgentRun.status == RunStatus.queued,
+        AgentRun.created_at < now - queued_after,
+        # Agents A15: a run waiting for a usage limit's reset (days, for a weekly one) is not
+        # lost; the reaper of lost waits fails it once its job is gone.
+        ~sa.exists().where(
+            AgentEvent.run_id == AgentRun.id,
+            AgentEvent.kind == "waiting",
+            AgentEvent.data["reason"].astext == "limit",
+            ~sa.exists().where(later.run_id == AgentRun.id, later.seq > AgentEvent.seq),
+        ),
     )
     return count + _fail_where(db, stale_queued, LOST, now)
 
