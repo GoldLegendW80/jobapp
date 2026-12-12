@@ -255,12 +255,16 @@ function waitingView(data: Record<string, unknown>): StepView {
     };
   }
   if (data.reason === "limit") {
+    // A weekly reset can be days away: the day goes with the time.
+    const day = Number.isNaN(at.getTime())
+      ? "when the limit resets"
+      : `at ${at.toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}, when the limit resets`;
     return {
       icon: "status",
       title: "Usage limit reached",
       body: {
         kind: "note",
-        text: `Your Claude credential reached its usage limit, so this run starts ${when}, when the limit resets. Cancel stops it now.`,
+        text: `Your Claude credential reached its usage limit, so this run starts ${day}. Cancel stops it now.`,
       },
       tone: "warning",
     };

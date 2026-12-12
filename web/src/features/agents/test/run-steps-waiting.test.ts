@@ -53,7 +53,7 @@ describe("a run that waits in the step log", () => {
       const body = view?.body;
       const words = body && "text" in body ? body.text : "";
       expect(words).toMatch(
-        /^Your Claude credential reached its usage limit, so this run starts at \d{2}:\d{2}, when the limit resets\. Cancel stops it now\.$/,
+        /^Your Claude credential reached its usage limit, so this run starts at \w{3},? \d{2}:\d{2}, when the limit resets\. Cancel stops it now\.$/,
       );
       expect(words).not.toMatch(/try \d/);
       expect(words).not.toMatch(DASHES);
