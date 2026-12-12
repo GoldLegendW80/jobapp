@@ -13,16 +13,25 @@ The Playwright boundary is test_b29_browserd's fake. Invented hosts only.
 """
 
 import asyncio
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from browserd import chromium
-from browserd.config import Config
-from browserd.leases import Request
-from browserd.tools import actions, pacing
 
-from tests.browser.test_b29_browserd import (
+ROOT = Path(__file__).resolve().parents[3]
+pytestmark = pytest.mark.skipif(
+    not (ROOT / "browser/browserd").is_dir(), reason="the repository root is not mounted here"
+)
+sys.path.insert(0, str(ROOT / "browser"))
+
+from browserd import chromium  # noqa: E402
+from browserd.config import Config  # noqa: E402
+from browserd.leases import Request  # noqa: E402
+from browserd.tools import actions, pacing  # noqa: E402
+
+from tests.browser.test_b29_browserd import (  # noqa: E402
     LIMIT,
     Browser,
     Context,
