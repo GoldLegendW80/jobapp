@@ -154,7 +154,8 @@
           ],
           "gaps": [
            "Says little about the team"
-          ]
+          ],
+          "permit": null
          },
          {
           "index": 1,
@@ -165,7 +166,8 @@
           ],
           "gaps": [
            "Says little about the team"
-          ]
+          ],
+          "permit": null
          },
          {
           "index": 2,
@@ -176,7 +178,8 @@
           ],
           "gaps": [
            "Says little about the team"
-          ]
+          ],
+          "permit": null
          }
         ]
        }

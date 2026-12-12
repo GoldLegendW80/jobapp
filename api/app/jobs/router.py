@@ -80,7 +80,16 @@ from app.db import get_session, read_snapshot
 from app.identity import deps
 from app.identity.models import User
 from app.identity.schemas import ErrorOut
-from app.jobs import languages, liveness_check, match, notices, places, scoring, service
+from app.jobs import (
+    languages,
+    liveness_check,
+    match,
+    notices,
+    places,
+    scoring,
+    service,
+    work_permit,
+)
 from app.jobs import rescore as auto_rescore
 from app.jobs import undo as undo_tokens
 from app.jobs.importer import kind
@@ -439,16 +448,22 @@ def _detail(db: Session, user: User, job: Job, today: date) -> JobDetail:
         events=[EventOut.model_validate(e) for e in events],
         events_total=events_total,
         notices=notices.notices_of(db, user.id, [job], today)[job.id],
-        match=_match_of(job),
+        match=_match_of(job, notices.person_of(db, user.id)),
     )
 
 
-def _match_of(job: Job) -> MatchOut | None:
+def _match_of(job: Job, person: notices.Person) -> MatchOut | None:
+    """The reading, the right to work the posting requires and the person lacks first among its
+    gaps (jobs J47, work_permit.py)."""
     read = match.reading(job.match)
     if read is None:
         return None
     current = match.is_current(read, job.posting_text)
-    return MatchOut(**read.model_dump(exclude={"text"}), current=current)
+    out = MatchOut(**read.model_dump(exclude={"text", "permit"}), current=current)
+    found = work_permit.of_job(job, person)
+    if found is not None:
+        out.gaps = [found.line, *out.gaps]
+    return out
 
 
 @router.post(
