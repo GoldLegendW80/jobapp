@@ -108,6 +108,18 @@ def test_after_nobody_answered_a_word_of_a_send_is_maybe_sent(
     assert (found.state, found.error_code) == (State.submit_unknown, applier.SAID_SENT[sent])
 
 
+def test_after_nobody_answered_a_closed_posting_keeps_the_ask(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    """Declared open point: the agent read no page after its ask, so the ask's `needs_person`
+    and Try again stay, with its report."""
+    app_id = started(db, person_a, Mode.direct)
+    script = asks_then_reports("posting_closed")
+    assert go_apply(svc(factory, AskSite(), script), app_id) == State.needs_person.value
+    assert script.done == RECORDED
+    assert summary(db, app_id) == REPORT
+
+
 def test_after_the_arm_a_late_ask_stays_maybe_sent_whatever_the_report(
     db: Session, factory: sessionmaker[Session], person_a: Person
 ) -> None:
