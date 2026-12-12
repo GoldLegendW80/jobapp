@@ -42,6 +42,25 @@ def route_event(manager: Manager, browser: object, lease_id: str, item: dict) ->
             lease.events.append(item)
 
 
+class EventLog:
+    """One `lease event` line per event of a browser, but a page may open windows in a loop
+    (A45: no pop up blocker), so past the first few of one kind one line says the rest go
+    unlogged; each kind and reason is counted apart."""
+
+    FIRST = 3
+
+    def __init__(self) -> None:
+        self.seen: dict[tuple[object, object], int] = {}
+
+    def __call__(self, item: dict) -> None:
+        kind = (item.get("event"), item.get("reason"))
+        count = self.seen[kind] = self.seen.get(kind, 0) + 1
+        if count <= self.FIRST:
+            log.info("lease event %s", item)
+        elif count == self.FIRST + 1:
+            log.info("lease event %s %s: more of this kind on this browser go unlogged", *kind)
+
+
 def beat() -> None:
     os.close(os.open(HEARTBEAT, os.O_WRONLY | os.O_CREAT, 0o600))
     os.utime(HEARTBEAT)
@@ -82,9 +101,11 @@ async def main() -> None:
             if not await manager.release_browser(browser, reason):
                 await manager.release(lease_id, reason)
 
+        logged = EventLog()
+
         def event(item: dict) -> None:
             route_event(manager, browser, lease_id, item)
-            log.info("lease event %s", item)
+            logged(item)
 
         browser.on_crash, browser.on_end, browser.on_event = crashed, ended, event
         return await browser.start()

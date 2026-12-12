@@ -46,6 +46,7 @@ import re
 import secrets
 import time
 import uuid
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypeVar
@@ -58,6 +59,8 @@ log = logging.getLogger("browserd")
 Clock = Callable[[], float]
 APPLY_WAITS = frozenset({"captcha", "email_code", "forbidden"})
 APPLY_WAIT_S = 1800
+# The events a lease keeps, the ones its snapshot serves: a page's pop ups add one each (A45).
+EVENTS_KEPT = 20
 # A25: the apply agent's leases, whose `ask_person` waits for the person in the app
 # (tools/routes.agent_ask): a Take over turns it into a takeover, and only its Give back or the
 # api's resume makes it active; ASK_GRACE_S past its deadline it ends (a worker that died).
@@ -190,7 +193,7 @@ class Lease:
     active_before: float = 0.0  # active seconds banked before the current active stretch
     active_since: float = 0.0
     last_input: float = 0.0
-    events: list[dict[str, Any]] = field(default_factory=list)
+    events: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=EVENTS_KEPT))
     # B5: the hash of the gate's capability (empty: no call may click a submit element), and
     # what the tool layer keeps for this lease (its documents, its tab), dropped with it.
     gate_hash: bytes = b""
@@ -273,7 +276,7 @@ class Lease:
             "idle_s": self.idle_s,
             # A9: Apply myself warns the person a minute before the idle timer ends the session.
             "idle_left_s": max(0, math.ceil(self.idle_s - (now - self.last_input))),
-            "events": list(self.events[-20:]),
+            "events": list(self.events),
         }
 
 

@@ -120,6 +120,18 @@ def test_a_session_without_cdp_has_no_debugging_switch_and_the_address_comes_las
     assert with_cdp[-2:] == ["--", "about:blank"]
 
 
+@pytest.mark.parametrize("purpose", ["apply_agent", "apply_review", "apply_fill", "sweep"])
+def test_an_automated_chromium_lets_a_page_open_its_windows_and_a_persons_own_does_not(
+    purpose: str,
+) -> None:
+    # A45: Chromium's pop up blocker dropped a window.open made outside the agent's click.
+    automated = chromium.switches(request(purpose), "/leases/x", 9333, shared=True)
+    assert "--disable-popup-blocking" in automated
+    assert automated.index("--disable-popup-blocking") < automated.index("--", 2)
+    person = chromium.switches(request("signin"), "/leases/x", None)
+    assert not any("popup" in a for a in person)
+
+
 def test_a_tool_call_on_a_persons_session_is_refused_409() -> None:
     mgr, _ = manager()
     svc = app.Service(mgr, b"s")
