@@ -534,3 +534,36 @@ Nothing yet.
 
 ## A44: No second application to the same job
 **Issue:** #985. **Production, 2026-11-29 to 12-09** (the Apply button): one job applied to twice under two spellings of its employer ("United Media" and "Unitedmedia", one title), one job twice in its French and English titles, and the same title at the same employer twice on one day under two postings. A2's `same_role` read only a sent application and kept the spaces of a name; the Like's `same_role_live` only one under way, with the same keys; a click of the person read neither under way. **Wanted (owner, issue #985):** before an application starts, an application to the same job already sent or under way is found, the employer and the title compared case, accents, spaces and punctuation aside; in Full auto and after a Like such a job is skipped with its reason; from the Apply button the person is warned in one sentence and the application goes on (owner, 2026-11-29: warn, never add a confirmation). **Built:** `api/app/apply/same_job.py`: `keys` (the name key, employer and title spaces aside, none for an employer not stated; and J25's `posting_titles.cross_key` when the posting has one), `other` (the oldest application to the same job on another posting: not a rehearsal, any state but an end, a sent one in the last 180 days); `service.plan` step 5 refuses it as `same_job` for a Like (Full auto and Review first), and keeps it as a warning for a click of the person (`warn_same_job`: `likes.on_apply`, so the Apply button, its Review first, a relaunch and the bulk Apply; the route's Review first and Apply myself), the `created` event holding the code and the other application's id; the Like's and the bulk's `same_role_live` read the same keys (`same_job.role_keys`, with A2's own key kept). The job page shows the sentence first in the list of the click's other applications (`sameCompanyOf`). **Tests:** `api/tests/apply/test_a44_same_job.py` (the accept and refuse table of the keys, J25's key, a Like and Full auto refused for a sent one and every state under way, ended, old and rehearsed ones holding nothing, the Apply button, its Review first, the route's Review first and Apply myself warned and started, one bulk selection of two spellings applying once); `web/src/components/test/apply-section.test.tsx` (the sentence first, nothing asked). **Declared open points:** one job under two titles ("ML Engineer" and "Machine Learning Engineer", a French and an English title) unless J25's key links them; a name or title only in another script than Latin; an employer not stated; "C++ Engineer" and "C Engineer" read alike (punctuation aside, as A2 and J25 read them); one employer's two openings of one title in two places are one job. A2's `same_role` still refuses a click on the same spelling of a sent role. **Scope:** S. **Depends on:** none. **Migration:** none.
+
+## A45: the apply agent reaches the form behind an apply button that opens nothing (issue #989)
+
+Evidence: production, 2026-12-02 to 12-07, a public volunteering board, the person signed in: the
+agent clicked both Apply buttons, once and twice; no form, tab or window, no navigation. On another
+posting of the same board, Apply opened an employer's careers site in a new tab where "Apply now"
+did nothing. For a person the buttons work.
+
+Cause found in the code, measured: browserd starts Chromium itself and attaches Playwright over
+CDP, so Chromium kept its pop up blocker, which Playwright's own launch turns off
+(`--disable-popup-blocking`, the Mac's Claude Code and Playwright CLI the owner asked for on
+2026-11-05). The blocker drops, without any event, a `window.open` made outside the click: after
+the site's server answered, or from a frame of another host. Measured with Playwright 1.55 and
+Chromium for Testing: with the blocker, a window.open 6 s after the click and one from a cross
+origin frame never open; without it both open.
+
+- Done: every automated Chromium (a debugging port) carries `--disable-popup-blocking`; a
+  person's own session does not (`chromium.switches`, test_b7_unit).
+- Done: the invented posting tests/ats_forms/a45/ (served by tests/ats_forms_stub.py): Apply by
+  `window.open` in the click, by a framed widget's `window.open` outside it, and by a script with
+  no link that asks its server then navigates; test_a45_native.py reaches the form each way.
+- Done: the agent's prompt: wait, list the tabs, look for a dialog or a frame, then open the
+  address the button holds (its link, else outside Review first its attributes read with
+  browser_evaluate).
+- Ruled out from the code: the apply lease closing the new tab (only past three tabs, or off a
+  public address; a popup's address at its first event is its target or about:blank, both kept);
+  a synthetic click (a Playwright click is a trusted gesture: a direct window.open opens with the
+  blocker on); a silent refusal of the line (every refusal answers the agent).
+- Open point: the framed widget's window opens on some runs only in the container's Chromium
+  (test_a45_native, xfail not strict), always with Playwright's Chromium on a Mac.
+- Not decidable from the code: whether the board's buttons open their form this way. What
+  decides it: the live view right after the agent's click on the board (Chromium's blocked pop
+  up icon in the address bar, before this change), or a run on the posting after it.

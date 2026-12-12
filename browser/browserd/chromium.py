@@ -60,17 +60,18 @@ def switches(
     """SPEC-browser's switches. Never --no-sandbox, never --headless. The user agent is
     Chromium's own (B1: "X11; Linux x86_64" with the client hint architecture "arm"). WebGL
     stays off under Xvfb (no SwiftShader): the owner's question in B2's pull request; on for
-    every sweep lease (B20). `port` None: no debugging port at all (a person's
-    own session, browserd/signin.py), and no --disable-blink-features=AutomationControlled
-    either: nothing automates that session. The address comes last, after `--`, so Chromium
-    never reads it as a switch; the first `--` stops the option loop of Debian's wrapper script
-    (/usr/bin/chromium), which would otherwise drop the second one. A sweep lease, and no other,
-    also disables IsolateSandboxedIframes (B17): a search, signed in or not, runs only in a sweep
-    lease, and its purpose is known at launch while a signed in scope arrives later, so every
-    sweep lease carries it and every other lease keeps Chromium's default. `shared` (BROWSER_SLOTS
-    over 1, owner, 2026-11-06): one Chromium serves the slots of one person, a sweep's among
-    them, so an agent's Chromium carries the sweep's switches whatever its first purpose, and
-    its first window opens normal (not maximized) at its slot's region of the wide display."""
+    every sweep lease (B20). `port` None: no debugging port at all (a person's own session,
+    browserd/signin.py), and no --disable-blink-features=AutomationControlled nor
+    --disable-popup-blocking either: nothing automates that session. The address comes last,
+    after `--`, so Chromium never reads it as a switch; the first `--` stops the option loop of
+    Debian's wrapper script (/usr/bin/chromium), which would otherwise drop the second one. A
+    sweep lease, and no other, also disables IsolateSandboxedIframes (B17): a search, signed in
+    or not, runs only in a sweep lease, and its purpose is known at launch while a signed in
+    scope arrives later, so every sweep lease carries it and every other lease keeps Chromium's
+    default. `shared` (BROWSER_SLOTS over 1, owner, 2026-11-06): one Chromium serves the slots
+    of one person, a sweep's among them, so an agent's Chromium carries the sweep's switches
+    whatever its first purpose, and its first window opens normal (not maximized) at its slot's
+    region of the wide display."""
     debugging = (
         []
         if port is None
@@ -78,6 +79,9 @@ def switches(
             "--remote-debugging-address=127.0.0.1",
             f"--remote-debugging-port={port}",
             "--disable-blink-features=AutomationControlled",
+            # Chromium's pop up blocker drops a window.open made outside a fresh click (after the
+            # site's server answered, from a frame) without a trace; Playwright's launch sets it.
+            "--disable-popup-blocking",
         ]
     )
     sweep_like = request.purpose == "sweep" or (shared and request.automation)

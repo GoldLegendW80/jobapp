@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Example Hire</title><body><p>Example Hire</p>
+<!-- A45: an invented employer widget framed by the posting: it opens the address the page sends. -->
+<script>
+addEventListener("message", event => {
+  const form = event.data && event.data.open;
+  if (typeof form === "string" && /^https?:/.test(form)) window.open(form, "_blank");
+});
+parent.postMessage("ready", "*");
+</script></body></html>
