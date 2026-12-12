@@ -147,6 +147,37 @@ def test_every_takeover_of_a_lease_together_pauses_its_clock_for_the_bound_at_mo
     asyncio.run(go())
 
 
+@pytest.mark.parametrize("purpose", ["apply_agent", "apply_review"])
+def test_an_apply_agents_later_takeover_keeps_browserds_own_bound(redis_url, purpose):
+    """B36: the apply agent's run is bounded by its wall time, so a later takeover of its lease
+    (the person signing in during a second ask) runs to TAKEOVER_WAIT_S of its own, as browserd
+    counts it, never to what the earlier ones left: the lease is not ended under the ask."""
+    from app.browser.client import TAKEOVER_WAIT_S
+
+    flush(redis_url)
+
+    async def go():
+        world = World(redis_url)
+        try:
+            owner, viewer = str(uuid.uuid4()), str(uuid.uuid4())
+            got = await world.store.acquire(owner, purpose, True, application_id=str(uuid.uuid4()))
+            assert got.lease is not None
+            await live_router._set_input(world.store, owner, viewer)
+            world.clock.advance(TAKEOVER_WAIT_S - 60)
+            await live_router._set_input(world.store, owner, None, viewer)
+            await live_router._set_input(world.store, owner, viewer)
+            again = (await world.store.current(owner)).lease
+            assert again is not None
+            assert again.wait_reason == "takeover"
+            assert again.wait_deadline == pytest.approx(world.clock() + TAKEOVER_WAIT_S, abs=1)
+            world.clock.advance(60 + MAX_GRACE_S + 1)  # past what the first one left
+            assert (await world.store.current(owner)).lease is not None
+        finally:
+            await world.close()
+
+    asyncio.run(go())
+
+
 def test_a_lease_stored_before_the_takeover_bound_loads_with_nothing_banked():
     from app.browser.leases import Lease
 

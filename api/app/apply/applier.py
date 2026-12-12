@@ -305,6 +305,7 @@ USED = (
     "The person used the browser: the page may have changed (fields filled, a sign in, the form "
     "sent). Read it with browser_snapshot before any act."
 )
+TAB_REFILL = "What you filled on that tab is no longer listed: fill each field again."
 ENDS = {
     "submit_disabled": "Stop now: the app's emergency stop is on, so nothing is submitted.",
     "paused": "Stop now: the administrator paused submissions, so nothing is submitted.",
@@ -687,6 +688,7 @@ class ApplySession:
     used: bool = False  # the person used the browser during this run
     use_untold: bool = False  # an ask's begin could not say whether they did (an older browserd)
     must_read: bool = False  # since then, no act before a snapshot
+    tabs_closed: int = 0  # the `tab_closed` answers of this run (`_tab_closed`)
     sent: str = ""  # apply_done's word on a send clicked (SENT_WORDS)
     # A38: the error of the last act's answer when a page did not load (NAVIGATION_LOST), else
     # "": a run the agent then reports failed is retried as an adapter's fill is.
@@ -733,6 +735,22 @@ class ApplySession:
         self.stopped = CODE_SHOWN
         return True
 
+    def _tab_closed(self, result: dict[str, Any]) -> str | None:
+        """B36: browserd closed the tab the agent read (a crash, the memory guard, the page) and
+        opened a blank one. The last snapshot and what was filled on it are gone with it: no
+        apply_ready names a ref of it, no list shows a value the page reopened does not hold.
+        It never sets `must_read`, which would refuse browser_navigate and browser_tabs, the way
+        back. None when the answer is not that close, else browserd's sentence for the agent."""
+        if result.get("error") != "tab_closed":
+            return None
+        self.page, self.url, self.title, self.page_cut = "", "", "", True
+        self.opened = None
+        if self.phase == "fill":  # after the gate's click the list is the one the person sent
+            self.filled.clear()
+        self.tabs_closed += 1
+        said = f"{plain(result.get('message'), 300)} {TAB_REFILL}".strip()
+        return json.dumps({"error": "tab_closed", "message": said})
+
     async def _view(self) -> tuple[str, bool]:
         shot = await self.tools.call("browser_snapshot", {})
         if await self._used(shot):
@@ -740,6 +758,8 @@ class ApplySession:
         if self._code_shown(shot):
             return self._ended()
         text = shot.get("snapshot")
+        if (closed := self._tab_closed(shot)) is not None:
+            return closed, True
         if not shot.get("ok") or not isinstance(text, str):
             return "The page could not be read.", True
         self.url = str(shot.get("url") or "")[:2000]
@@ -837,6 +857,8 @@ class ApplySession:
                 return self._ended()
             if await self._used(done):
                 return USED, True
+            if (closed := self._tab_closed(done)) is not None:
+                return closed, True
             if not done.get("ok"):
                 return "The text did not appear.", True
             return "Done. Read the page again with browser_snapshot.", False
@@ -855,6 +877,8 @@ class ApplySession:
             return self._ended()
         if await self._used(shot):
             return await self._told(USED, True)
+        if (closed := self._tab_closed(shot)) is not None:
+            return await self._told(closed, True)
         data = shot.get("data")
         if not shot.get("ok") or not isinstance(data, str):
             return await self._told("The screenshot could not be taken.", True)
@@ -930,6 +954,8 @@ class ApplySession:
             await self._code_used(name, result)
             said = result.get("error")
             self.lost = str(said) if not result.get("ok") and said in NAVIGATION_LOST else ""
+            if (closed := self._tab_closed(result)) is not None:
+                return closed, True
             if not result.get("ok"):
                 message = plain(result.get("message"), 300)
                 return json.dumps({"error": result.get("error"), "message": message}), True
@@ -937,8 +963,9 @@ class ApplySession:
                 # A25: the site's answer only, never a view of the page the code went into.
                 outcome = _code_outcome(result)
                 return json.dumps({"code": outcome, "message": CODE_OUTCOMES[outcome]}), False
+            closes = self.tabs_closed
             text, error = await self._view()
-            if name in RECORDED or name == "browser_click":
+            if (name in RECORDED or name == "browser_click") and self.tabs_closed == closes:
                 self._record(name, args, page, step)
             if paced:
                 self.last_act = self.monotonic()  # the act and its snapshot returned
@@ -2917,12 +2944,12 @@ _HELD: dict[uuid.UUID, Held] = {}
 
 
 def keep_held(held: Held) -> bool:
-    """Room for one more held session (confirm.HOLDS_MAX, one per person)."""
+    """Room for one more held session (confirm.HOLDS_MAX, the browser's slots): a person's two
+    Review first fills side by side each hold their own slot (B36)."""
     from app.apply import confirm
 
-    user = held.brief.user_id
     with _LOCK:
-        if len(_HELD) >= confirm.HOLDS_MAX or any(h.brief.user_id == user for h in _HELD.values()):
+        if len(_HELD) >= confirm.HOLDS_MAX:
             return False
         _HELD[held.application_id] = held
         return True
