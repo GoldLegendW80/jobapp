@@ -297,15 +297,15 @@ def cancelled_then_reports(
     the agent reports (`submitted` on the posting it read before the loss)."""
 
     async def go(session: applier.ApplySession, message: str) -> applier.Ran:
-        posting = json.loads(message)["posting"]["url"]
-        await session.navigate(posting)
+        await session.navigate(json.loads(message)["posting"]["url"])
         await session.snapshot()
+        read = session.url
         go.said = await session.navigate(FORM)  # type: ignore[attr-defined]
         with factory() as s:
             gate.cancel(s, person.user_id, app_id, AT, reject=False)
             s.commit()
         go.refused = await session.snapshot()  # type: ignore[attr-defined]
-        address = posting if outcome == "submitted" else ""
+        address = read if outcome == "submitted" else ""
         go.done = session.finish(outcome, REPORT, address, sent="no")  # type: ignore[attr-defined]
         return applier.Ran(5, 1)
 
