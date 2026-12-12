@@ -65,6 +65,9 @@ class Site:
     async def _held(self) -> None:
         return None
 
+    async def ask_state(self) -> str:
+        return "back"  # the lease active, nobody holds its input (LeaseTools.ask_state)
+
     async def erase_code(self) -> None:
         self.erased += 1  # A25: the run's end drops a code the person gave
 

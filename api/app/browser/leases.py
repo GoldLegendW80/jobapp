@@ -160,6 +160,9 @@ UPDATE_ATTEMPTS = 5
 # ceiling of the time left that a readback may mirror.
 APPLY_WAITS = frozenset({"captcha", "email_code", "forbidden"})
 APPLY_WAIT_S = 1800
+# The apply agent's leases (browserd's ASK_PURPOSES): each take over is bounded by browserd's own
+# TAKEOVER_WAIT_S and the agent's run by its wall time, never by the earlier take overs (B36).
+OWN_TAKEOVER_BOUND = frozenset({"apply_agent", "apply_review"})
 HOST_MAX = 253  # a DNS name's longest form: the host a sign in waits on, as browserd noted it
 
 # Drops the members whose ticket is gone, then, when ARGV[1] names the head of the first non
@@ -976,7 +979,9 @@ class Leases:
                     # browserd counts this takeover down from TAKEOVER_WAIT_S: it began then.
                     lease.takeover_since = now - (TAKEOVER_WAIT_S - left)
                 # Every takeover of the lease together: what the earlier ones left of the bound.
-                deadline = min(deadline, lease.takeover_since + TAKEOVER_WAIT_S - lease.takeover_s)
+                if lease.purpose not in OWN_TAKEOVER_BOUND:
+                    bound = lease.takeover_since + TAKEOVER_WAIT_S - lease.takeover_s
+                    deadline = min(deadline, bound)
                 lease.wait_person(now, "takeover", "", 0)
                 lease.active_before = float(current.get("active_s") or 0)
                 lease.wait_deadline = deadline
