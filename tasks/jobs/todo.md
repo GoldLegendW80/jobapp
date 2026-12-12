@@ -574,7 +574,7 @@ Found by the production audit of 2026-12-07 (issue [#987](https://github.com/Gol
 
 | Id | Issue | What | Scope | Depends on | Migration | Group |
 |---|---|---|---|---|---|---|
-| J48 | #987 | A JSON text in a script's result is read as JSON (`finder._unwrapped`); a data shaped unit or page text is never a stored title (`_held`, `title_on`, `data_title.shaped`); a reported title given as an object's JSON text stands for its "title" (`finder.reported_title`); the visible pass gives a stored data title its "title" back (`data_title.title_of`) | S | none | none | 1 |
+| J48 | #987 | A JSON text in a script's result is read as JSON (`finder._unwrapped`); a data shaped unit or page text is never a stored title (`_held`, `title_on`, `data_title.shaped`); a reported title given as an object's JSON text stands for its "title" (`finder.reported_title`); the visible pass gives a stored data title its "title" back (`data_title.title_of`), cleaned as a store cleans it (`posting_titles.clean`) | S | none | none | 1 |
 
 Owns: `api/app/jobs/data_title.py`, `api/tests/browser/test_j48_json_titles.py`, `api/tests/jobs/test_j48_data_titles.py`, and in `api/app/browser/finder.py` and `api/app/jobs/visible_pass.py` the lines named above.
 

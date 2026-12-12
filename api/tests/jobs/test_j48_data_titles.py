@@ -9,7 +9,7 @@ import uuid
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.jobs import data_title, scoring, visible_pass
+from app.jobs import data_title, posting_titles, scoring, visible_pass
 from tests.jobs.conftest import new_user
 from tests.jobs.sweep_helpers import search, set_profile
 from tests.jobs.test_j39_pass import CLEAN, SKILLED, add, row_of, walk
@@ -55,6 +55,43 @@ def test_a_stored_data_title_gets_its_title_back_and_its_fit_again(
     assert (after["fit"], after["competencies"]) == (expected.fit, list(expected.competencies))
     for name in ("posting_text", "updated_at", "read_at", "read_attempts", "status", "events"):
         assert after[name] == before[name], name
+
+
+@pytest.mark.parametrize(
+    ("inner", "company", "title", "company_after"),
+    [
+        ("Data Engineer H/F", "Example Robotics", "Data Engineer", "Example Robotics"),
+        ("Data Engineer (CDI)", "Example Robotics", "Data Engineer", "Example Robotics"),
+        (  # no employer stated: the organisation the title ends with is the company
+            "Data Engineer H/F Invented Recruitment Solutions",
+            "Employer not stated",
+            "Data Engineer",
+            "Invented Recruitment Solutions",
+        ),
+        (  # an employer stated: the title keeps what it names
+            "Data Engineer H/F Invented Recruitment Solutions",
+            "Example Robotics",
+            None,
+            "Example Robotics",
+        ),
+    ],
+)
+def test_the_title_given_back_is_cleaned_as_a_store_cleans_it(
+    factory: sessionmaker[Session],
+    person: uuid.UUID,
+    inner: str,
+    company: str,
+    title: str | None,
+    company_after: str | None,
+) -> None:
+    stored = json.dumps({"title": inner, "url": " "}, separators=(",", ":"))
+    job_id = add(factory, person, CLEAN, title=stored, company=company)
+    walk(factory)
+    cleaned = posting_titles.clean(inner, company, None)
+    after = row_of(factory, job_id)
+    assert after["title"] == (title or cleaned.title)
+    assert after["company"] == company_after
+    assert not data_title.shaped(after["title"])
 
 
 def test_a_data_title_with_no_title_is_left_and_counted(

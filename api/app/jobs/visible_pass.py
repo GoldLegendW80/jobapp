@@ -3,7 +3,8 @@ sees it"): their texts become what a store writes now, by the same function
 (app/jobs/visible_text.py), and an Arbeitnow posting stored with its HTML left in is repaired
 (feeds/arbeitnow.py, `repair`: markup removed, never a word), with nobody's click. Jobs J48: a
 title stored as the JSON text of an object (a card of a script's result, #987) becomes that
-object's "title" string (`data_title.title_of`); one with none is left and counted (`data_title`).
+object's "title" string (`data_title.title_of`), cleaned as a store cleans it; one with none is
+left and counted (`data_title`).
 
 The rescore's tick (rescore.py, a cron of the sweeps queue every TICK_SECONDS) gives it SLICE_S
 after the rescores asked for. `step` walks every posting in id order, SCAN_ROWS at a time (a plain
@@ -38,7 +39,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker, undefer
 
-from app.jobs import data_title, scoring, service, signals
+from app.jobs import data_title, posting_titles, scoring, service, signals
 from app.jobs.feeds import arbeitnow
 from app.jobs.models import VISIBLE_COLUMNS, Job, Sweep, SweepStatus, as_stored
 from app.profile.schemas import SearchSection, SkillsSection
@@ -73,7 +74,11 @@ def texts_of(row: Any, left: dict[uuid.UUID, str] | None = None) -> dict[str, An
     if isinstance(row.title, str) and data_title.shaped(row.title):
         title = data_title.title_of(row.title)
         if title is not None:
-            new["title"] = as_stored("title", title)
+            # As the store cleans a title (sweep._read_of), the company it names kept.
+            cleaned = posting_titles.clean(title, row.company, row.location)
+            new["title"] = as_stored("title", cleaned.title)
+            if cleaned.company and posting_titles.stated(row.company) is None:
+                new["company"] = as_stored("company", cleaned.company)
         elif left is not None:
             left[row.id] = "data_title"
     stored = row.posting_text
