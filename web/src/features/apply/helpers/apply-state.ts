@@ -181,6 +181,15 @@ function waitingLine(
   return "Waiting for a browser. Starting in a few seconds, and it can take up to a minute.";
 }
 
+/** Agents A15: the person's Claude credential waits for its usage limit's reset. */
+function limitLine(resumesAt: string): string {
+  const at = new Date(resumesAt);
+  const when = Number.isNaN(at.getTime())
+    ? "when it resets"
+    : `at ${at.toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}, when it resets`;
+  return `Your Claude credential reached its usage limit, so the assistant starts again ${when}. Nothing was sent.`;
+}
+
 /** Apply myself: the person fills and sends the form, the app only records it (A9). */
 const MANUAL_LINES: Record<string, string> = {
   queued: "Opening your browser on the form. It can take up to a minute.",
@@ -236,6 +245,7 @@ export function statusLine(
     return DIRECT_LINES[application.state];
   switch (application.state) {
     case "queued":
+      if (application.resumes_at) return limitLine(application.resumes_at);
       return waitingLine(
         application.needs,
         application.mode,

@@ -232,7 +232,8 @@ function usageView(
 }
 
 /** A run that waits before it starts (agents A13, api app/agents/busy.py): Anthropic refused it
- * as busy before it did anything, or many of the person's runs started on the agents queue in
+ * as busy before it did anything, its credential waits for a usage limit's reset (A15,
+ * app/agents/limits.py), or many of the person's runs started on the agents queue in
  * the last minute. Only a refusal names a try: a run that has not tried yet never reads one. */
 function waitingView(data: Record<string, unknown>): StepView {
   const at = new Date(text(data.at));
@@ -249,6 +250,17 @@ function waitingView(data: Record<string, unknown>): StepView {
       body: {
         kind: "note",
         text: `Anthropic is busy or rate limiting your credential. The app tries again ${when}${count}. Cancel stops it now.`,
+      },
+      tone: "warning",
+    };
+  }
+  if (data.reason === "limit") {
+    return {
+      icon: "status",
+      title: "Usage limit reached",
+      body: {
+        kind: "note",
+        text: `Your Claude credential reached its usage limit, so this run starts ${when}, when the limit resets. Cancel stops it now.`,
       },
       tone: "warning",
     };
