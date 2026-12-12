@@ -151,6 +151,7 @@ def row(index: int, **over: Any) -> dict[str, Any]:
         "culture": 60,
         "strengths": ["Data work close to your recent roles"],
         "gaps": ["Says little about the team"],
+        "permit": None,
     }
     body.update(over)
     return body

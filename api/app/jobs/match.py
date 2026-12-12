@@ -1,9 +1,10 @@
 """The career and culture reading (jobs J38, issue #876; SPEC-jobs.md, "Career and culture"): a
 model reads, in batches, how each posting matches the career and the culture the person's profile
 states, and the app stores that reading on the posting (`jobs.match`, migration 0055) and serves
-it with `scoring.blend`. Nothing reads it to decide yet: the fit, the order of the lists, the
-minimum fit and Full auto stay as they are. The two dimensions and their bands are adapted from
-the evaluation rubric of ai-job-search (MIT, NOTICE).
+it with `scoring.blend`. Nothing reads the scores to decide yet: the fit, the order of the
+lists, the minimum fit and Full auto stay as they are. Its `permit` (jobs J47), the place where
+the posting requires the right to work, is read by code (work_permit.py). The two dimensions and
+their bands are adapted from the evaluation rubric of ai-job-search (MIT, NOTICE).
 
 The agent `jobs_match` (prompts/match.md) runs as the posting reader does (reader.py): `internal`
 (started by the reader's backlog only), bound in code to at most BATCH_MAX postings of one person
@@ -13,9 +14,9 @@ shows the profile's parts (`profile_view`) and each bound posting with the text 
 shown, in parts as the reader's (jobs J43, reader.in_parts: the profile in part 1 only), and
 `submit_ratings` checks and stores its rows (`submit`).
 
-`jobs.match` holds the reading (`career`, `culture`, `strengths`, `gaps`, `rated_at`, and `text`,
-the digest of the text read) and the rating's bookkeeping: `attempts` on the text `tried`, and
-`run`, the run holding the last attempt until its end is settled (`settle`).
+`jobs.match` holds the reading (`career`, `culture`, `strengths`, `gaps`, `permit`, `rated_at`,
+and `text`, the digest of the text read) and the rating's bookkeeping: `attempts` on the text
+`tried`, and `run`, the run holding the last attempt until its end is settled (`settle`).
 
 Which postings (`_ratable`), when and how many (`start`, the turn the reader's backlog gives
 once it starts nothing): SPEC-jobs.md, "Career and culture". Logs carry ids and counts, never a
@@ -40,8 +41,10 @@ from sqlalchemy.orm import Session, sessionmaker, undefer
 
 from app.agents import credentials, definitions, failures, runs
 from app.agents.models import AgentRun, RunStatus
+from app.apply.answers import COUNTRIES
 from app.config import get_settings
 from app.jobs import assess, criteria_badge, reader, service
+from app.jobs import signals as texts
 from app.jobs.models import Job, Sweep, SweepStatus
 from app.profile import fit_summary
 from app.profile.models import Profile
@@ -79,6 +82,10 @@ WORDS = "a strength or a gap is empty, too long or holds a character that is not
 BUSY = "the posting is being changed"
 GONE = "the posting no longer exists"
 CHANGED = "the posting's text changed since this run began"
+PERMIT = (
+    "the permit's place is not one of the list, or its quote is not in the posting's text or does"
+    " not name that place alone"
+)
 
 
 class MatchInput(BaseModel):
@@ -317,14 +324,24 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class Permit(_Strict):
+    """Jobs J47: the place where the posting requires the right to work, and the posting's own
+    words that require it (app/jobs/work_permit.py)."""
+
+    place: str = Field(min_length=1, max_length=60)
+    quote: str = Field(min_length=1, max_length=reader.QUOTE_MAX)
+
+
 class Row(_Strict):
-    """One posting's rating, as submit_ratings takes it."""
+    """One posting's rating, as submit_ratings takes it. `permit` is required, null when the
+    posting requires no right to work in a place."""
 
     index: int = Field(ge=0, lt=BATCH_MAX)
     career: int = Field(ge=0, le=100)
     culture: int = Field(ge=0, le=100)
     strengths: list[str] = Field(min_length=1, max_length=POINTS_MAX)
     gaps: list[str] = Field(min_length=1, max_length=POINTS_MAX)
+    permit: Permit | None
 
 
 class Submission(_Strict):
@@ -353,8 +370,22 @@ SUBMIT_SCHEMA: dict[str, Any] = {
                     "culture": _SCORE,
                     "strengths": _POINTS,
                     "gaps": _POINTS,
+                    "permit": {
+                        "anyOf": [
+                            {"type": "null"},
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "place": {"type": "string", "enum": sorted(COUNTRIES)},
+                                    "quote": {"type": "string", "maxLength": reader.QUOTE_MAX},
+                                },
+                                "required": ["place", "quote"],
+                                "additionalProperties": False,
+                            },
+                        ]
+                    },
                 },
-                "required": ["index", "career", "culture", "strengths", "gaps"],
+                "required": ["index", "career", "culture", "strengths", "gaps", "permit"],
                 "additionalProperties": False,
             },
         }
@@ -479,6 +510,9 @@ def _store(
             return GONE
         if reader._digest(job.posting_text or "") != digest:
             return CHANGED
+        permit = row.permit
+        if permit is not None and not permit_in(permit, job.posting_text or ""):
+            return PERMIT
         held = dict(job.match) if isinstance(job.match, Mapping) else {}
         held.update(
             career=row.career,
@@ -487,6 +521,7 @@ def _store(
             gaps=gaps,
             rated_at=now.isoformat(),
             text=digest,
+            permit=permit.model_dump() if permit is not None else None,
         )
         db.execute(
             sa.update(Job)
@@ -507,6 +542,19 @@ class Reading(BaseModel):
     gaps: list[str] = Field(max_length=POINTS_MAX)
     rated_at: datetime
     text: str
+    permit: Permit | None = None  # None too on a reading stored before jobs J47
+
+
+def permit_in(permit: Permit, text: str) -> bool:
+    """Whether the permit names a place of the list, and its quote is one line of the posting's
+    own words that names that place and no other (`signals.place_of`)."""
+    line = reader._line(permit.quote, reader.QUOTE_MAX)
+    return (
+        permit.place in COUNTRIES
+        and line is not None
+        and reader.quoted(line, reader._words(text))
+        and texts.place_of(line) == permit.place
+    )
 
 
 def reading(stored: Any) -> Reading | None:
