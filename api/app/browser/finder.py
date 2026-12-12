@@ -1082,14 +1082,15 @@ def _written(given: str, link: str, code: str) -> bool:
 
 def _json_text(text: str) -> Any:
     """J48: the JSON a text of a script's result holds, None when it holds none: the text of an
-    object or a list (`JSON.stringify(cards)`), else its lines, each one that is read so
-    (`cards.map(c => JSON.stringify(c)).join("\\n")`, a cut last line kept as a line)."""
-    if data_title.shaped(text):
+    object, a list or a string (`JSON.stringify(cards)`, stringified again), else its lines,
+    each one that is read so (`cards.map(c => JSON.stringify(c)).join("\\n")`, a cut last line
+    kept as a line)."""
+    if data_title.shaped(text) or text.lstrip().startswith('"'):
         try:
             value = json.loads(text)
         except (ValueError, RecursionError):
             value = None
-        if isinstance(value, list | dict):
+        if isinstance(value, list | dict | str):
             return value
     if "\n" not in text:
         return None
@@ -1108,11 +1109,12 @@ def _unwrapped(value: Any) -> Any:
         box, depth = stack.pop()
         for key in range(len(box)) if isinstance(box, list) else list(box):
             one, level = box[key], depth  # type: ignore[index]
-            if isinstance(one, str) and depth < DECODED_MAX:
+            while isinstance(one, str) and level < DECODED_MAX:
                 found = _json_text(one)
-                if found is not None:
-                    box[key] = one = found  # type: ignore[index]
-                    level = depth + 1
+                if found is None:
+                    break
+                box[key] = one = found  # type: ignore[index]
+                level += 1
             if isinstance(one, list | dict):
                 stack.append((one, level))
     return holder[0]
@@ -1126,7 +1128,8 @@ def _script_cards(url: str, raw: object, code: str) -> list[tuple[str, str, Unit
     writes is no card's word, and an address it writes (`_written`) no card. B31: on a board's
     page (BOARDS), an object giving a posting id in a field the board names (`_item_ids`) is
     also the card of the board's own address of that posting, unless its code writes the id.
-    Pure; linear in the result."""
+    J48: the JSON texts in it are read as JSON first (`_unwrapped`). Pure; linear in the result
+    for each of DECODED_MAX levels."""
     text = raw if isinstance(raw, str) else ""
     try:
         value: Any = json.loads(text)
