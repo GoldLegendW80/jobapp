@@ -130,6 +130,29 @@ def test_a_snapshot_answering_tab_closed_gives_the_agent_browserds_sentence() ->
     assert asyncio.run(session.navigate("https://jobs.example.org/jobs/42"))[1] is False
 
 
+def test_a_tab_closed_after_the_gates_click_keeps_the_list_the_person_sent() -> None:
+    site = CrashSite()
+    session = applier.ApplySession(
+        tools=site,
+        capability=None,
+        stop=Stop(),
+        arm=None,  # type: ignore[arg-type]
+        review=True,
+        draw=lambda low, high: 0.0,
+    )
+    asyncio.run(fill_both_steps(session, "https://jobs.example.org/jobs/42"))
+    sent = [dict(entry) for entry in session.filled]
+    assert sent
+    session.phase = "confirm"  # the gate clicked: the page is only read from here
+    site.crash()
+    text, error = asyncio.run(session.snapshot())
+    assert error is True
+    assert json.loads(text)["error"] == "tab_closed"
+    assert (session.page, session.url, session.title) == ("", "", "")
+    assert session.filled == sent
+    assert session.must_read is False
+
+
 @pytest.mark.parametrize("crash_on", ["snapshot", "act"])
 def test_apply_ready_after_tab_closed_is_refused_and_nothing_waits(
     db: Session, factory: sessionmaker[Session], person_a: Person, crash_on: str
