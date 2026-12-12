@@ -949,8 +949,9 @@ async def guard_memory(
     owner: Any = None,
     closed_before: bool = False,
 ) -> bool:
-    """Closes the newest tab when the container is past `pct` % of its limit (a blank tab is
-    opened first when it was the only one). True when a tab was closed. `owner(context)` names
+    """Closes the newest tab, a website search's first (`_victim`), when the container is past
+    `pct` % of its limit (a blank tab is opened first when it was the only one). True when a
+    tab was closed. `owner(context)` names
     the (purpose, slot) of the lease whose tab it is: its event names that lease alone, and
     the warning line counts it for `ops/remote.sh logs-browser` (`rule=tab_closed_memory`), as
     at the sample after a close (`closed_before`, B35) `rule=memory_freed_by_close` or
@@ -969,10 +970,7 @@ async def guard_memory(
     pages = [(context, page) for context in browser.contexts for page in context.pages]
     if not pages:
         return False
-    context, victim = pages[-1]
-    whose = None
-    with contextlib.suppress(Exception):
-        whose = owner(context) if owner is not None else None
+    context, victim, whose = _victim(pages, owner)
     if len(pages) == 1:
         await context.new_page()
     used_mib = figures[0] >> 20
@@ -991,6 +989,29 @@ async def guard_memory(
     if sample:
         _memory_log({**sample, "phase": "guard_close", "pct": pct, **named}, logging.WARNING)
     return True
+
+
+def _victim(pages: list[tuple[Any, Any]], owner: Any) -> tuple[Any, Any, Any]:
+    """The tab the guard closes: the newest of a website search's (a `sweep` lease opens its tab
+    again, B29), else the newest of all (B36: an application's tab only when no search's is
+    open). A blank tab (B29's reopened one) frees nothing: it goes only when every tab is blank.
+    With its owner, (purpose, slot), or None when `owner` cannot name it."""
+    owned = []
+    for context, page in pages:
+        whose = None
+        with contextlib.suppress(Exception):
+            whose = owner(context) if owner is not None else None
+        owned.append((context, page, whose))
+    loaded = [item for item in owned if not _blank(item[1])] or owned
+    searches = [item for item in loaded if item[2] is not None and item[2][0] == "sweep"]
+    return (searches or loaded)[-1]
+
+
+def _blank(page: Any) -> bool:
+    url = ""
+    with contextlib.suppress(Exception):
+        url = str(page.url or "")
+    return url in ("", "about:blank")
 
 
 def stop_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> None:

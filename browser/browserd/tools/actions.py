@@ -261,6 +261,23 @@ LEAN_KINDS = frozenset({"image", "media", "font"})
 # a new document; `_watch` reads none of them.
 NO_BODIES = {"maxTotalBufferSize": 0, "maxResourceBufferSize": 0}
 TAB_CLOSED_MESSAGE = "The tab was closed and opened again blank: navigate to a page again."
+# B36: the apply agent's own words, by the reason code knows (`Tab._why_closed`).
+AGENT_CLOSED = {
+    "crash": "The tab crashed",
+    "memory": "The tab was closed because the browser ran short of memory",
+    "other": "The tab was closed",
+}
+AGENT_CLOSED_NEXT = (
+    ", and a blank tab opened in its place: list the other tabs with browser_tabs or open the "
+    "page again with browser_navigate, and read it before any act, as a send may have gone."
+)
+
+
+def closed_message(tab: "Tab") -> str:
+    if not tab.agent:
+        return TAB_CLOSED_MESSAGE
+    reason = str((tab.told or {}).get("reason") or "other")
+    return AGENT_CLOSED.get(reason, AGENT_CLOSED["other"]) + AGENT_CLOSED_NEXT
 
 
 @dataclass
@@ -469,6 +486,11 @@ class Tab:
     def _crashed(self, page: Any) -> None:
         self.state.crashed = page
 
+    def _watch_crash(self, page: Any) -> None:
+        """B36: a crash of the apply agent's tab is noted, so its next call opens it again."""
+        with contextlib.suppress(Exception):
+            page.on("crash", self._crashed)
+
     async def _lean_route(self, route: Any, request: Any) -> None:
         """B29: after a close for memory, no image, media or font of the context loads; every
         other request falls back to the route of the line, registered before it. While the
@@ -494,27 +516,34 @@ class Tab:
             used = None
         return ("memory", used) if used is not None else ("other", None)
 
-    async def _reopen(self, closed: Any) -> Any:
+    async def _reopen(self, closed: Any, context: Any) -> Any:
         """B29: the discovery's tab was closed (the memory guard, a crash, anything else). A
         blank page of the lease's own context takes its place, as a person opens a new tab: the
         context's route of the line, its redirect and page listeners hold it as they held the
         first page, and `_watch` bypasses its service workers. After a close for memory the
         context loads no image, media or font (`_lean_route`). A step that fails ends the
-        discovery, as a failed start does."""
+        discovery, as a failed start does. B36: the apply agent's tab the same way, in the
+        lease's home context with its guard, its images kept; a step that fails is the call's
+        page error, and the lease goes on."""
         reason, used_mib = self._why_closed(closed)
-        context = self.state.native_context
         if not closed.is_closed():
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(self.close_page(closed), ACTION_S)
         try:
             async with asyncio.timeout(ACTION_S):
-                if reason == "memory" and not self.state.lean:
+                lean = reason == "memory" and self.state.discovery
+                if lean and not self.state.lean:
                     await context.route("**/*", self._lean_route)
                     self.state.lean = True
                 blank = [p for p in context.pages if p.url == ABOUT_BLANK and not p.is_closed()]
                 page = blank[0] if blank else await context.new_page()
-                await self._watch(page)
+                if self.state.discovery:
+                    await self._watch(page)
+                else:
+                    self._watch_crash(page)
         except Exception as exc:
+            if not self.state.discovery:
+                raise
             await self.close_discovery()
             raise UnsupportedDiscovery from exc
         self.state.page = self.state.reopened = page
@@ -683,6 +712,8 @@ class Tab:
             context.on("request", self._hop)
             hosts, tag = self.hosts, self.lease_tag
             if self.agent:  # A19: a tab of any public address stays, at most TABS_MAX
+                for tab in context.pages:
+                    self._watch_crash(tab)
                 context.on("page", lambda tab: asyncio.ensure_future(self.agent_page(tab)))
             else:
                 context.on(
@@ -725,6 +756,7 @@ class Tab:
     async def agent_page(self, page: Any) -> None:
         """A19: a tab the page opened on the agent's lease stays (a posting's Apply often opens
         one), closed past TABS_MAX; one off a public address is closed as settle() closes it."""
+        self._watch_crash(page)
         with contextlib.suppress(Exception):
             if len(page.context.pages) > discovery.TABS_MAX:
                 await asyncio.wait_for(page.close(), ACTION_S)
@@ -737,15 +769,16 @@ class Tab:
         """The page the call acts on. A discovery's tab that was closed is opened again blank
         (B29, `_reopen`) and the call answers `tab_closed`; so does every later call while that
         blank page is current, but a navigation (`blank_ok`). The tab tools (`tabs`) act all the
-        same, so the app can give the agent its tab back; their answer names the close too."""
+        same, so the app can give the agent its tab back; their answer names the close too. The
+        apply agent's tab that crashed or was closed goes the same way (B36)."""
         context = await self.guard()
         current = self.state.page
-        if self.state.discovery:
+        if self.state.discovery or (self.agent and current is not None):
             if current is None:
                 raise UnsupportedDiscovery
             fresh = current.is_closed() or current is self.state.crashed
             if fresh:
-                current = await self._reopen(current)
+                current = await self._reopen(current, context)
             reopened = self.state.reopened
             if reopened is not None and (reopened.is_closed() or reopened.url != ABOUT_BLANK):
                 self.state.reopened = self.state.closed = None
@@ -975,7 +1008,7 @@ async def _run(
             )
         except TabClosed:
             return {
-                **failure("tab_closed", TAB_CLOSED_MESSAGE),
+                **failure("tab_closed", closed_message(tab)),
                 "url": ABOUT_BLANK,
                 "tab_closed": dict(tab.told or {}),
             }

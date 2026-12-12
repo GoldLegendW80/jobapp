@@ -74,6 +74,9 @@ class Wizard:
     async def _tool(self, lease_id: str, token: str, name: str, args: Any, cap: Any) -> Any:
         raise BrowserError("bad_capability")  # the agent's session never holds it here
 
+    async def ask_state(self) -> str:
+        return "back"  # the lease active, nobody holds its input (LeaseTools.ask_state)
+
     async def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         args = args or {}
         ref = args.get("ref")

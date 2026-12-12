@@ -478,7 +478,7 @@ def test_no_room_for_a_hold_ends_the_run_and_sends_nothing(
     assert site.submissions == []
 
 
-def test_holds_are_bounded_and_one_per_person() -> None:
+def test_holds_are_bounded_by_the_browsers_slots() -> None:
     def held(user: uuid.UUID) -> applier.Held:
         brief = applier.Brief(user, uuid.uuid4(), "")
         return applier.Held(None, None, brief, brief.application_id, None, applier.Ran(), "l")  # type: ignore[arg-type]
@@ -487,11 +487,10 @@ def test_holds_are_bounded_and_one_per_person() -> None:
     one = held(first)
     try:
         assert applier.keep_held(one)
-        assert not applier.keep_held(held(first))  # one per person
-        two = held(second)
-        assert applier.keep_held(two)
+        assert applier.keep_held(held(first))  # B36: a person's second slot is held too
         assert len(applier._HELD) == confirm.HOLDS_MAX
-        assert not applier.keep_held(held(uuid.uuid4()))  # the bound
+        assert not applier.keep_held(held(second))  # the bound
+        assert not applier.keep_held(held(uuid.uuid4()))
     finally:
         applier._HELD.clear()
 
