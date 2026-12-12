@@ -53,9 +53,11 @@ def _submit_ratings(scope: app_tools.Scope) -> SdkMcpTool[Any]:
     @tool(
         match.SUBMIT,
         "Submit the ratings of the batch's postings, each once: its index, career and culture "
-        "(0 to 100), one to three strengths and one to three gaps of a few words each. Each row "
-        "is checked alone; the answer says which were stored, which were dropped and why, and "
-        "which postings are left.",
+        "(0 to 100), one to three strengths and one to three gaps of a few words each, and permit: "
+        "null, or the place (one of the listed names) where the posting requires the right to "
+        "work, with a quote of the posting's own words that names it. Each row is checked "
+        "alone; the answer says which were stored, which were dropped and why, and which "
+        "postings are left.",
         match.SUBMIT_SCHEMA,
     )
     async def submit_ratings(args: dict[str, Any]) -> dict[str, Any]:

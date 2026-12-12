@@ -317,6 +317,16 @@ ENDS = {
     CODE_SHOWN: "Stop now: the code the person gave showed again, so this browser takes no more "
     "calls in this run.",
 }
+# A42: the stops that end the browser or the wait, not the application: apply_done still records
+# the agent's report after one (browserd's codes, and an ask nobody answered in time).
+REPORTED_AFTER = frozenset({
+    "lease_ended", "unavailable", "refused", "busy", "waiting_person", PERSON_LATE,
+})  # fmt: skip
+REPORT_STILL = "Call apply_done once with what you saw (the browser takes no more calls)."
+AFTER_A_STOP_UNREAD = (
+    "Refused: no page can be read after the stop and this run read no confirmation page. "
+    "Call apply_done with outcome failed and sent unsure."
+)
 REVIEW_SUBMIT = (
     "Refused: this control may send the application, which only the person's Confirm does. "
     "When every field and every step before it is filled, call apply_ready with this ref. "
@@ -689,7 +699,10 @@ class ApplySession:
     code_waits: bool = False
 
     def _ended(self) -> tuple[str, bool]:
-        return ENDS.get(self.stopped, "Stop now: the run ended."), True
+        said = ENDS.get(self.stopped, "Stop now: the run ended.")
+        if self.stopped in REPORTED_AFTER and self.done is None:
+            said = f"{said} {REPORT_STILL}"
+        return said, True
 
     async def _pace(self) -> bool:
         """At least a draw of PACE_S after the end of the previous act (the owner's pacing); True
@@ -740,8 +753,9 @@ class ApplySession:
         return json.dumps(view, ensure_ascii=False), False
 
     async def _gone(self) -> bool:
-        """The person cancelled the application (or it moved): the run ends at this call."""
-        if self.alive is not None and not await self.alive():
+        """The person cancelled the application (or it moved): the run ends at this call. An
+        earlier stop is kept: a wait nobody answered moves the application itself (A42)."""
+        if not self.stopped and self.alive is not None and not await self.alive():
             self.stopped = "superseded"
         return bool(self.stopped)
 
@@ -1047,6 +1061,8 @@ class ApplySession:
         reported = self.done is not None and self.done[0] in ("failed", "posting_closed")
         if not (self.armed and reported and self.sent == "no") or self.sent_seen or self.review:
             return
+        if self.stopped:  # A42: `sent_nothing` reads no report made after a stop
+            return
         try:
             answer = await self.tools.call("browser_tabs", {"action": "list"})
         except Exception as exc:
@@ -1249,8 +1265,9 @@ class ApplySession:
         sent: object = None,
     ) -> tuple[str, bool]:
         """apply_done: submitted only on a page this run read; else failed or posting_closed,
-        with `sent` saying whether a control that sends the application was clicked."""
-        if self.stopped:
+        with `sent` saying whether a control that sends the application was clicked. Recorded
+        after a stop of REPORTED_AFTER too (A42); any other stop is itself the outcome."""
+        if self.stopped and self.stopped not in REPORTED_AFTER:
             return self._ended()  # a stop (the emergency stop, apply_ready) is the outcome
         if self.done is not None:
             return "Already reported.", True
@@ -1258,6 +1275,8 @@ class ApplySession:
         if outcome == "submitted":
             address = confirmation if isinstance(confirmation, str) else ""
             if address not in (self.read_since_submit if self.armed else self.read):
+                if self.stopped:
+                    return AFTER_A_STOP_UNREAD, True
                 return (
                     "Refused: read the confirmation page with browser_snapshot, then report "
                     "its address as confirmation_url.",
@@ -1876,7 +1895,7 @@ def finish(
         return gate.stopped_by_person(db, application, now)
     if session.review:
         return _finish_review(db, application, session, ran, now)
-    outcome = session.done[0] if session.done and not session.stopped else None
+    outcome = reported(session)
     if application.state is State.submitting and sent_nothing(session, outcome):
         states.move(application, State.filling, now, sent_nothing=True)
         run._event(db, application, SENT_NOTHING_EVENT, now)
@@ -1919,13 +1938,23 @@ def finish(
     return run._end(db, application, State.failed, code, now).value
 
 
+def reported(session: ApplySession) -> str | None:
+    """The outcome apply_done recorded, None when it recorded none or a stop the run made itself
+    is the outcome; after a lost browser or an ask nobody answered it counts (A42)."""
+    if session.done is None or (session.stopped and session.stopped not in REPORTED_AFTER):
+        return None
+    return session.done[0]
+
+
 def sent_nothing(session: ApplySession, outcome: str | None) -> bool:
     """A35: One click Apply's run armed the send, yet its lease sent nothing since the arm's act
     (browserd's `sent`, on every act with the capability and on the read at the run's end), and
     the agent reported failed or a closed posting with no send clicked: the run ends as a run
-    that never armed ends. Any other end after the arm stays a possible send."""
+    that never armed ends. Any other end after the arm stays a possible send, a report made
+    after a stop (A42) among them."""
     return (
         session.armed
+        and not session.stopped
         and not session.review
         and session.nothing_sent
         and not session.sent_seen
@@ -1961,7 +1990,7 @@ def _finish_review(
     (`before_a_wall`, A34); `failed` otherwise."""
     from app.apply import confirm, run, submit
 
-    outcome = session.done[0] if session.done and not session.stopped else None
+    outcome = reported(session)
     run._event(db, application, "agent_done", now, outcome=outcome, code=session.stopped or None,
                sent=session.sent or None)  # fmt: skip
     if application.state is State.submitting:
@@ -2005,12 +2034,14 @@ def before_a_wall(session: ApplySession, outcome: str | None) -> bool:
     (`step_named` False), and the agent reported failed or closed with no send clicked. A site
     that sends on a step with nothing typed holds the person's profile, so it does not ask who
     they are after it. Any other end after a traced step act stays maybe sent
-    (tasks/apply/todo.md, A34's table). A step act known from the events only is never cleared
-    here: `prepare` refuses that run (`already_run`, `_clicked_before`)."""
+    (tasks/apply/todo.md, A34's table), a report made after a stop (A42) among them. A step
+    act known from the events only is never cleared here: `prepare` refuses that run
+    (`already_run`, `_clicked_before`)."""
     return (
         session.step_sent
         and session.walled
         and not session.step_named
+        and not session.stopped
         and outcome in ("failed", "posting_closed")
         and session.sent == "no"
     )
@@ -2111,8 +2142,8 @@ def sent_before_confirm(db: Session, application: Application, now: datetime) ->
 
 
 def confirmed(session: ApplySession) -> bool:
-    """The agent reported the site's confirmation on a page this run read: apply_done records it
-    only before any stop, so the form was sent whatever stopped the run after."""
+    """The agent reported the site's confirmation on a page this run read before any stop (no
+    page is read after one), so the form was sent whatever stopped the run after."""
     return session.done is not None and session.done[0] == "submitted"
 
 

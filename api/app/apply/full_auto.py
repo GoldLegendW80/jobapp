@@ -96,6 +96,10 @@ SENTENCES = {
     "outside_criteria": (
         "This posting is outside the criteria of your search, so it waits for you."
     ),
+    "work_permit": (
+        "This posting asks for a right to work your profile does not say you have, and offers no"
+        " sponsorship, so it waits for you."
+    ),
     "unsupported_source": "Full auto does not apply on this site yet, so it waits for you.",
     "company_site_unverified": (
         "The LinkedIn posting links to a site the app cannot match to its company, so it waits"
@@ -148,6 +152,14 @@ def mode_of_like(
     if found is None:
         return Mode.full_auto, None
     return Mode.review, "rules_unreadable" if rules is None else "never_apply_text"
+
+
+def lacks_permit(db: Session, user_id: uuid.UUID, posting: Job) -> bool:
+    """Jobs J47: the posting requires a right to work the profile does not say the person has,
+    and offers no sponsorship (app/jobs/work_permit.py)."""
+    from app.jobs import notices, work_permit
+
+    return work_permit.of_job(posting, notices.person_of(db, user_id)) is not None
 
 
 def settings_in_force(values: caps.Values) -> dict[str, Any]:
@@ -260,6 +272,8 @@ def checks(
         return "below_min_fit"
     if posting.outside_criteria:  # jobs J30: a posting kept with a badge
         return "outside_criteria"
+    if lacks_permit(db, application.user_id, posting):
+        return "work_permit"
     answers = list(
         db.scalars(
             sa.select(ApplicationAnswer).where(

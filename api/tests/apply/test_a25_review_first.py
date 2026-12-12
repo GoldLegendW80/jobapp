@@ -161,7 +161,7 @@ def test_nobody_in_time_after_a_traced_step_act_is_submit_unknown(
     app_id = ticked(db, person_a)
     site, script = AskStep(), review_asking(step_first=True)
     assert go_apply(svc(factory, site, script), app_id) == State.submit_unknown.value
-    assert script.said == (applier.ENDS[applier.PERSON_LATE], True)
+    assert script.said == (f"{applier.ENDS[applier.PERSON_LATE]} {applier.REPORT_STILL}", True)
     found = application(db, app_id)
     assert (found.state, found.error_code, found.needs) == (
         State.submit_unknown,
