@@ -11,6 +11,8 @@ import type {
   Approval,
   ApprovalDocument,
 } from "../api/apply-api";
+import { usageLimitLine } from "@/lib/wording";
+
 import { waitStatusLine } from "./agent-wait";
 
 export const APPLY_POLL_MS = 1500;
@@ -181,6 +183,11 @@ function waitingLine(
   return "Waiting for a browser. Starting in a few seconds, and it can take up to a minute.";
 }
 
+/** Agents A15: the person's Claude credential waits for its usage limit's reset. */
+function limitLine(resumesAt: string): string {
+  return `${usageLimitLine(resumesAt)} Nothing was sent.`;
+}
+
 /** Apply myself: the person fills and sends the form, the app only records it (A9). */
 const MANUAL_LINES: Record<string, string> = {
   queued: "Opening your browser on the form. It can take up to a minute.",
@@ -236,6 +243,7 @@ export function statusLine(
     return DIRECT_LINES[application.state];
   switch (application.state) {
     case "queued":
+      if (application.resumes_at) return limitLine(application.resumes_at);
       return waitingLine(
         application.needs,
         application.mode,

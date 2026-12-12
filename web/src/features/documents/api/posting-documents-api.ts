@@ -15,6 +15,8 @@ export const generationBriefSchema = z.object({
   wait_reason: waitReasonSchema.nullable(),
   /** Only on a failed one: a code of the api's fixed list. */
   error: z.string().nullable().optional(),
+  /** Agents A15: its writer waits for the credential's usage limit to reset, until then. */
+  resumes_at: z.string().nullable().optional(),
 });
 export type GenerationBrief = z.infer<typeof generationBriefSchema>;
 

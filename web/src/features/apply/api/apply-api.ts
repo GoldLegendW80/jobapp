@@ -32,6 +32,8 @@ export const applicationSchema = z.object({
   // A37: a Review first application left on `submit_not_designated` with nothing filled: the api
   // offers "Let the assistant apply" (api apply/assistant.py), and the page asks nothing else.
   offers_assistant: z.boolean().optional(),
+  // Agents A15: a queued application whose credential waits for its usage limit's reset.
+  resumes_at: z.string().nullable().optional(),
 });
 export type Application = z.infer<typeof applicationSchema>;
 

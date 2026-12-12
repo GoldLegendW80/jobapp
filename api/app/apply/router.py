@@ -46,6 +46,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.agents import limits
 from app.apply import (
     assistant,
     caps,
@@ -125,6 +126,9 @@ class ApplicationOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     submitted_at: datetime | None
+    # Agents A15: a queued application whose person's credential waits for the reset of its
+    # Claude session or spend limit starts again then (`resumes_at`, limits.held_until).
+    resumes_at: datetime | None = None
 
 
 class QuestionOut(BaseModel):
@@ -248,6 +252,14 @@ def _busy(db: Session) -> JSONResponse:
     return JSONResponse(status_code=409, content=out.model_dump(mode="json"), headers=NO_STORE)
 
 
+def resumes_at(db: Session, application: Application, now: datetime) -> datetime | None:
+    """Agents A15: when a queued application's fills start again after its person's credential
+    hit a usage limit; None when it is not queued or nothing holds it."""
+    if application.state is not State.queued:
+        return None
+    return limits.held_until(db, application.user_id, now)
+
+
 def _out(application: Application) -> dict[str, Any]:
     return ApplicationOut.model_validate(application).model_dump()
 
@@ -339,7 +351,7 @@ def read_application(
     held = application.state is State.held
     doubt = send_doubt.doubt_of(db, application)
     return ApplicationDetail(
-        **_out(application),
+        **{**_out(application), "resumes_at": resumes_at(db, application, deps.clock(request))},
         events=[EventOut.model_validate(e) for e in timeline],
         question=_question(db, application),
         chat=[ChatOut.model_validate(line) for line in _chat(db, application)],
