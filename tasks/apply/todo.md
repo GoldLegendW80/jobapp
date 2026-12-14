@@ -572,3 +572,44 @@ origin frame never open; without it both open.
 - Not decidable from the code: whether the board's buttons open their form this way. What
   decides it: the live view right after the agent's click on the board (Chromium's blocked pop
   up icon in the address bar, before this change), or a run on the posting after it.
+
+## A47: the apply agent follows the tab an apply button opens (issue #1013)
+
+Owner, 2026-12-14: "lorsque pour postuler ça ouvre une nouvelle tab, l'agent ne le comprend pas
+et attend une action de ma part, pourquoi ?" Refs #989. Branch `apply/A47-follow-new-tab`.
+
+Cause, from the code of main (76966d22) and reproduced on fakes (test_a47_follow_tab in
+tests/browser, run on main's actions.py: no `tab_opened`, the snapshot reads the posting):
+- browserd's tools act on `State.page`, the tab the agent last navigated or selected. A tab the
+  page opens is kept (`Tab.agent_page`) and watched for sends, but never selected.
+- The click's answer is `_here`: the posting tab's address and title; reaching that tab
+  (`Tab.page`) brings it back to the front, so the live view showed the posting again right
+  after the click, the form's tab behind it.
+- The session's snapshot after the act (`ApplySession._view`) read the posting tab again. The
+  agent's whole answer to its click was the posting, unchanged, with no word of a tab: to the
+  model, an Apply that did nothing. The prompt's A45 line then has it wait, click again or look
+  for a dialog, and a model that finds nothing asks the person (`apply_ask_person`), the wait the
+  owner saw. No guard refused `browser_tabs` (`must_read` is set only after the person used the
+  browser; `_tab_closed` never sets it).
+- Not read: the production run's steps (no access to production from the builder's machine).
+
+- Done: browserd selects the tab itself (`actions.follow`): a tab a page opened on an
+  `apply_agent` or `apply_review` lease while no person held its input (`State.opened`, with
+  the lease's input epoch then) becomes `State.page` and comes to the front, after an act of
+  `AGENT_ACTS` the page answered (`browser_type_code` aside) or before a `browser_snapshot` or
+  `browser_wait_for`, never before an act; the answer carries `tab_opened` `{url, title}`.
+  Dropped: one opened during a take over or before one, one closed meanwhile, and any after the
+  agent's own `browser_tabs`, `browser_navigate`, back or forward. Other leases are unchanged.
+- Done: the session says it in the view the agent reads, once ("The click opened a new tab, now
+  selected: <title>, <url>. browser_tabs with action list shows the other tabs, and select goes
+  back."; "The page opened a new tab" when a read followed it; the wait's answer too), the title
+  and address as one plain line; the view is the new tab's page, so what is filled there is
+  listed with its labels.
+- Done: the prompt's new tab line says the app selects it and how to go back.
+- Done: invented pages tests/ats_forms/a47/ (target=_blank, window.open in the click, a link to
+  another host) and test_a47_native.py: the click or the read after it follows, the form is
+  typed into, nothing is sent until its Send, which `sent` sees; the first tab one select away.
+- Unchanged: send detection (A35's watch covers every tab of the context), B36's closed tab (a
+  followed tab its page closes is told as any closed tab), hard rule 4 (a switch acts on no page).
+- Open point: a tab a page opens by itself long after the act (an advert) is followed at the
+  agent's next read as well; it is told, and `browser_tabs` select goes back.
