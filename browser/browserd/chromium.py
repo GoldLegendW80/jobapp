@@ -413,6 +413,44 @@ def cookie_marks(cookies: list[dict], salt: bytes) -> dict[CookieKey, bytes]:
     return marks
 
 
+StorageKey = tuple[str, str]
+
+
+def storage_marks(origins: list[dict], salt: bytes) -> dict[StorageKey, bytes]:
+    """Each local storage item of a storage state's `origins` by (origin, name), with a digest
+    of its value keyed as cookie_marks' are: no value kept, none logged."""
+    marks: dict[StorageKey, bytes] = {}
+    for entry in origins:
+        origin = str(entry.get("origin", ""))
+        for item in entry.get("localStorage") or []:
+            seen = repr(item.get("value")).encode()
+            digest = hashlib.blake2b(seen, key=salt, digest_size=16).digest()
+            marks[(origin, str(item.get("name", "")))] = digest
+    return marks
+
+
+@dataclass
+class Copied:
+    """What a joined lease's context was given (B38): the marks of its cookies and of the
+    persisted context's at the join, and of the local storage of the storage state copied, the
+    same for both contexts then (empty when the copy failed)."""
+
+    joined: dict[CookieKey, bytes]
+    persisted_at: dict[CookieKey, bytes]
+    stored: dict[StorageKey, bytes]
+
+
+class TabsFullError(Exception):
+    """The persisted context holds TABS_MAX tabs: no tab of its own to write local storage."""
+
+
+async def _empty_document(route: Any) -> None:
+    await route.fulfill(status=200, content_type="text/html", body="<html></html>")
+
+
+WRITE_STORAGE = "items => { for (const [name, value] of items) localStorage.setItem(name, value); }"
+
+
 class Chromium:
     """One Chromium process for one lease, with its Playwright connection."""
 
@@ -442,9 +480,8 @@ class Chromium:
         # The (purpose, slot) of each lease that joined, so the memory guard names whose tab it
         # closed (B29); the lease that started this Chromium is `request`'s.
         self._leases: dict[str, tuple[str, int]] = {}
-        # Per joined lease, the marks (cookie_marks) of its context's cookies and of the
-        # persisted context's when it was made: `end_slot` gives back only what it changed.
-        self._copied: dict[str, tuple[dict[CookieKey, bytes], dict[CookieKey, bytes]]] = {}
+        # Per joined lease, what its context was given: `end_slot` gives back only what it changed.
+        self._copied: dict[str, Copied] = {}
         self._salt = secrets.token_bytes(16)
         self._persisted: Any = None
 
@@ -568,10 +605,11 @@ class Chromium:
         """The context a lease's tabs live in. The lease that started this Chromium: the
         person's own persisted context, as with one browser. A lease that joined: a context of
         its own, made on its first use with the person's cookies, so its window, its routes and
-        its tabs are its own; its cookies go back to the profile at its end (`end_slot`). Its
-        local storage is the persisted context's storage state: of every origin this Chromium
-        opened since it started, read and written by Playwright's own hidden page whose requests
-        it answers itself (SPEC-browser "Two browsers at once" names what it leaves out)."""
+        its tabs are its own; its cookies and local storage go back to the profile at its end
+        (`end_slot`). Its local storage is the persisted context's storage state: of every origin
+        this Chromium opened since it started, read and written by Playwright's own hidden page
+        whose requests it answers itself (SPEC-browser "Two browsers at once" names what it
+        leaves out)."""
         if lease_id == self.persisted_by:
             return self.persisted_context
         found = self._homes.get(lease_id)
@@ -583,17 +621,18 @@ class Chromium:
                     no_viewport=True, accept_downloads=False, storage_state=state
                 )
                 given = list(state.get("cookies") or [])
+                stored = storage_marks(list(state.get("origins") or []), self._salt)
             except Exception as exc:
                 why = type(exc).__name__
                 log.warning("lease %s: storage state not copied: %s", lease_id[:8], why)
                 found = await self.browser.new_context(no_viewport=True, accept_downloads=False)
-                given = await persisted.cookies()
+                given, stored = await persisted.cookies(), {}
                 if given:
                     await found.add_cookies(given)
             joined: dict[CookieKey, bytes] = {}
             with contextlib.suppress(Exception):
                 joined = cookie_marks(await found.cookies(), self._salt)
-            self._copied[lease_id] = (joined, cookie_marks(given, self._salt))
+            self._copied[lease_id] = Copied(joined, cookie_marks(given, self._salt), stored)
             self._homes[lease_id] = found
             self._adopt(found, slot)
         return found
@@ -651,8 +690,9 @@ class Chromium:
 
     async def end_slot(self, lease_id: str) -> None:
         """A slot's lease ended while another holds this Chromium: its contexts close, the
-        cookies of its own context kept in the profile first; the persisted context of the lease
-        that started the Chromium loses its tabs and is not given to another lease."""
+        cookies and local storage of its own context kept in the profile first; the persisted
+        context of the lease that started the Chromium loses its tabs and is not given to
+        another lease."""
         home = self._homes.pop(lease_id, None)
         contexts = [*self._extras.pop(lease_id, ())]
         self._leases.pop(lease_id, None)
@@ -661,13 +701,20 @@ class Chromium:
             with contextlib.suppress(Exception):
                 persisted = list(self.persisted_context.pages)
         await self._keep_a_window([*contexts, *([home] if home is not None else [])], persisted)
-        copied = self._copied.pop(lease_id, ({}, {}))
+        copied = self._copied.pop(lease_id, None) or Copied({}, {}, {})
         if home is not None:
             try:
-                await asyncio.wait_for(self._give_back(home, *copied), c.CLOSE_S)
+                await asyncio.wait_for(
+                    self._give_back(home, copied.joined, copied.persisted_at), c.CLOSE_S
+                )
             except Exception as exc:
                 why = type(exc).__name__
                 log.warning("lease %s: cookies not given back: %s", lease_id[:8], why)
+            try:
+                await asyncio.wait_for(self._give_back_storage(home, copied.stored), c.CLOSE_S)
+            except Exception as exc:
+                why = type(exc).__name__
+                log.warning("lease %s: local storage not given back: %s", lease_id[:8], why)
             contexts.append(home)
         for context in contexts:
             with contextlib.suppress(Exception):
@@ -695,6 +742,43 @@ class Chromium:
         ]
         if back:
             await persisted.add_cookies(back)
+
+    async def _give_back_storage(self, home: Any, stored: dict[StorageKey, bytes]) -> None:
+        """The local storage items a joined lease's context set or changed go to the persisted
+        context by the rule of the cookies (`_give_back`), each origin's written by
+        `_write_storage`. An item the joined context removed is not removed from the profile."""
+        given = (await home.storage_state()).get("origins") or []
+        persisted = self.persisted_context
+        now = storage_marks((await persisted.storage_state()).get("origins") or [], self._salt)
+        back: dict[str, list[tuple[str, str]]] = {}
+        for entry in given:
+            origin = str(entry.get("origin", ""))
+            for item in entry.get("localStorage") or []:
+                one = {"origin": origin, "localStorage": [item]}
+                [(key, mark)] = storage_marks([one], self._salt).items()
+                if mark != stored.get(key) and now.get(key) == stored.get(key):
+                    back.setdefault(origin, []).append((key[1], str(item.get("value", ""))))
+        if back:
+            await self._write_storage(persisted, back)
+
+    async def _write_storage(self, persisted: Any, back: dict[str, list[tuple[str, str]]]) -> None:
+        """Local storage written in the persisted context as Playwright writes a storage state:
+        a tab of its own whose own route answers every request with an empty document, so no
+        request leaves and none reaches the route of the lease that holds the context; at most
+        TABS_MAX tabs, as `_on_page` keeps."""
+        if len(persisted.pages) >= c.TABS_MAX:
+            raise TabsFullError
+        page = await persisted.new_page()
+        try:
+            await page.route("**/*", _empty_document)
+            for origin, items in back.items():
+                if not origin.startswith(("https://", "http://")):
+                    continue
+                await page.goto(origin)
+                await page.evaluate(WRITE_STORAGE, items)
+        finally:
+            with contextlib.suppress(Exception):
+                await page.close()
 
     async def _keep_a_window(self, contexts: list[Any], pages: list[Any]) -> None:
         """Chromium quits when its last window closes, and the other slot's lease with it: when
