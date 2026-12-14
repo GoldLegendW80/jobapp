@@ -196,8 +196,7 @@ def _item(
     data = {name: getattr(job, name) for name in JobListItem.model_fields if name not in _COMPUTED}
     missing = languages.missing(job.languages, spoken)
     reason = (given_up or {}).get(job.id)
-    read = match.reading(job.match)
-    career, culture = (read.career, read.culture) if read else (None, None)
+    career, culture = service.reading_scores(job.match) or (None, None)
     return JobListItem(
         **data,
         match_career=career,

@@ -5,7 +5,7 @@ import { matchBand } from "@/features/jobs/helpers/match-bands";
 
 /**
  * "Why it fits": the figures that say whether the posting is worth the person's time, large and in
- * one row: the keyword fit, the blend of the fit with career and culture, and the assistant's
+ * one row: the blend of the fit with career and culture first, the keyword fit, and the assistant's
  * career and culture scores with their band. A figure not computed yet says so in words. The
  * strengths and gaps of the reading stay in "Career and culture" further down.
  */
@@ -14,16 +14,16 @@ export function PostingFitSummary({ job }: { job: JobDetail }) {
   return (
     <TitledCard
       title="Why it fits"
-      description="Your keyword fit counts your profile's words; career and culture are the assistant's reading of the posting; the blend weighs the three together."
+      description="The blend weighs the three together: your keyword fit counts your profile's words, career and culture are the assistant's reading of the posting."
     >
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+        <Figure label="Blend" value={job.blend} none="Not read yet" />
         <Figure
-          label="Fit"
+          label="Keyword fit"
           value={job.fit}
           words={job.fit_overridden ? "Set by hand" : undefined}
           none="Not scored yet"
         />
-        <Figure label="Blend" value={job.blend} none="Not read yet" />
         <Figure
           label="Career"
           value={match?.career ?? null}

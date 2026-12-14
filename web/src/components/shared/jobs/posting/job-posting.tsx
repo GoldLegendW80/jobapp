@@ -84,7 +84,7 @@ export function JobPosting({
 
 /**
  * In the order of weight: what the posting is (the header, with Like and Pass), why it fits or
- * not (its notices, then the fit, the blend, career and culture), the application and its
+ * not (its notices, then the blend, the fit, career and culture), the application and its
  * documents (the rail's lead, first on a phone after those), then its text, the career and culture
  * reading, the offer from the interview on, the person's notes and files, then the assessments, the
  * dates and sources, and whether it is still open (in two columns on a wide screen); its history

@@ -218,8 +218,10 @@ describe("job detail", () => {
     const card = screen.getByRole("region", { name: "Why it fits" });
     const figure = (label: string) =>
       within(card).getByText(label, { selector: "dt" }).nextElementSibling;
-    expect(figure("Fit")).toHaveTextContent("82 out of 100");
+    expect(figure("Keyword fit")).toHaveTextContent("82 out of 100");
     expect(figure("Blend")).toHaveTextContent("77 out of 100");
+    // The blend is the first figure.
+    expect(within(card).getAllByRole("term")[0]).toHaveTextContent("Blend");
     expect(figure("Career")).toHaveTextContent(
       `${String(MATCH.career)} out of 100`,
     );

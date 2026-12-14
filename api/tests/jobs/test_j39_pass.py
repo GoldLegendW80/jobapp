@@ -318,7 +318,7 @@ PROSE_ANSWERS = [
     ),
     pytest.param(
         "<p>Read the terms&amp;notice first.</p><ul><li>A &lt;div&gt; per card</li></ul>",
-        "Read the terms&notice first.\nA <div> per card",
+        "Read the terms&notice first.\n• A <div> per card",
         id="an entity of a word beside a block tag",
     ),
     pytest.param(
@@ -399,7 +399,7 @@ def test_a_plain_text_naming_an_escaped_tag_of_the_list_loses_the_tag_and_its_at
     description = (
         "Use &lt;li&gt; items. Avoid &lt;p class=&quot;Kubernetes Terraform&quot;&gt; please."
     )
-    assert arbeitnow.text_of(description) == "Use\nitems. Avoid\nplease."
+    assert arbeitnow.text_of(description) == "Use\n• items. Avoid\nplease."
 
 
 # An answer escaped twice holding a tag outside the closed list: converted the plain way, as

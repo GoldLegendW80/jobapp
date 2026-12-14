@@ -94,7 +94,7 @@ def test_real_runtime_uses_interactive_registered_tools_and_code_read_text(runti
         "browser_click",
         "browser_navigate",
     ]
-    assert one.found[0].text == "Robot Engineer\nObserved employer and duties"
+    assert one.found[0].text == "## Robot Engineer\nObserved employer and duties"
     assert "Invented" not in one.found[0].text
     assert not finder._SCOPES
 

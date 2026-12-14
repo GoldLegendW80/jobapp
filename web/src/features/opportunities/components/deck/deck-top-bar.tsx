@@ -11,7 +11,7 @@ import type { Mode } from "@/features/opportunities/api/opportunities-api";
 import { MODE_WORDS } from "@/features/opportunities/helpers/deck/card-text";
 
 /** What Discover is for, in one line under its title. */
-export const DISCOVER_LINE = "Judge one posting at a time, best fit first.";
+export const DISCOVER_LINE = "Judge one posting at a time, best match first.";
 
 /**
  * The page's header: its name, what it is for, the postings left (said politely when it changes),

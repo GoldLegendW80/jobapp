@@ -1,12 +1,12 @@
 """Fit of a posting against a user's skills section: a port of engine/jobs.py `score`.
 
-`score(posting_text, skills, title=...)` is pure: no database, no clock, no I/O. It reproduces
-the engine decision for decision (tests/jobs/test_scoring_golden.py runs the engine itself on
-every posting of ../data and compares), reading the user's `skills` section instead of
-profile/skills.json and matching terms through `app.profile.matching`, the single source of
-matching rules.
+`score(posting_text, skills, title=...)` is pure: no database, no clock, no I/O. With `prior=0`
+it reproduces the engine decision for decision (tests/jobs/test_scoring_golden.py runs the
+engine itself on every posting of ../data and compares), reading the user's `skills` section
+instead of profile/skills.json and matching terms through `app.profile.matching`, the single
+source of matching rules.
 
-How the score is made, exactly as the engine does it:
+How the score is made, as the engine does it but for EVIDENCE_PRIOR:
 - The text is lowercased. The requirements part is the text from the first requirements marker
   (REQ_START, "requirements", "qualifications", "about you", ...) to the next end marker
   (REQ_END, "benefits", "about us", ...) after it, or nothing when no marker is found. The
@@ -16,8 +16,9 @@ How the score is made, exactly as the engine does it:
   so 0 to 9. A category with n > 0 is named in `competencies`, adds n to the weight and
   n x credit to the credit, with credit 1 for have, 0.5 for adjacent and -0.5 for none.
   Adjacent and none categories are also named in `gaps`.
-- fit = round(100 x credit / weight), 0 when nothing matched. Python's round: halves go to
-  the even number (62.5 gives 62).
+- fit = round(100 x credit / (weight + EVIDENCE_PRIOR)), 0 when nothing matched. Python's
+  round: halves go to the even number (62.5 gives 62). The engine had no EVIDENCE_PRIOR
+  (below).
 - Years: every "<1 or 2 digits> [+] years|yrs" with "experience" within 80 characters before
   or after counts; the largest is needed. A title containing senior, sr or lead needs at least
   5. When the need is over the section's years_experience, fit loses
@@ -28,8 +29,20 @@ How the score is made, exactly as the engine does it:
   gates) and is named in `gaps`.
 - The result is clamped to 0..100.
 - Bonus (opportunities O4, owner 2026-10-20), only when `search` is passed: see `bonus` below.
-  It is added before the clamp, so a posting a gate took below 0 stays at 0, and the fit is
-  never above 100. The engine had no bonus, so the golden test passes no `search`.
+  Its points are a share of the room left above the fit (`with_bonus`: 10 points lift 60 to 64
+  and 90 to 91), so the bonus never takes a fit to 100 that was not already there; then the
+  clamp, so a posting a gate took below 0 stays at 0. With `prior=0` the points are added flat,
+  as before EVIDENCE_PRIOR. The engine had no bonus, so the golden test passes no `search`.
+
+Evidence (owner 2026-12-14: "je trouve ça bizarre d'avoir autant de 100"): the engine's ratio
+was 100 for a posting naming two of the person's have categories and nothing else, the same as
+one naming twenty (on 2026-12-12, 42 of 153 open postings at 100). EVIDENCE_PRIOR counts as
+weight that matched nothing, so the ratio needs evidence to reach the top: a posting naming a few
+have terms lands in the 60s to 80s, and only one dense in them, with no gap, reaches 95 or more
+(test_j49_score_spread.py). A flat bonus put two have categories in a requirements part back at
+100 (90 plus 10), hence its share of the room. The golden test passes `prior=0`, the engine's
+ratio. SCORING_VERSION names the formula: the stored fits of an older one are scored again once,
+as a skills change does (rescore.py).
 
 Two deliberate differences, neither reachable from profile/skills.json: a gate's penalty is the
 gate's own (the engine fixed 25), so a user can weigh gates; and a category or gate with no terms
@@ -66,6 +79,9 @@ YEARS_MAX_PENALTY = 35
 SENIOR_YEARS = 5
 YEARS_WINDOW = 80
 SCORED_CHARS_MAX = 64_000
+EVIDENCE_PRIOR = 2.0
+# Raised with each change of the formula: the stored fits of an older one are scored again.
+SCORING_VERSION = 2
 
 logger = logging.getLogger(__name__)
 
@@ -179,10 +195,11 @@ def score(
     *,
     title: str = "",
     search: SearchSection | None = None,
+    prior: float = EVIDENCE_PRIOR,
 ) -> ScoreResult:
     """Fit 0..100, the categories the posting names and the gaps, for one posting; with the
     person's `search` section, plus the bonus of its seniority, industries and company types
-    (the competencies and gaps never change with it)."""
+    (the competencies and gaps never change with it). `prior` 0 gives the engine's ratio."""
     low = posting_text[:SCORED_CHARS_MAX].lower()
     req = requirements_part(low)
     credit = weight = 0.0
@@ -203,7 +220,7 @@ def score(
                 named.append(category.name)
                 if mult < 1:
                     gaps.append(category.name)
-    fit = round(100 * credit / weight) if weight else 0
+    fit = round(100 * credit / (weight + prior)) if weight else 0
     if skills.years_experience is not None:
         need = years_needed(low, title)
         if need > skills.years_experience:
@@ -215,7 +232,7 @@ def score(
             fit -= gate.penalty
             gaps.append(gate.name)
     extra = bonus(posting_text, title, search) if search is not None else NO_BONUS
-    fit += extra.points
+    fit = with_bonus(fit, extra.points) if prior else fit + extra.points
     return ScoreResult(fit=max(0, min(100, fit)), competencies=named, gaps=gaps, bonus=extra)
 
 
@@ -223,9 +240,10 @@ def score(
 #
 # Owner, 2026-10-20: seniority, industries and company types feed the score and never filter.
 # A posting earns a part for each of the three it matches, each part a third of BONUS_CAP, so
-# one part gives 3 points, two give 7 and all three give 10 (round(10 x parts / 3)). A field the
-# person left empty earns nothing; nothing here drops a posting, and the sweep's filters and the
-# deck's filter never read these fields.
+# one part gives 3 points, two give 7 and all three give 10 (round(10 x parts / 3)), a percentage
+# of the room left above the fit (`with_bonus`). A field the person left empty earns nothing;
+# nothing here drops a posting, and the sweep's filters and the deck's filter never read these
+# fields.
 #
 # - Seniority is read in the title only: a body names the levels of colleagues and readers
 #   ("you will work with senior engineers"), the title names the role's own.
@@ -254,6 +272,14 @@ def score(
 
 BONUS_CAP = 10
 BONUS_PARTS = 3
+
+
+def with_bonus(fit: int, points: int) -> int:
+    """The fit raised by `points` percent of the room left above it (the fit read within 0 to
+    100), before the clamp: below 100, it stays below 100."""
+    room = 100 - max(0, min(100, fit))
+    return fit + round(points * room / 100)
+
 
 # Levels and types as the person reads them in the match reason.
 SENIORITY_LABELS = {

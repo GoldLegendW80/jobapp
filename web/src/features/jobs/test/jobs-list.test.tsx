@@ -192,9 +192,15 @@ describe("what a row says first, and what it acts on in place", () => {
     await openJobs();
     const [first, second] = items();
     expect(within(first!).getByText("New")).toBeInTheDocument();
-    expect(within(first!).getByText(/^Blend 74/)).toHaveTextContent(
-      "Blend 74 out of 100, your fit with career and culture",
+    // The blend first, the keyword fit after it as a detail.
+    const blend = within(first!).getByLabelText("Blend 74 out of 100");
+    const fit = within(first!).getByText(/^Fit \d+/);
+    expect(fit).toHaveTextContent(
+      /out of 100, your profile's words in the posting/,
     );
+    expect(
+      blend.compareDocumentPosition(fit) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(within(second!).queryByText("New")).not.toBeInTheDocument();
     expect(within(second!).queryByText(/^Blend/)).not.toBeInTheDocument();
     expect(within(second!).getByTestId("liveness-badge")).toBeInTheDocument();
