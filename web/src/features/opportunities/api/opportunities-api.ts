@@ -27,6 +27,8 @@ export const cardSchema = z.object({
   source: z.string().nullable(),
   url: z.string().nullable(),
   fit: z.number().int().nullable(),
+  // Jobs J49: the blend of the fit with career and culture, shown first; absent from an older api.
+  blend: z.number().int().nullable().default(null),
   found_on: z.string(),
   reason: reasonSchema,
   pay: z.string().nullable().optional(),

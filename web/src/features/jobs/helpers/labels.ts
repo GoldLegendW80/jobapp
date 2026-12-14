@@ -93,7 +93,7 @@ export const DEFAULT_SORT: JobSort = "found_on";
 
 export const SORT_LABELS: Record<JobSort, string> = {
   found_on: "Newest found",
-  fit: "Best fit",
+  fit: "Best match",
   company: "Company, A to Z",
   status: "Pipeline order",
   updated: "Last changed",

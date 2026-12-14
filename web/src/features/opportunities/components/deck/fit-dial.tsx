@@ -21,14 +21,17 @@ const R = 26;
 const LENGTH = 2 * Math.PI * R;
 
 /**
- * The fit of a deck card as its hero figure: the number large, inside a ring filled to it, in the
- * colour of the fit scale (the colour is never the only clue: the number says it).
+ * The score of a deck card as its hero figure: the number large, inside a ring filled to it, in the
+ * colour of the fit scale (the colour is never the only clue: the number says it). The score is
+ * the blend when the posting is rated, else the keyword fit (jobs J49), and `label` names it.
  */
 export function FitDial({
   fit,
+  label = "Fit",
   className,
 }: {
   fit: number | null;
+  label?: "Fit" | "Blend";
   className?: string;
 }) {
   const tone = fitTone(fit);
@@ -36,7 +39,7 @@ export function FitDial({
   return (
     <div
       role="img"
-      aria-label={fit === null ? "Unscored" : `Fit ${fit} out of 100`}
+      aria-label={fit === null ? "Unscored" : `${label} ${fit} out of 100`}
       className={cn(
         "relative grid size-18 shrink-0 place-items-center",
         className,
@@ -82,7 +85,7 @@ export function FitDial({
           {fit === null ? "None" : fit}
         </span>
         <span className="mt-0.5 text-[0.625rem] font-medium text-muted-foreground">
-          fit
+          {label.toLowerCase()}
         </span>
       </span>
     </div>

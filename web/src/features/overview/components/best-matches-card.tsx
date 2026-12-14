@@ -79,7 +79,11 @@ export function BestMatchesCard() {
                   .filter(Boolean)
                   .join(", ")}
                 value={job.blend ?? job.fit ?? 0}
-                valueText={job.blend === null ? "No blend" : String(job.blend)}
+                valueText={
+                  job.blend === null
+                    ? `Fit ${String(job.fit ?? 0)}`
+                    : `Blend ${job.blend}`
+                }
               />
               <div className="flex shrink-0 flex-wrap gap-2 @lg:max-w-60">
                 <Button asChild variant="outline" className="h-11">

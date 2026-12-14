@@ -65,10 +65,13 @@ export function BadgeHint({
 export function FitBadge({
   fit,
   overridden = false,
+  label = "Fit",
   className,
 }: {
   fit: number | null;
   overridden?: boolean;
+  /** The score's name: "Blend" when it shows the blend of the fit with career and culture. */
+  label?: string;
   className?: string;
 }) {
   const tone = fitTone(fit);
@@ -79,7 +82,7 @@ export function FitBadge({
       aria-label={
         fit === null
           ? "Unscored"
-          : `Fit ${fit} out of 100${overridden ? ", set by hand" : ""}`
+          : `${label} ${fit} out of 100${overridden ? ", set by hand" : ""}`
       }
       className={cn(
         "tabular-nums",
@@ -92,11 +95,11 @@ export function FitBadge({
         "Unscored"
       ) : overridden ? (
         <>
-          {`Fit ${fit}`}
+          {`${label} ${fit}`}
           <span className="font-normal opacity-80">manual</span>
         </>
       ) : (
-        `Fit ${fit}`
+        `${label} ${fit}`
       )}
     </Badge>
   );
