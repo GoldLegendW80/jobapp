@@ -541,7 +541,7 @@ describe("unsaved changes guard", () => {
     fakeProfile();
     const { user, location } = await openProfile("/profile/contact");
     await user.type(screen.getByLabelText("Headline"), " edited");
-    await user.click(screen.getByRole("link", { name: "Admin" }));
+    await user.click(screen.getByRole("link", { name: "Settings" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "Discard unsaved changes?",
     });
@@ -564,14 +564,14 @@ describe("unsaved changes guard", () => {
         HttpResponse.json({ items: [], total: 0, limit: 20, offset: 0 }),
       ),
     );
-    await user.click(screen.getByRole("link", { name: "Admin" }));
+    await user.click(screen.getByRole("link", { name: "Settings" }));
     await user.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Discard changes",
       }),
     );
     await waitFor(() => {
-      expect(location()).toBe("/admin/users");
+      expect(location()).toBe("/settings/search");
     });
   });
 
@@ -600,7 +600,7 @@ describe("unsaved changes guard", () => {
     const headline = await screen.findByLabelText("Headline");
     expect(headline).toHaveValue("GenAI Engineer");
     await user.type(headline, "!");
-    await user.click(screen.getByRole("link", { name: "Admin" }));
+    await user.click(screen.getByRole("link", { name: "Settings" }));
     expect(
       await screen.findByRole("alertdialog", {
         name: "Discard unsaved changes?",

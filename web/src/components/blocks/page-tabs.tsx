@@ -2,22 +2,14 @@ import { useEffect, useId, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { openTab, pathOf, type PageTab } from "@/lib/page-tab";
 import { cn } from "@/lib/utils";
 
-export interface PageTab {
-  /** The address the tab opens, query included (List and Map keep the filters). */
-  to: string;
-  label: ReactNode;
-  /** The path the tab is current on; `to` without its query when left out. */
-  path?: string;
-}
-
-const pathOf = (tab: PageTab): string =>
-  tab.path ?? tab.to.replace(/\?.*$/, "");
+export type { PageTab };
 
 /**
- * The views of one area, each at its own address (Jobs: List and Map; Settings: Search and
- * Applications; Admin: Users and Agents; Profile: its five parts). shadcn Tabs, so arrows move
+ * The views of one area, each at its own address (Jobs: List and Map; Settings: Search, Applying,
+ * Account and Admin; Admin: Users and Agents; Profile: its five parts). shadcn Tabs, so arrows move
  * between them and Enter opens one; the page's content is the open tab's panel.
  */
 export function PageTabs({
@@ -35,8 +27,8 @@ export function PageTabs({
 }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const paths = tabs.map(pathOf);
-  const current = paths.includes(pathname) ? pathname : (paths[0] ?? "");
+  const open = openTab(tabs, pathname);
+  const current = open ? pathOf(open) : "";
   const listId = useId();
   // On a phone the tabs scroll sideways: keep the open one in view, without moving the page.
   useEffect(() => {

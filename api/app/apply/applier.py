@@ -306,6 +306,8 @@ USED = (
     "sent). Read it with browser_snapshot before any act."
 )
 TAB_REFILL = "What you filled on that tab is no longer listed: fill each field again."
+# A47: browserd selected a tab the page opened (its `tab_opened`); the agent is told where it is.
+TAB_OPENED_BACK = "browser_tabs with action list shows the other tabs, and select goes back."
 ENDS = {
     "submit_disabled": "Stop now: the app's emergency stop is on, so nothing is submitted.",
     "paused": "Stop now: the administrator paused submissions, so nothing is submitted.",
@@ -361,13 +363,15 @@ one). You do all the work yourself, and ask the person only for what only they c
 
 Open the posting and find its application (the site's own Apply, an applicant tracking system,
 LinkedIn Easy Apply, a panel of the site, any site). An Apply or a link may open the employer's
-page in a new tab while yours stays where it was: browser_tabs with action list shows it, and
-select moves you there. An Apply that seems to open nothing may open it a moment later: wait a
-few seconds with browser_wait_for, list the tabs again and read the page again for a dialog or a
-frame that holds the form. When it still shows nothing and the snapshot shows a link's url for
-it, open that url with browser_navigate. When the site asks you to sign in, first look for a way
-to apply without an account: guest apply, "continue without an account", "apply with your
-resume", a form under the sign in. Fill every field from what you were given, in the posting's
+page in a new tab: the app then selects that tab for you, says so in the answer (its `tab`, with
+the new tab's title and address) and shows you its page; your next acts go to that tab, and
+browser_tabs with action list shows the other tabs, and select goes back. An Apply that seems to
+open nothing may open it a moment later: wait a few seconds with browser_wait_for, list the tabs
+again and read the page again for a dialog or a frame that holds the form. When it still shows
+nothing and the snapshot shows a link's url for it, open that url with browser_navigate. When
+the site asks you to sign in, first look for a way to apply without an account: guest apply,
+"continue without an account", "apply with your resume", a form under the sign in. Fill
+every field from what you were given, in the posting's
 language, and write the free text answers yourself from the profile, the posting and the letter. A
 required field the profile does not answer gets the answer a careful applicant
 would give for this person, consistent with the profile: for a personal fact, the neutral option
@@ -754,17 +758,34 @@ class ApplySession:
         said = f"{plain(result.get('message'), 300)} {TAB_REFILL}".strip()
         return json.dumps({"error": "tab_closed", "message": said})
 
-    async def _view(self) -> tuple[str, bool]:
+    @staticmethod
+    def _opened(result: dict[str, Any], what: str) -> str:
+        """A47: browserd's `tab_opened` in an answer: the tab a page opened is now the one the
+        tools act on. The agent's sentence (the page's title and address, cut), else ""."""
+        opened = result.get("tab_opened")
+        if not isinstance(opened, dict):
+            return ""
+        where = ", ".join(
+            part
+            for part in (plain(opened.get("title"), 300), plain(opened.get("url"), 500))
+            if part
+        )
+        return (
+            f"{what} opened a new tab, now selected: {where or 'a blank page'}. {TAB_OPENED_BACK}"
+        )
+
+    async def _view(self, opened: str = "") -> tuple[str, bool]:
         shot = await self.tools.call("browser_snapshot", {})
         if await self._used(shot):
             shot = await self.tools.call("browser_snapshot", {})
         if self._code_shown(shot):
             return self._ended()
+        opened = opened or self._opened(shot, "The page")
         text = shot.get("snapshot")
         if (closed := self._tab_closed(shot)) is not None:
             return closed, True
         if not shot.get("ok") or not isinstance(text, str):
-            return "The page could not be read.", True
+            return f"{opened} The page could not be read.".strip(), True
         self.url = str(shot.get("url") or "")[:2000]
         self.read.add(self.url)
         self.read_since_submit.add(self.url)
@@ -773,6 +794,8 @@ class ApplySession:
         self.title = plain(shot.get("title"), 300)
         self.must_read = False
         view = {"url": self.url, "title": self.title, "snapshot": self.page}
+        if opened:
+            view = {"tab": opened, **view}
         return json.dumps(view, ensure_ascii=False), False
 
     async def _gone(self) -> bool:
@@ -862,9 +885,10 @@ class ApplySession:
                 return USED, True
             if (closed := self._tab_closed(done)) is not None:
                 return closed, True
+            opened = self._opened(done, "The page")
             if not done.get("ok"):
-                return "The text did not appear.", True
-            return "Done. Read the page again with browser_snapshot.", False
+                return f"{opened} The text did not appear.".strip(), True
+            return f"{opened} Done. Read the page again with browser_snapshot.".strip(), False
 
         return await self._guarded(work)
 
@@ -967,7 +991,8 @@ class ApplySession:
                 outcome = _code_outcome(result)
                 return json.dumps({"code": outcome, "message": CODE_OUTCOMES[outcome]}), False
             closes = self.tabs_closed
-            text, error = await self._view()
+            act = "The click" if name == "browser_click" else "This act"
+            text, error = await self._view(self._opened(result, act))
             if (name in RECORDED or name == "browser_click") and self.tabs_closed == closes:
                 self._record(name, args, page, step)
             if paced:

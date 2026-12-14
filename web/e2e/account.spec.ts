@@ -92,13 +92,14 @@ test("the admin is signed in on two browsers", async () => {
   expect(hereErrors).toEqual([]);
 });
 
-test("the user menu opens the account page", async () => {
+test("the user menu opens Settings, whose Account tab is the account page", async () => {
   await here.goto("/");
   await menuButton(here, NAME).click();
-  await here.getByRole("menuitem", { name: "Account" }).click();
-  await expect(here).toHaveURL(/\/account$/);
+  await here.getByRole("menuitem", { name: "Settings" }).click();
+  await here.getByRole("tab", { name: "Account" }).click();
+  await expect(here).toHaveURL(/\/settings\/account$/);
   await expect(
-    here.getByRole("heading", { level: 1, name: "Account" }),
+    here.getByRole("heading", { level: 1, name: "Settings" }),
   ).toBeVisible();
   await expect(nameForm(here).getByLabel("Name")).toHaveValue(NAME);
   await expect(nameForm(here)).toContainText(ADMIN);
@@ -181,7 +182,7 @@ test("changing the password signs the other browser out and keeps this one", asy
   // This browser stays signed in, across a reload.
   await here.reload();
   await expect(menuButton(here, RENAMED)).toBeVisible();
-  await expect(here).toHaveURL(/\/account$/);
+  await expect(here).toHaveURL(/\/settings\/account$/);
 
   // The other one lands on the sign in page at its next navigation.
   await there.goto("/jobs");

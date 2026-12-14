@@ -609,3 +609,17 @@ Owns: `api/app/jobs/scoring.py`, `rescore.py` (the version), `service.py` (`read
 Decided by the build (planner defaults the owner may change): the prior is 2, calibrated on 19 invented postings of one invented profile (`j49_corpus.py`; no `../data` on the build laptop): before, 13 at 100 and 15 at 70 or more; after, none at 100, the 3 dense ones at 96 to 97, the 4 with several have terms 85 to 91, those naming a few 50 to 82, 12 at 70 or more. No migration: the version lives in the rescore's outcome (JSON), a rescore that failed is done for its version as before ("Rescore all postings" stays). The sort's name stays `fit` in the address, its label becomes "Best match". Discover's order and threshold stay on the fit (the issue's Minimum fit), only its dial shows the blend.
 
 Left: Discover's order by the blend (the owner's choice); a posting held by another transaction during the version rescore keeps its old fit until the next rescore (counted `skipped_busy`, as before); measure after the deploy: the distribution of the open postings' fits and blends, and how many cross the person's `min_fit`.
+
+### J50: a posting's description reads as the page it came from
+
+Owner, 2026-12-14 (issue [#1002](https://github.com/GoldLegendW80/jobapp/issues/1002)): "je veux que la description des job soit mieux formaté par job posting". The posting's page split its text into paragraphs only (`whitespace-pre-line`), so headings and lists read as one grey wall. Spec: [SPEC-jobs, The posting text on its page](../../SPEC-jobs.md#the-posting-text-on-its-page-jobs-j50-1002). Branch `jobs/J50-description-format`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J50 | #1002 | A pure reader of a text's structure (`features/jobs/helpers/posting-blocks.ts`: headings, lists, paragraphs, rules, bold, links as text) and its rendering by `PostingBlocks` (`components/shared/jobs/posting/posting-blocks.tsx`) in `PostingContent` and the deck's posting sheet (React text only, a measure of about 70 characters, spacing between sections), its vitest and three stories (headings and lists, one flat paragraph, French) | S | none | none | 1 |
+
+Owns: `web/src/features/jobs/helpers/posting-blocks.ts`, `web/src/features/jobs/test/posting-blocks.test.ts`, `web/src/components/shared/jobs/posting/posting-blocks.tsx`, `web/src/components/shared/jobs/posting/posting-content.tsx`, its stories, the PostingText of `web/src/features/opportunities/components/deck/posting-sheet.tsx`, the SPEC-jobs section above.
+
+Decided by the build: no save flattens the lines (each source's text, measured on the code and its fixtures, is in the spec section), so the api is not changed; the lines a page's accessibility snapshot folds inside one paragraph are browserd's, not a save's. The deck's posting sheet (opportunities) shows the same blocks (owner, review round 1: better formatting where postings are read), and `paragraphs()` of `helpers/text.ts`, left without a reader, is removed.
+
+Acceptance: the issue's items (`posting-blocks.test.ts`, `job-detail-page.test.tsx`, the stories).

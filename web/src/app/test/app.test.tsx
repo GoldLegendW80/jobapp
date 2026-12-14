@@ -44,9 +44,7 @@ describe("App shell", () => {
       "Applications",
       "Activity",
       "Profile",
-      "Search settings",
-      "Applying",
-      "Admin",
+      "Settings",
     ]);
     expect(links[1]).toHaveAttribute("aria-current", "page");
     expect(

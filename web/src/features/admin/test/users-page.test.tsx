@@ -159,7 +159,7 @@ describe("access", () => {
     await delay(50);
     expect(state.lists).toEqual([]);
     expect(
-      screen.queryByRole("link", { name: "Admin" }),
+      screen.queryByRole("tab", { name: "Admin" }),
     ).not.toBeInTheDocument();
   });
 
@@ -175,7 +175,7 @@ describe("access", () => {
 });
 
 describe("the admin frame", () => {
-  it("opens Agents from its tab, at its own address, under the same header", async () => {
+  it("opens Agents from its tab, at its own address, under the same header, in Settings, Admin", async () => {
     fakeSession(admin);
     fakeInvites([]);
     server.use(
@@ -193,7 +193,10 @@ describe("the admin frame", () => {
       await screen.findByRole("tab", { name: "Agents", selected: true }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Admin", level: 1 }),
+      screen.getByRole("heading", { name: "Settings", level: 1 }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Admin", selected: true }),
     ).toBeInTheDocument();
     expect(document.title).toBe("Agents · jobapp");
   });
@@ -212,7 +215,7 @@ describe("invites list", () => {
     expect(await screen.findByText("Loading invites")).toBeInTheDocument();
     expect(await screen.findByText("No invites yet")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Admin", level: 1 }),
+      screen.getByRole("heading", { name: "Settings", level: 1 }),
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Users" })).toHaveAttribute(
       "aria-selected",

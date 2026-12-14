@@ -147,6 +147,13 @@ def _tab(svc: Any, lease: Lease, *, gate: bool = False) -> actions.Tab:
             svc.manager.get(lease.lease_id) is lease and live.person_holds(lease.lease_id)
         ),
         slot=slot_of(lease) if callable(slot_of) else None,
+        epoch=lambda: lease.scratch.get("input_epoch", 0),
+        agent_input=lambda: (
+            svc.manager.get(lease.lease_id) is lease
+            and not lease.person_input
+            and live.holder(lease.lease_id) is None
+            and not live.input_held()
+        ),
     )
 
 
