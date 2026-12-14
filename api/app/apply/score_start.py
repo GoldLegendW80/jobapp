@@ -97,7 +97,7 @@ def eligible(db: Session, user_id: uuid.UUID, threshold: int) -> list[Pick]:
         .where(
             Job.user_id == user_id,
             Job.status.in_(OPEN),
-            Job.outside_criteria.is_(False),
+            sa.func.coalesce(sa.func.cardinality(Job.outside_criteria), 0) == 0,
             Job.fit.is_not(None),
             Job.match.is_not(None),
             ~sa.exists().where(Application.posting_id == Job.id, Application.user_id == user_id),
@@ -180,7 +180,13 @@ def _refusal(db: Session, user_id: uuid.UUID, posting: Job) -> str | None:
     return None
 
 
-def start_one(db: Session, user_id: uuid.UUID, posting_id: uuid.UUID, now: datetime) -> str | None:
+def start_one(
+    db: Session,
+    user_id: uuid.UUID,
+    posting_id: uuid.UUID,
+    now: datetime,
+    stub_base: str | None = None,
+) -> str | None:
     """Step 3 of the module docstring: `started`, the code of a refusal (both recorded), or None
     when nothing was recorded (the setting off, the pause on, no reading, below the threshold:
     a later search or rating looks again). Commits; raises JobBusyError and DocumentBusyError
@@ -219,7 +225,14 @@ def start_one(db: Session, user_id: uuid.UUID, posting_id: uuid.UUID, now: datet
 
         try:
             started = service.start(
-                db, user_id, posting.id, Mode.full_auto, False, now=now, before_commit=mark
+                db,
+                user_id,
+                posting.id,
+                Mode.full_auto,
+                False,
+                now=now,
+                stub_base=stub_base,
+                before_commit=mark,
             )
         except service.RefusedError as exc:
             db.rollback()
@@ -260,7 +273,12 @@ def _clear(db: Session, user_id: uuid.UUID, due_at: datetime) -> None:
     db.commit()
 
 
-def tick(sessions: sessionmaker[Session], now: datetime, most: int = TICK_MAX) -> int:
+def tick(
+    sessions: sessionmaker[Session],
+    now: datetime,
+    most: int = TICK_MAX,
+    stub_base: str | None = None,
+) -> int:
     """Step 2 of the module docstring; the number of postings started."""
     with sessions() as db:
         due = _due(db)
@@ -283,7 +301,7 @@ def tick(sessions: sessionmaker[Session], now: datetime, most: int = TICK_MAX) -
                 break
             with sessions() as db:
                 try:
-                    outcome = start_one(db, user_id, pick.posting_id, now)
+                    outcome = start_one(db, user_id, pick.posting_id, now, stub_base)
                 except (jobs_service.JobBusyError, store.DocumentBusyError):
                     db.rollback()
                     done = False

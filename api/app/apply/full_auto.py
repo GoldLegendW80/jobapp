@@ -315,6 +315,8 @@ def checks(
 ) -> str | None:
     """Full auto's own checks (SPEC-apply, "Guardrails" 6 and 7), the code of the first that
     fails, or None. A document's fit or corrections stop nothing (owner, 2026-11-09)."""
+    if application.ats == "email" and by_score(db, application) is not None:
+        return "score_email"  # hard rule 3: a score is no click on Send
     if application.ats == "email":
         from app.apply.email import addresses, own_company
 
@@ -339,8 +341,6 @@ def checks(
     if caps.linkedin_daily(db, application, now or application.updated_at):
         return "linkedin_daily"
     values = caps.settings_of(db, application.user_id)
-    if application.ats == "email" and by_score(db, application) is not None:
-        return "score_email"  # hard rule 3: a score is no click on Send
     if code := threshold_code(db, application, posting, values):
         return code
     if posting.outside_criteria:  # jobs J30: a posting kept with a badge
