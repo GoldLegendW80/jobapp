@@ -48,8 +48,17 @@ const GROUPS: readonly {
   },
 ];
 
-/** The count of each group over the runs loaded, as key figures; a phone reads them in each group's title. */
-export function RunFigures({ runs }: { runs: WorkflowRun[] }) {
+/**
+ * The count of each group over the runs loaded, as key figures; a phone reads them in each group's
+ * title. `underWay`, when given, is the count of Running now, which the figure shows instead.
+ */
+export function RunFigures({
+  runs,
+  underWay,
+}: {
+  runs: WorkflowRun[];
+  underWay?: number;
+}) {
   const groups = groupRuns(runs);
   return (
     <div className="hidden gap-3 sm:grid sm:grid-cols-3">
@@ -57,9 +66,17 @@ export function RunFigures({ runs }: { runs: WorkflowRun[] }) {
         <KeyFigure
           key={group.key}
           label={group.figure}
-          value={groups[group.key].length}
+          value={
+            group.key === "active" && underWay !== undefined
+              ? underWay
+              : groups[group.key].length
+          }
           icon={group.icon}
-          note={`Of the ${runs.length} latest runs`}
+          note={
+            group.key === "active" && underWay !== undefined
+              ? "Running now"
+              : `Of the ${runs.length} latest runs`
+          }
         />
       ))}
     </div>
