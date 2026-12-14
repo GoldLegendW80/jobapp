@@ -1,8 +1,8 @@
 /**
  * /activity and /activity/:workflow, "Activity": the person's workflow runs, what runs now at the
  * top (the Activity tab's count names them, so the two agree), then what needs a look (failed,
- * done with a problem), then what ended, each run opening its run page. The workflows sit in the side rail as a filter. Outside production a "Test run" section
- * starts a test agent, as before.
+ * done with a problem), then what ended, each run opening its run page. The workflows sit in the
+ * side rail as a filter. Outside production a "Test run" section starts a test agent, as before.
  */
 import { Bot, Info } from "lucide-react";
 import { useParams } from "react-router";
