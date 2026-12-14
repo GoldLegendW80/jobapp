@@ -76,7 +76,7 @@ YEARS_MAX_PENALTY = 35
 SENIOR_YEARS = 5
 YEARS_WINDOW = 80
 SCORED_CHARS_MAX = 64_000
-EVIDENCE_PRIOR = 3.0
+EVIDENCE_PRIOR = 2.0
 # Raised with each change of the formula: the stored fits of an older one are scored again.
 SCORING_VERSION = 2
 
