@@ -84,6 +84,13 @@ AGENT_ACTS = frozenset({
     "browser_click", "browser_type", "browser_press_key", "browser_select_option",
     "browser_check", "browser_file_upload", "browser_evaluate", "browser_type_code",
 })  # fmt: skip
+# A47: a tab a page opened during the apply agent's turn becomes the agent's tab (`follow`): after
+# an act of these that the page answered, or before a read; the agent's own tab choice drops it.
+FOLLOWED_AFTER = AGENT_ACTS - {"browser_type_code"}  # its answer is the app's fixed words (A25)
+FOLLOWED_BEFORE = frozenset({"browser_snapshot", "browser_wait_for"})
+OPENED_DROPPED = frozenset(
+    {"browser_tabs", "browser_navigate", "browser_navigate_back", "browser_navigate_forward"}
+)
 ACTION_S = 5.0  # an element's actionability (scroll, hover, click, fill), a failure result past it
 SHOT_MAX = 8 * 1024 * 1024
 ABOUT_BLANK = "about:blank"
@@ -320,6 +327,9 @@ class State:
     code_closed: bool = False
     # A35: the sends of the agent's lease since its first act with the capability.
     watch: sends.Watch | None = None
+    # A47: the tabs a page opened on the agent's lease while the person did not hold its input,
+    # each with the lease's input epoch then, until `follow` takes the last one or drops them.
+    opened: list[tuple[Any, int]] = field(default_factory=list, repr=False)
 
     def drop_code(self) -> None:
         self.code, self.code_host = None, ""
@@ -337,6 +347,7 @@ class State:
         self.blocked.clear()
         self.stopped_kind, self.route_logged = "", 0
         self.page = self.guarded = self.chooser = None
+        self.opened = []
         self.native_context = self.native_cdp = self.scope = None
         self.crashed = self.reopened = self.closed = None
         self.lean = False
@@ -370,6 +381,11 @@ class Tab:
     slot: Any = None
     # B29: the close of the discovery's tab this call's answer carries (`run`), else None.
     told: dict[str, Any] | None = None
+    # A47: the lease's input epoch now (a take over adds one, live.Live.take), and whether no
+    # person holds its input now, both read live, so a page listener of an earlier call reads
+    # them right.
+    epoch: Callable[[], int] | None = None
+    agent_input: Callable[[], bool] | None = None
 
     async def home(self) -> Any:
         """The context the lease's tabs live in, when it is not a discovery's own."""
@@ -391,6 +407,23 @@ class Tab:
     def require_input(self) -> None:
         if self.input_allowed is not None and not self.input_allowed():
             raise PersonInput
+
+    def input_epoch(self) -> int | None:
+        """The lease's input epoch, read now; None when it cannot be read."""
+        try:
+            return 0 if self.epoch is None else int(self.epoch())
+        except Exception:
+            return None
+
+    def agent_turn_now(self, call: bool = True) -> bool:
+        """A47: no person holds the lease's input now, fail closed; with `call`, this call's own
+        input check passes too (its epoch is the one it started with)."""
+        try:
+            away = self.agent_input is None or self.agent_input() is True
+            away = away and (self.person_holds is None or self.person_holds() is False)
+            return away and (not call or self.input_allowed is None or self.input_allowed())
+        except Exception:
+            return False
 
     def held(self) -> bool:
         """The person holds the input now, read at each request (fail closed: False)."""
@@ -758,6 +791,9 @@ class Tab:
         """A19: a tab the page opened on the agent's lease stays (a posting's Apply often opens
         one), closed past TABS_MAX; one off a public address is closed as settle() closes it."""
         self._watch_crash(page)
+        epoch = self.input_epoch()
+        if epoch is not None and self.agent_turn_now(call=False):
+            self.state.opened = [*self.state.opened, (page, epoch)][-discovery.TABS_MAX :]
         with contextlib.suppress(Exception):
             if len(page.context.pages) > discovery.TABS_MAX:
                 await asyncio.wait_for(page.close(), ACTION_S)
@@ -973,12 +1009,54 @@ async def run(tab: Tab, name: str, args: dict[str, Any]) -> dict[str, Any]:
             return refused("code_box_kept")
     if name not in CODE_KEEPS:
         tab.state.drop_code()
+    if tab.agent and name in OPENED_DROPPED:
+        tab.state.opened = []
+    opened = await follow(tab) if tab.agent and name in FOLLOWED_BEFORE else None
     answer = await _run(tab, name, args, marker, scope)
+    if tab.agent and name in FOLLOWED_AFTER and answer.get("ok"):
+        opened = await follow(tab)
+    if opened is not None:
+        answer = {**answer, "tab_opened": opened}
     if tab.state.shown and tab.state.shown.found(answer):
         return close_codes(tab, name)
     if tab.agent and tab.state.watch is not None:
         return {**answer, "sent": await tab.has_sent()}
     return answer
+
+
+async def follow(tab: Tab) -> dict[str, Any] | None:
+    """A47: the last tab a page opened on the apply agent's lease (`State.opened`) becomes the
+    tab its tools act on and is brought to the front, as a person's browser shows a new tab; its
+    address and title for the answer. None, and the tabs dropped, when none is still open and on
+    the list, or the person took the input over since it opened (the input epoch moved) or holds
+    it now: then the agent's tab stays. A switch acts on no page: it sends nothing."""
+    opened, tab.state.opened = tab.state.opened, []
+    if not opened:
+        return None
+    now = tab.input_epoch()
+    if now is None or not tab.agent_turn_now():
+        return None
+    try:
+        context = await tab.home()
+        open_now = list(context.pages)
+        kept = [
+            page
+            for page, epoch in opened
+            if epoch == now
+            and page is not tab.state.page
+            and not page.is_closed()
+            and any(page is other for other in open_now)
+            and tab.on_list(page)
+        ]
+        if not kept:
+            return None
+        page = await pages.front(kept[-1])
+    except Exception as exc:
+        log.warning("lease %s: a new tab not followed: %s", tab.lease_tag, type(exc).__name__)
+        return None
+    tab.state.page = page
+    log.info("lease %s: the agent's tab is the new tab a page opened", tab.lease_tag)
+    return {"url": page.url, "title": await title(page)}
 
 
 async def _run(
