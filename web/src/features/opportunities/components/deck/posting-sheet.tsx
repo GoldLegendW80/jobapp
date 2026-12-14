@@ -19,9 +19,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { PostingBlocks } from "@/components/shared/jobs/posting/posting-blocks";
 import { PostingNotices } from "@/components/shared/jobs/posting/posting-notices";
 import { useJob } from "@/features/jobs/api/use-job";
-import { paragraphs, safeHttpUrl } from "@/features/jobs/helpers/text";
+import { safeHttpUrl } from "@/features/jobs/helpers/text";
 import { useIsPhone } from "@/hooks/use-media-query";
 import { WORDING } from "@/lib/wording";
 import { describeError } from "@/lib/api";
@@ -52,16 +53,11 @@ function PostingText({ card, open }: { card: Card; open: boolean }) {
       </p>
     );
   return (
-    <div
-      data-testid="deck-posting-text"
-      className="flex max-w-prose flex-col gap-3"
-    >
-      {paragraphs(text).map((paragraph, index) => (
-        <p key={index} className="break-words whitespace-pre-line">
-          {paragraph}
-        </p>
-      ))}
-    </div>
+    <PostingBlocks
+      text={text}
+      testId="deck-posting-text"
+      className="max-w-prose"
+    />
   );
 }
 

@@ -595,3 +595,17 @@ Owns: `api/app/jobs/data_title.py`, `api/tests/browser/test_j48_json_titles.py`,
 Decided by the build: the family is "a data text becomes a title", not the one quoted shape, so the ways a script stringifies its cards (a stringified list, one string per card, JSON lines, a field stringified, up to 3 levels: the shapes of `test_j48_json_titles.py`) are read as JSON, and whatever still opens as an object or a list is refused (fail closed) rather than stored. The stored rows are repaired by the visible pass (J39), not by a migration: the pass already rewrites a posting's texts one transaction each, under its lock, leaves the postings a run holds, and computes the fit again from the new title; it walks once after each worker start, so the deploy repairs them. A migration would have had to parse JSON in SQL and compute no fit.
 
 Acceptance: the issue's items (`test_j48_json_titles.py`, `test_j48_data_titles.py`, the whole `api/tests/jobs` and `api/tests/browser`). Measure after the deploy: the postings whose title opens with `{"` (none expected), and the pass's log line (`not_repaired_by_reason`, `data_title`).
+
+### J50: a posting's description reads as the page it came from
+
+Owner, 2026-12-14 (issue [#1002](https://github.com/GoldLegendW80/jobapp/issues/1002)): "je veux que la description des job soit mieux formaté par job posting". The posting's page split its text into paragraphs only (`whitespace-pre-line`), so headings and lists read as one grey wall. Spec: [SPEC-jobs, The posting text on its page](../../SPEC-jobs.md#the-posting-text-on-its-page-jobs-j50-1002). Branch `jobs/J50-description-format`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J50 | #1002 | A pure reader of a text's structure (`features/jobs/helpers/posting-blocks.ts`: headings, lists, paragraphs, rules, bold, links as text) and its rendering by `PostingBlocks` (`components/shared/jobs/posting/posting-blocks.tsx`) in `PostingContent` and the deck's posting sheet (React text only, a measure of about 70 characters, spacing between sections), its vitest and three stories (headings and lists, one flat paragraph, French) | S | none | none | 1 |
+
+Owns: `web/src/features/jobs/helpers/posting-blocks.ts`, `web/src/features/jobs/test/posting-blocks.test.ts`, `web/src/components/shared/jobs/posting/posting-blocks.tsx`, `web/src/components/shared/jobs/posting/posting-content.tsx`, its stories, the PostingText of `web/src/features/opportunities/components/deck/posting-sheet.tsx`, the SPEC-jobs section above.
+
+Decided by the build: no save flattens the lines (each source's text, measured on the code and its fixtures, is in the spec section), so the api is not changed; the lines a page's accessibility snapshot folds inside one paragraph are browserd's, not a save's. The deck's posting sheet (opportunities) shows the same blocks (owner, review round 1: better formatting where postings are read), and `paragraphs()` of `helpers/text.ts`, left without a reader, is removed.
+
+Acceptance: the issue's items (`posting-blocks.test.ts`, `job-detail-page.test.tsx`, the stories).
