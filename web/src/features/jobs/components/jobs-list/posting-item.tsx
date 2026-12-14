@@ -26,7 +26,8 @@ import { PostingChoices } from "@/components/shared/jobs/posting/posting-choices
 import { StatusPill } from "@/components/blocks/status-pill";
 
 /** One posting of the list as a compact card, what decides first at the top: the title, the
- * company and the place beside the fit and the blend; then New, the status, may be closed, what is
+ * company and the place beside the score shown first (the blend when the posting is rated, then
+ * its keyword fit; else the fit); then New, the status, may be closed, what is
  * outside the criteria of its search (a language among them), whether it was seen only in a list;
  * the pay and the date found; and Like, Pass and Apply, acted on in place. */
 export function PostingItem({
@@ -114,9 +115,13 @@ export function PostingItem({
           <div className="flex shrink-0 flex-col items-end gap-1">
             {/* A badge's tint is see-through: on white it reads at 4.5:1 even on a tinted item. */}
             <span className="inline-flex rounded-full bg-card">
-              <FitBadge fit={job.fit} overridden={job.fit_overridden} />
+              {job.blend === null ? (
+                <FitBadge fit={job.fit} overridden={job.fit_overridden} />
+              ) : (
+                <FitBadge fit={job.blend} label="Blend" />
+              )}
             </span>
-            <BlendPill blend={job.blend} />
+            <SecondaryFit job={job} />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -153,15 +158,17 @@ export function PostingItem({
   );
 }
 
-/** The blend of the fit with the career and culture readings (jobs J38), in words, when there is one. */
-function BlendPill({ blend }: { blend: number | null }) {
-  if (blend === null) return null;
+/** Under the blend, the keyword fit it weighs: a secondary detail, when there is a blend. */
+function SecondaryFit({ job }: { job: JobListItem }) {
+  if (job.blend === null || job.fit === null) return null;
   return (
     <StatusPill className="tabular-nums">
-      Blend {blend}
+      Fit {job.fit}
+      {job.fit_overridden ? " manual" : null}
       <span className="sr-only">
         {" "}
-        out of 100, your fit with career and culture
+        out of 100, your profile&apos;s words in the posting
+        {job.fit_overridden ? ", set by hand" : ""}
       </span>
     </StatusPill>
   );

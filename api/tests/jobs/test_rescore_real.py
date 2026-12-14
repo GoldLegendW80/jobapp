@@ -63,14 +63,14 @@ def csv_rows() -> dict[str, dict[str, str]]:
         return {r["id"]: r for r in csv.DictReader(handle)}
 
 
-def engine_fit(slug: str, title: str, skills: SkillsSection) -> int | None:
-    """The fit of the whole posting.txt, as the engine scored it (the port equals the engine,
-    test_scoring_golden.py)."""
+def engine_fit(slug: str, title: str, skills: SkillsSection, prior: float = 0) -> int | None:
+    """The fit of the whole posting.txt, as the engine scored it (the port with `prior=0` equals
+    the engine, test_scoring_golden.py); with `scoring.EVIDENCE_PRIOR`, as a rescore stores it."""
     assert ROOT is not None
     path = ROOT / "data" / "jobs" / slug / "posting.txt"
     if not path.is_file():
         return None
-    return scoring.score(path.read_text(encoding="utf-8"), skills, title=title).fit
+    return scoring.score(path.read_text(encoding="utf-8"), skills, title=title, prior=prior).fit
 
 
 def test_engine_text_scores_like_every_real_posting_file(
@@ -90,7 +90,7 @@ def test_engine_text_scores_like_every_real_posting_file(
     assert compared >= 300
 
 
-def test_rescore_of_harald_imported_rows_keeps_every_csv_fit(
+def test_rescore_of_harald_imported_rows_keeps_every_fit_set_by_hand(
     factory: sessionmaker[Session],
     skills: SkillsSection,
     csv_rows: dict[str, dict[str, str]],
@@ -146,11 +146,17 @@ def test_rescore_of_harald_imported_rows_keeps_every_csv_fit(
             .select_from(JobEvent)
             .where(JobEvent.user_id == user, JobEvent.kind == JobEventKind.fit)
         ).scalar_one()
+    shrunk = {
+        s: engine_fit(s, csv_rows[s]["title"], skills, scoring.EVIDENCE_PRIOR) for s in from_engine
+    }
     for slug, r in csv_rows.items():
-        assert fits[slug] == (int(r["fit"]) if r["fit"] else None), slug
-    assert moved == 0
+        if slug in from_engine:
+            assert fits[slug] == shrunk[slug], slug  # the engine's fit, shrunk
+        else:
+            assert fits[slug] == (int(r["fit"]) if r["fit"] else None), slug
+    assert moved == sum(shrunk[s] != int(csv_rows[s]["fit"]) for s in from_engine)
     with capsys.disabled():
         print(
-            f"\n  rescore of the real rows: {len(from_engine)} engine fits reproduced, "
+            f"\n  rescore of the real rows: {len(from_engine)} engine fits scored again, "
             f"{len(by_hand)} fits set by hand kept, {outcome.skipped_no_text} rows without text"
         )

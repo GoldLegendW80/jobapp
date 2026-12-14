@@ -12,6 +12,7 @@ import base64
 import binascii
 import enum
 import json
+import math
 import re
 import unicodedata
 import uuid
@@ -969,7 +970,9 @@ class JobSort(enum.StrEnum):
     a cursor never skips or repeats a row."""
 
     found_on = "found_on"  # newest found first, then best fit
-    fit = "fit"  # best fit first, unscored last, then newest found
+    # best score shown first (the blend when rated, else the fit; `shown_score`), unscored last,
+    # then newest found
+    fit = "fit"
     company = "company"  # company A to Z (case-insensitive), then title
     status = "status"  # pipeline order (found ... skipped), then best fit
     updated = "updated"  # last changed first
@@ -986,8 +989,65 @@ class _SortKey:
     value_of: Callable[[Job], Any]  # the row's value, as JSON
 
 
-# An unscored job sorts as fit -1: after every scored one in a descending order.
-_FIT = _SortKey(sa.func.coalesce(Job.fit, -1), True, int, lambda j: -1 if j.fit is None else j.fit)
+def reading_scores(stored: Any) -> tuple[int, int] | None:
+    """The career and culture scores of a posting's `match` as `_shown_column` reads them: both
+    whole numbers 0 to 100, else None."""
+    if not isinstance(stored, Mapping):
+        return None
+    values = (stored.get("career"), stored.get("culture"))
+    if not all(
+        isinstance(v, int | float)
+        and not isinstance(v, bool)
+        and math.isfinite(v)
+        and v == int(v)
+        and 0 <= v <= 100
+        for v in values
+    ):
+        return None
+    return int(values[0]), int(values[1])  # type: ignore[arg-type]
+
+
+def shown_score(fit: int | None, stored_match: Any) -> int | None:
+    """The score a list shows first and orders by, the blend of the fit with the career and
+    culture reading (`scoring.blend`), the fit when the posting has no reading."""
+    scores = reading_scores(stored_match)
+    if fit is None or scores is None:
+        return fit
+    return scoring.blend(fit, *scores)
+
+
+def _reading_part(key: str) -> sa.ColumnElement[Any]:
+    part = Job.match[key]
+    number = sa.cast(part.astext, sa.Numeric)
+    return sa.case((sa.func.jsonb_typeof(part) == "number", number), else_=sa.null())
+
+
+def _whole_score(value: sa.ColumnElement[Any]) -> sa.ColumnElement[bool]:
+    return sa.and_(value.between(0, 100), value == sa.func.floor(value))
+
+
+def _shown_column() -> sa.ColumnElement[Any]:
+    """`shown_score` in SQL."""
+    career, culture = _reading_part("career"), _reading_part("culture")
+    fit_w, career_w, culture_w = scoring.BLEND_WEIGHTS
+    total = fit_w * Job.fit + career_w * career + culture_w * culture
+    blended = sa.func.greatest(0, sa.func.least(100, sa.func.floor((total + 50) / 100)))
+    return sa.cast(
+        sa.case(
+            (sa.and_(Job.fit.is_not(None), _whole_score(career), _whole_score(culture)), blended),
+            else_=Job.fit,
+        ),
+        sa.Integer,
+    )
+
+
+# An unscored job sorts as -1: after every scored one in a descending order.
+_SHOWN = _SortKey(
+    sa.func.coalesce(_shown_column(), -1),
+    True,
+    int,
+    lambda j: -1 if j.fit is None else shown_score(j.fit, j.match),
+)
 _FOUND = _SortKey(Job.found_on, True, date.fromisoformat, lambda j: j.found_on.isoformat())
 _ID = _SortKey(Job.id, False, lambda v: uuid.UUID(str(v)), lambda j: str(j.id))
 _UNDATED = date(1, 1, 1)
@@ -1006,14 +1066,18 @@ _PERIOD = _SortKey(
 )
 _PAY = _SortKey(sa.func.coalesce(Job.pay_max, 0), True, int, lambda j: j.pay_max or 0)
 SORT_KEYS: dict[JobSort, tuple[_SortKey, ...]] = {
-    JobSort.found_on: (_FOUND, _FIT, _ID),
-    JobSort.fit: (_FIT, _FOUND, _ID),
+    JobSort.found_on: (_FOUND, _SHOWN, _ID),
+    JobSort.fit: (_SHOWN, _FOUND, _ID),
     JobSort.company: (
         _SortKey(sa.func.lower(Job.company), False, str, lambda j: j.company.lower()),
         _SortKey(sa.func.lower(Job.title), False, str, lambda j: j.title.lower()),
         _ID,
     ),
-    JobSort.status: (_SortKey(Job.status, False, JobStatus, lambda j: j.status.value), _FIT, _ID),
+    JobSort.status: (
+        _SortKey(Job.status, False, JobStatus, lambda j: j.status.value),
+        _SHOWN,
+        _ID,
+    ),
     JobSort.updated: (
         _SortKey(Job.updated_at, True, datetime.fromisoformat, lambda j: j.updated_at.isoformat()),
         _ID,
@@ -1501,14 +1565,14 @@ def draft_fits(
 
 def imported_fit_is_manual(item: ImportJob, skills: SkillsSection | None) -> bool:
     """Whether an imported row's fit was set by hand: it has a fit and a posting text, and the
-    fit is not what the engine computes from that posting (header included). Without skills
-    nothing can be told apart, so nothing is marked."""
+    fit is not what the engine computes from that posting (header included; the engine's ratio,
+    `prior=0`). Without skills nothing can be told apart, so nothing is marked."""
     if skills is None or item.fit is None or item.posting_text is None:
         return False
     if not item.posting_text.strip():
         return False
     text = scoring.engine_text(item.posting_text, item.legacy.get("posting_header"))
-    return scoring.score(text, skills, title=item.title).fit != item.fit
+    return scoring.score(text, skills, title=item.title, prior=0).fit != item.fit
 
 
 # --- editing (PATCH /api/jobs/{id}) -------------------------------------------------------------
@@ -2103,9 +2167,11 @@ def override_candidates(
     these fits, so they are the ones the user set by hand (or scored on another text).
 
     The engine computed fits without the bonus of the search section (opportunities O4) and
-    every scoring path since adds it, so a fit equal to either score is the engine's: a job is
-    a candidate only when its fit differs from both. `computed` is the score with the bonus,
-    the one a rescore would store now."""
+    every scoring path since adds it, and the ratio is now shrunk (`scoring.EVIDENCE_PRIOR`),
+    so a fit equal to the score of either ratio, with or without the bonus (added flat to the
+    engine's ratio, as stored before the prior), is computed: a job is a candidate only when its
+    fit differs from all four. `computed` is the score a rescore would
+    store now."""
     search = user_search(db, user_id)
     jobs = db.execute(
         jobs_of(user_id)
@@ -2119,8 +2185,12 @@ def override_candidates(
         if text is None:
             continue
         computed = scoring.score(text, skills, title=job.title, search=search).fit
-        plain = scoring.score(text, skills, title=job.title).fit if search else computed
-        if job.fit not in (computed, plain):
+        known = {
+            scoring.score(text, skills, title=job.title, search=bonus, prior=prior).fit
+            for bonus in (search, None)
+            for prior in (scoring.EVIDENCE_PRIOR, 0)
+        }
+        if job.fit not in known:
             found.append(OverrideCandidate(job=job, computed=computed))
     return found
 

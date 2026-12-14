@@ -9,8 +9,14 @@ from typing import Any
 import pytest
 
 from app.jobs import scoring
-from app.jobs.scoring import ScoreResult, score
+from app.jobs.scoring import ScoreResult
 from app.profile.schemas import SkillsSection
+
+
+def score(*args: Any, **kwargs: Any) -> ScoreResult:
+    """The engine's rules, its ratio unshrunk (`prior=0`); the prior is in
+    test_j49_score_spread.py."""
+    return scoring.score(*args, **{"prior": 0, **kwargs})
 
 
 def skills(**overrides: Any) -> SkillsSection:

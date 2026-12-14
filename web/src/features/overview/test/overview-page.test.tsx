@@ -159,7 +159,7 @@ describe("the Overview", () => {
     expect(figure(/^Waiting for you/)).toHaveAttribute("href", "/applications");
   });
 
-  it("charts the last searches, lists the best matches by blend, the next search and what is under way", async () => {
+  it("charts the last searches, lists the best matches by the score shown, the next search and what is under way", async () => {
     fakeOverview(NOW);
     renderApp("/overview");
     const searches = await region("Postings found per search");
@@ -180,9 +180,9 @@ describe("the Overview", () => {
     expect(titles).toEqual([
       "Robotics software engineer",
       "Perception engineer",
+      "Motion planning engineer",
       "Controls engineer, mobile robots",
       "Embedded software engineer",
-      "Field robotics technician",
     ]);
     expect(
       within(best).getByRole("link", {

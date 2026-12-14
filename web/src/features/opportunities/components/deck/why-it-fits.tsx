@@ -16,8 +16,9 @@ import {
 const MAX_POINTS = 3;
 
 /**
- * Beside the deck on a wide screen, under Like on a phone: why the posting on top fits. Its fit
- * and what it matches, then the blend, the career and the culture of the assistant's reading
+ * Beside the deck on a wide screen, under Like on a phone: why the posting on top fits. Its blend
+ * first when it is rated, its keyword fit and what it matches, then the career and the
+ * culture of the assistant's reading
  * (read from the posting, as More reads it) with their strengths and gaps, then what to know
  * before applying in full. A posting with no reading says so; a reading that could not be
  * loaded says so, with Retry.
@@ -28,10 +29,18 @@ export function WhyItFits({ card }: { card: Card }) {
   const career = detail?.match_career ?? null;
   const culture = detail?.match_culture ?? null;
   const read = career !== null && culture !== null;
+  const blend = card.blend ?? detail?.blend ?? null;
   const reason = reasonLine(card);
   return (
     <TitledCard title={WHY_IT_FITS.title} description={WHY_IT_FITS.description}>
       <div data-testid="why-it-fits" className="flex flex-col gap-5">
+        {blend !== null ? (
+          <ProgressBar
+            label={WHY_IT_FITS.blend}
+            detail={WHY_IT_FITS.blendDetail}
+            value={blend}
+          />
+        ) : null}
         <ProgressBar
           label={WHY_IT_FITS.fit}
           detail={WHY_IT_FITS.fitDetail}
@@ -43,13 +52,6 @@ export function WhyItFits({ card }: { card: Card }) {
         ) : null}
         {detail && read ? (
           <>
-            {detail.blend !== null ? (
-              <ProgressBar
-                label={WHY_IT_FITS.blend}
-                detail={WHY_IT_FITS.blendDetail}
-                value={detail.blend}
-              />
-            ) : null}
             <ProgressBar
               label={WHY_IT_FITS.career}
               detail={matchBand(career)}

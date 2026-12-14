@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { PostingNotices } from "@/components/shared/jobs/posting/posting-notices";
 import { Button } from "@/components/ui/button";
 import { LivenessBadge } from "@/components/shared/jobs/liveness-badge";
+import { shownScore } from "@/features/jobs/helpers/score";
 import { safeHttpUrl } from "@/features/jobs/helpers/text";
 import { WORDING } from "@/lib/wording";
 import { cn } from "@/lib/utils";
@@ -106,6 +107,7 @@ export function SwipeCard({
   const passStamp = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const reasonId = useId();
+  const shown = shownScore(card);
 
   const motionApi = useCardMotion(element, (pose) => {
     const like = pose.x > 0 ? stampOpacity(pose.x) : 0;
@@ -383,7 +385,7 @@ export function SwipeCard({
           >
             {initials(card.company)}
           </span>
-          <FitDial fit={card.fit} />
+          <FitDial fit={shown.value} label={shown.label} />
         </div>
         <div className="flex flex-col gap-1">
           <h2

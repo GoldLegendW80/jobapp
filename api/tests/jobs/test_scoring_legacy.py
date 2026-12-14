@@ -3,12 +3,20 @@ the profile refused such lists): that list is skipped with one warning, the rest
 
 import logging
 import re
+from typing import Any
 
 import pytest
 
 from app.jobs import scoring
-from app.jobs.scoring import ScoreResult, score
+from app.jobs.scoring import ScoreResult
 from app.profile.schemas import Category, Gate, SkillsSection
+
+
+def score(*args: Any, **kwargs: Any) -> ScoreResult:
+    """The engine's rules, its ratio unshrunk (`prior=0`); the prior is in
+    test_j49_score_spread.py."""
+    return scoring.score(*args, **{"prior": 0, **kwargs})
+
 
 BROKEN = ["(?P<n>agent)", "(?P<n>python)"]  # each valid alone, the joined list is not
 

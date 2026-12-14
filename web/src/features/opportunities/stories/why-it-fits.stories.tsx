@@ -27,7 +27,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Beside the deck of Discover, under Like on a phone: why the posting on top fits. Its fit, then the blend, the career and the culture of the assistant's reading with their strengths and gaps, then what to know before applying, in full.",
+          "Beside the deck of Discover, under Like on a phone: why the posting on top fits. Its blend when it is rated, then its keyword fit, the career and the culture of the assistant's reading with their strengths and gaps, then what to know before applying, in full.",
       },
     },
   },
@@ -37,7 +37,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Read by the assistant: the fit, the blend, career and culture, strengths and gaps. */
+/** Read by the assistant: the blend first, the fit, career and culture, strengths and gaps. */
 export const Read: Story = {
   beforeEach: () => {
     fakeDeck([TOP], { postings: DECK_READINGS });

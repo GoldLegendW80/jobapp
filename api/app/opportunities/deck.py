@@ -14,12 +14,15 @@ word match missed (a soft hyphen inside a word, full width letters) never shows.
 rules cannot be read, the deck is empty and says so (`rules_unreadable`): it fails closed.
 
 **Order.** A posting whose closing date is within SOON_DAYS (`notices.closes_soon`, from today
-on) first, the soonest first (owner, 2026-11-07, "build all" of the career-ops analysis); then
-fit, highest first (no fit last), then the newest `found_on`, then the id: a total order, so a
-reload shows the same card and the cursor names a place in it.
+on) first, the soonest first (owner, 2026-11-07, "build all" of the career-ops analysis);
+then the combined score the card's dial shows, highest first (`jobs.service.shown_score`: the
+blend of the fit with the career and culture reading when the posting was rated, else the fit;
+none last; owner, 2026-12-14, "que par le score combiné"), then the newest `found_on`, then the
+id: a total order, so a reload shows the same card and the cursor names a place in it. The
+threshold stays on the fit.
 
 **Pages.** At most LIMIT_MAX cards per call. The cursor is the sort key of the last card given
-(fit, found_on, id, closes_on) and the day the walk began, not an offset: the next page holds
+(score, found_on, id, closes_on) and the day the walk began, not an offset: the next page holds
 the cards after that key in the deck as it is now, ordered on that same day, so a Pass, a new
 posting, a threshold changed or midnight between two pages never makes a card come twice, and
 the walk always ends. `left` counts the cards from the start of this page on.
@@ -38,7 +41,7 @@ now), and the pay (`pay.pay_text`) and the work mode the posting states (O3), No
 states none, and what to know before the click (`notices.notices_of`).
 
 The never apply decision runs in Python over the light columns of every candidate (id, company,
-title, fit, found_on, whether the sweep skipped it for a rule, and in Full auto the first
+title, fit, match, found_on, whether the sweep skipped it for a rule, and in Full auto the first
 FULL_AUTO_TEXT_CHARS of the text, cut by Postgres `left`, which counts characters as Python
 slicing counts code points): linear in the person's postings. Only the page's rows are read in
 full.
@@ -119,28 +122,28 @@ SortKey = tuple[bool, int, bool, int, int, str]
 
 
 def sort_key(
-    fit: int | None,
+    score: int | None,
     found_on: date,
     posting_id: uuid.UUID,
     closes_on: date | None = None,
     today: date | None = None,
 ) -> SortKey:
     """The deck's order as one ascending tuple: closing within SOON_DAYS of `today` first, the
-    soonest first, then fit descending with no fit last, found_on descending, then the id (its
-    canonical text orders as Postgres orders uuids)."""
+    soonest first, then the shown score descending with none last, found_on descending, then the
+    id (its canonical text orders as Postgres orders uuids)."""
     soon = today is not None and notices.closes_soon(closes_on, today)
     first = closes_on.toordinal() if soon and closes_on is not None else 0
-    return (not soon, first, fit is None, -(fit or 0), -found_on.toordinal(), str(posting_id))
+    return (not soon, first, score is None, -(score or 0), -found_on.toordinal(), str(posting_id))
 
 
 def encode_cursor(
-    fit: int | None,
+    score: int | None,
     found_on: date,
     posting_id: uuid.UUID,
     closes_on: date | None = None,
     today: date | None = None,
 ) -> str:
-    values = [fit, found_on.isoformat(), str(posting_id)]
+    values = [score, found_on.isoformat(), str(posting_id)]
     if today is not None:
         values += [closes_on.isoformat() if closes_on else None, today.isoformat()]
     raw = json.dumps(values, separators=(",", ":"))
@@ -157,12 +160,12 @@ def decode_cursor(text: str) -> tuple[SortKey, date | None]:
         values = json.loads(raw)
         if type(values) is not list or len(values) not in (3, 5):
             raise ValueError(values)
-        fit, day, posting_id = values[:3]
+        score, day, posting_id = values[:3]
         closes = date.fromisoformat(values[3]) if len(values) == 5 and values[3] else None
         today = date.fromisoformat(values[4]) if len(values) == 5 else None
-        if fit is not None and (type(fit) is not int or not 0 <= fit <= 100):
-            raise ValueError(fit)
-        key = sort_key(fit, date.fromisoformat(day), uuid.UUID(posting_id), closes, today)
+        if score is not None and (type(score) is not int or not 0 <= score <= 100):
+            raise ValueError(score)
+        key = sort_key(score, date.fromisoformat(day), uuid.UUID(posting_id), closes, today)
         return key, today
     except (binascii.Error, UnicodeDecodeError, AttributeError, TypeError, ValueError) as exc:
         raise InvalidCursorError("damaged cursor") from exc
@@ -208,7 +211,7 @@ def _candidates(user_id: uuid.UUID, min_fit: int, filters: Filters, mode: Mode) 
         if mode is Mode.full_auto
         else sa.null()  # never_apply reads no text outside Full auto
     )
-    columns = (Job.id, Job.company, Job.title, Job.fit, Job.found_on, Job.closes_on)
+    columns = (Job.id, Job.company, Job.title, Job.fit, Job.match, Job.found_on, Job.closes_on)
     query = sa.select(*columns, head.label("posting_text"), swept.label("swept")).where(
         Job.user_id == user_id,
         Job.status.in_(DECK_STATUSES),
@@ -231,6 +234,10 @@ def _candidates(user_id: uuid.UUID, min_fit: int, filters: Filters, mode: Mode) 
     if filters.source is not None:
         query = query.where(jobs_service.source_condition([filters.source]))
     return query
+
+
+def _score(row: sa.Row) -> int | None:
+    return jobs_service.shown_score(row.fit, row.match)
 
 
 def _excluded(row: sa.Row, rules: Sequence[NeverApplyRule], mode: Mode) -> bool:
@@ -280,7 +287,7 @@ def deck(
 
     rows = db.execute(_candidates(user_id, min_fit, filters, mode)).all()
     keyed = sorted(
-        (sort_key(row.fit, row.found_on, row.id, row.closes_on, began), row)
+        (sort_key(_score(row), row.found_on, row.id, row.closes_on, began), row)
         for row in rows
         if not _excluded(row, rules, mode)
     )
@@ -308,7 +315,7 @@ def deck(
     ]
     last = page[-1][1] if page else None
     next_cursor = (
-        encode_cursor(last.fit, last.found_on, last.id, last.closes_on, began)
+        encode_cursor(_score(last), last.found_on, last.id, last.closes_on, began)
         if last is not None and len(keyed) > len(page)
         else None
     )
