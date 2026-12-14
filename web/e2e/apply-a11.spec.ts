@@ -158,8 +158,10 @@ test("an invented person has the consent and a base CV", async () => {
 
 test("the person adds a cap of 1 for the company on the Applications page", async () => {
   await page.goto("/account");
-  await page.getByRole("button", { name: /Account menu/ }).click();
-  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Settings" })
+    .click();
   await expect(page).toHaveURL(/\/settings\/search$/);
   await page.getByRole("tab", { name: "Applying" }).click();
   await expect(page).toHaveURL(/\/settings\/applications$/);

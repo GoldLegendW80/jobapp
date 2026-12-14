@@ -64,7 +64,7 @@ describe("the shell on a wide screen", () => {
     ).toBe("");
   });
 
-  it("has Activity in the main navigation, not in the account menu, and one Settings entry, Admin in its tabs", async () => {
+  it("has Activity in the main navigation, one Settings entry with Admin in its tabs, and nothing of the sidebar in the account menu", async () => {
     fakeSession(admin);
     const user = userEvent.setup();
     await openJobs();
@@ -85,9 +85,16 @@ describe("the shell on a wide screen", () => {
     expect(
       within(menu).queryByRole("menuitem", { name: "Account" }),
     ).not.toBeInTheDocument();
+    // One link per destination: the sidebar holds Profile and Settings on a wide screen.
     expect(
-      within(menu).getByRole("menuitem", { name: "Settings" }),
-    ).toHaveAttribute("href", "/settings");
+      within(menu).queryByRole("menuitem", { name: "Settings" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Profile" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Sign out" }),
+    ).toBeVisible();
   });
 
   it("opens the workflow runs from Activity", async () => {
@@ -188,7 +195,11 @@ describe("the shell on a phone", () => {
     await openJobs();
     const banner = screen.getByRole("banner");
     expect(within(banner).queryByRole("navigation")).not.toBeInTheDocument();
-    expect(within(banner).getByRole("link", { name: "jobapp" })).toBeVisible();
+    // The mark is no link: Overview, in the tab bar, is the way home.
+    expect(within(banner).getByText("jobapp")).toBeVisible();
+    expect(
+      within(banner).queryByRole("link", { name: "jobapp" }),
+    ).not.toBeInTheDocument();
     expect(
       within(banner).getByRole("button", { name: /^Account menu/ }),
     ).toBeVisible();
@@ -301,14 +312,13 @@ describe("the shell on a phone", () => {
     const user = userEvent.setup();
     await openJobs();
     const order: string[] = [];
-    for (let i = 0; i < 4 + TABS.length; i += 1) {
+    for (let i = 0; i < 3 + TABS.length; i += 1) {
       await user.tab();
       const focused = document.activeElement as HTMLElement;
       order.push(focused.getAttribute("aria-label") ?? focused.textContent);
     }
     expect(order).toEqual([
       "Skip to content",
-      "jobapp",
       "Theme, as the system",
       expect.stringMatching(/^Account menu/),
       ...TABS,
@@ -460,10 +470,9 @@ describe("the sidebar", () => {
     expect(
       within(mainNav()).getByRole("link", { name: "Overview" }),
     ).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "jobapp" })).toHaveAttribute(
-      "href",
-      "/overview",
-    );
+    expect(
+      screen.queryByRole("link", { name: "jobapp" }),
+    ).not.toBeInTheDocument();
   });
 });
 

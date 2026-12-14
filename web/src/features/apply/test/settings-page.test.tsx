@@ -272,9 +272,15 @@ describe("the Applications page", () => {
     expect(
       screen.getByText(/You have not chosen one yet, so 80 applies/),
     ).toBeInTheDocument();
+    // The Search tab is on screen: the section names it, no second link to it.
+    expect(screen.getByText(/You set it in the Search tab/)).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute(
+      "href",
+      "/settings/search",
+    );
     expect(
-      screen.getByRole("link", { name: "Open Settings, Search" }),
-    ).toHaveAttribute("href", "/settings/search");
+      screen.queryByRole("link", { name: /Settings, Search/ }),
+    ).not.toBeInTheDocument();
     // Documents D29: nothing is written from a fit score any more, so no such card.
     expect(screen.queryByText("Write documents from")).toBe(null);
     expect(screen.queryByText(/writes a CV and a letter/)).toBe(null);
@@ -523,7 +529,7 @@ describe("the Applications page", () => {
     ).not.toBeChecked();
   });
 
-  it("is reached from the Settings item of the user menu", async () => {
+  it("is reached from the Settings entry of the sidebar", async () => {
     fakeProfile();
     fakeSettings();
     fakeCaps([]);
@@ -531,9 +537,11 @@ describe("the Applications page", () => {
     const user = userEvent.setup();
     const app = renderApp("/account");
     await user.click(
-      await screen.findByRole("button", { name: /Account menu/ }),
+      within(await screen.findByRole("navigation", { name: "Main" })).getByRole(
+        "link",
+        { name: "Settings" },
+      ),
     );
-    await user.click(await screen.findByRole("menuitem", { name: "Settings" }));
     await screen.findByRole("form", { name: "Search" });
     expect(
       screen.getByRole("heading", { level: 1, name: "Settings" }),
