@@ -300,7 +300,7 @@ test("sign out lands on /login and the back button shows nothing protected", asy
   // which must not render: it sends to sign in again.
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page).toHaveURL(/\/login\?next=\/overview$/);
+  await expect(page).toHaveURL(/\/login\?next=\/settings\/search$/);
   await expect(page.getByRole("banner")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { level: 1, name: /^Welcome back/ }),

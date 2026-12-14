@@ -64,7 +64,7 @@ Rules:
 
 ## Frontend
 
-Routes: `/login`, `/invite/:token`, `/reset/:token`, `/` (protected shell with a header: app name, user menu with Account and Sign out, Admin entry for admins), `/account` (change password), `/admin/users` (users table with a "Browsers at once" column, a toggle 1 or 2 per account, the admin's own row too, saved at once with a toast; invites table, "Invite someone" dialog that shows and copies the link). Unauthenticated access to a protected route redirects to `/login?next=<path>`, and back after sign in. A 401 from any API call sends the user to `/login`. Mobile friendly at 375px.
+Routes: `/login`, `/invite/:token`, `/reset/:token`, `/` (protected shell with a header: app name, user menu with Settings and Sign out; since 2026-12-14 Settings holds Search, Applying, Account and, for admins, Admin as tabs), `/settings/account` (change password; `/account` leads there, query and hash kept), `/admin/users` (the Admin tab of Settings: users table with a "Browsers at once" column, a toggle 1 or 2 per account, the admin's own row too, saved at once with a toast; invites table, "Invite someone" dialog that shows and copies the link). Unauthenticated access to a protected route redirects to `/login?next=<path>`, and back after sign in. A 401 from any API call sends the user to `/login`. Mobile friendly at 375px.
 
 ## Commands
 
