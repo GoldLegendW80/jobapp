@@ -329,7 +329,7 @@ const REVIEW_REASONS: Record<string, string> = {
   never_apply_text:
     "The posting's text mentions a term your rules exclude, so it waits for you.",
   paused_by_you:
-    "You paused automatic applications, so it waits for you. Turn them back on in Settings, Applications.",
+    "You paused automatic applications, so it waits for you. Turn them back on in Settings, Applying.",
   safety_ceiling:
     "Today's safety ceiling of submissions is reached, so it waits for you.",
   company_cap:

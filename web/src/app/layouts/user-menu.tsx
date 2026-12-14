@@ -1,5 +1,5 @@
-import { IdCard, LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
-import { Link, NavLink } from "react-router";
+import { IdCard, LogOut, Settings } from "lucide-react";
+import { Link } from "react-router";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -17,20 +17,17 @@ import { useAuth } from "@/features/auth/helpers/auth-context";
 import { initials } from "./initials";
 
 /**
- * The account menu at the right of the header: Account, Profile and Admin for an admin on a phone
- * (a wide screen has them in the sidebar), Settings, and Sign out. Activity is in the main
- * navigation.
+ * The account menu at the right of the header: Profile on a phone (a wide screen has it in the
+ * sidebar), Settings (its tabs hold the account and, for an admin, Admin), and Sign out. Activity
+ * is in the main navigation.
  */
 export function UserMenu({
   user,
-  adminLink = false,
   profileLink = false,
 }: {
   user: User;
   /** Show Profile here: the phone's tab bar has no room for it. */
   profileLink?: boolean;
-  /** Show Admin here: the header shows no navigation (a phone) and the user is an admin. */
-  adminLink?: boolean;
 }) {
   const { signOut, signingOut } = useAuth();
   const label = user.name || user.email;
@@ -63,12 +60,6 @@ export function UserMenu({
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link to="/account">
-            <UserRound aria-hidden="true" />
-            Account
-          </Link>
-        </DropdownMenuItem>
         {profileLink ? (
           <DropdownMenuItem asChild>
             <Link to="/profile">
@@ -78,19 +69,11 @@ export function UserMenu({
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem asChild>
-          <Link to="/settings/search">
+          <Link to="/settings">
             <Settings aria-hidden="true" />
             Settings
           </Link>
         </DropdownMenuItem>
-        {adminLink ? (
-          <DropdownMenuItem asChild>
-            <NavLink to="/admin/users">
-              <ShieldCheck aria-hidden="true" />
-              Admin
-            </NavLink>
-          </DropdownMenuItem>
-        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           disabled={signingOut}

@@ -25,8 +25,7 @@ const BOTTOM_BAR = "calc(3.5rem + 1px + env(safe-area-inset-bottom))";
  * dark sidebar (the navigation, the search of postings, the next search) and the white content
  * panel, which scrolls the page inside the frame and whose header holds the theme switch and the
  * account menu. A phone (below `sm`): the window scrolls the page, under a header
- * with the app's name, the theme switch and the account menu (which then holds Profile and Admin
- * too), and a bottom tab bar. On every page, a toast says when one of the person's workflow runs
+ * with the app's name, the theme switch and the account menu (which then holds Profile too), and a bottom tab bar. On every page, a toast says when one of the person's workflow runs
  * ends, and when the apply agent asks for them.
  */
 export function AppShell() {
@@ -34,7 +33,6 @@ export function AppShell() {
   const phone = useIsPhone();
   // RequireAuth renders this only with a user; the check keeps the types honest.
   if (!user) return null;
-  const admin = user.role === "admin";
   // One tree at every width: crossing `sm` keeps the page mounted, with its drafts.
   return (
     <div className="min-h-dvh">
@@ -47,7 +45,7 @@ export function AppShell() {
       >
         {phone ? null : (
           <div className="w-56 shrink-0 overflow-y-auto [scrollbar-width:none] lg:w-60">
-            <Sidebar admin={admin} />
+            <Sidebar />
           </div>
         )}
         <ScrollPanel
@@ -75,11 +73,7 @@ export function AppShell() {
             ) : null}
             <div className="ml-auto flex items-center gap-2">
               <ThemeSwitch />
-              <UserMenu
-                user={user}
-                adminLink={phone && admin}
-                profileLink={phone}
-              />
+              <UserMenu user={user} profileLink={phone} />
             </div>
           </header>
           {/* On a phone, right after the header in the page's order: the skip link passes it,

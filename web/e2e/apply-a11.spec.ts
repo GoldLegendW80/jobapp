@@ -47,7 +47,7 @@ const STACK_FORMS = "http://atsforms:8080";
 const KEY = `sk-ant-api03-e2egood${"Dn9x".repeat(20)}Rn42`;
 const COMPANY = "Example Robotics"; // the company of the fake Ashby form (tests/ats_forms_stub.py)
 const CAP_SENTENCE =
-  "You set a limit of applications for this company and it is reached. You can change it in Settings, Applications.";
+  "You set a limit of applications for this company and it is reached. You can change it in Settings, Applying.";
 
 let person: Person;
 let context: BrowserContext;
