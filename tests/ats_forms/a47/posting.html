@@ -1,0 +1,14 @@
+<!doctype html><html lang="fr"><meta charset="utf-8">
+<title>Ingénieur robotique, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A47: an invented job board's posting whose Apply opens the form in a new tab, one way per
+control, as boards do: a link with target=_blank, a button whose script calls window.open in the
+click, and a link to the employer's own site (another host) with target=_blank. -->
+<h1>Ingénieur robotique</h1>
+<p>Example Robotics, Bordeaux. CDI, bras robotisés de nos robots d'entrepôt.</p>
+<p><a id="blank" href="apply.html?via=blank" target="_blank">Postuler en ligne</a></p>
+<button type="button" id="open">Postuler</button>
+<p><a id="other" href="//jobs.a47-hire.test:8080/forms/a47/apply.html?via=other" target="_blank" rel="noopener">Candidater sur le site de l'employeur</a></p>
+<script>
+document.getElementById("open").addEventListener("click", () => window.open("apply.html?via=open", "_blank"));
+</script></body></html>
