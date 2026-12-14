@@ -24,6 +24,47 @@ export type CardState =
   | { tag: "follows" }
   | { tag: "empty" };
 
+/** Where each wait reason is settled, for the link under the sentence. */
+const WAIT_LINKS: Record<WaitReason, { to: string; label: string } | null> = {
+  consent: null,
+  credential: { to: "/account", label: "Open your account" },
+  base_cv: { to: "/profile#your-cv", label: "Open your CVs" },
+  daily_ceiling: null,
+};
+
+/** The link a waiting card shows under its sentence, null for any other state or a wait without one. */
+export function waitLinkOf(
+  state: CardState,
+): { to: string; label: string } | null {
+  return state.tag === "waiting" && state.reason
+    ? WAIT_LINKS[state.reason]
+    : null;
+}
+
+/**
+ * Which of the two rows shows its wait link: one link per destination on the page. `taken` holds
+ * the destinations linked elsewhere on it (the application's status, the no experience line); the
+ * CV row takes a destination before the letter row, which never repeats it.
+ */
+export function shownWaitLinks(
+  cv: CardState,
+  letter: CardState,
+  taken: readonly string[],
+): { cv: boolean; letter: boolean } {
+  const seen = new Set(taken);
+  const shown = { cv: false, letter: false };
+  for (const [kind, state] of [
+    ["cv", cv],
+    ["letter", letter],
+  ] as const) {
+    const to = waitLinkOf(state)?.to;
+    if (to === undefined) continue;
+    shown[kind] = !seen.has(to);
+    seen.add(to);
+  }
+  return shown;
+}
+
 /**
  * A document is written only on a click (documents D29): with none, the card says so. A letter
  * not written yet while the CV's hiring panel runs (`afterPanel`) follows the panel's end: the

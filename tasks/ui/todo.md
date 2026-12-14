@@ -497,5 +497,7 @@ is shown changes, not sizes.
   jobs is the empty Searches card's; the empty Best matches card has no second one.
 - A run's page: with a reason, the reason's Open the posting leads to the posting and the
   summary's About is text. Settings, Applying names the Search tab instead of linking to it.
-- Left for a follow up: the wait links of a posting's documents and its application (the CV row,
-  the letter row and the application's status can each say "Open your account" at once).
+- A posting's wait links: while documents wait, each destination is linked once on the page. The
+  application's status keeps "Open your account" when it shows, else the CV row does; the letter
+  row never repeats a link the CV row shows (it keeps its sentence); the no experience line's
+  "Open your CVs" wins over the rows', else the CV row shows it.

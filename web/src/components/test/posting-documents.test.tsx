@@ -11,6 +11,7 @@ import {
   fakeVersion,
 } from "@/test/documents";
 import { fakeJobDetail, makeDetail } from "@/test/jobs";
+import { fakeApplication, fakeApply } from "@/test/apply";
 import { fakeProfile } from "@/test/profile";
 import { waitForOnFakeClock } from "@/test/clock";
 import { renderApp } from "@/test/render";
@@ -24,6 +25,7 @@ import {
   isBusy,
   LETTER_FOLLOW_MS,
   postingPollInterval,
+  shownWaitLinks,
 } from "@/features/documents/helpers/posting-documents-state";
 
 const JOB_ID = "00000000-0000-4000-9000-000000000001";
@@ -342,12 +344,21 @@ describe("the Documents section of a posting", () => {
         "Waiting for a model credential. Add one in your account.",
       );
       expect(
-        within(card).getByRole("link", { name: "Open your account" }),
-      ).toHaveAttribute("href", "/account");
-      expect(
         within(card).queryByRole("button", { name: "Write now" }),
       ).toBeNull();
     }
+    // The page links the account once: the CV row has it, the letter row keeps its sentence.
+    expect(
+      within(within(section).getByTestId("posting-cv")).getByRole("link", {
+        name: "Open your account",
+      }),
+    ).toHaveAttribute("href", "/account");
+    expect(
+      within(within(section).getByTestId("posting-letter")).queryByRole(
+        "link",
+        { name: "Open your account" },
+      ),
+    ).toBeNull();
     const cv = within(section).getByTestId("posting-cv");
     await user.selectOptions(within(cv).getByRole("combobox"), "cv-2");
     expect(
@@ -742,6 +753,107 @@ describe("the Documents section of a posting", () => {
     ).toBeNull();
   });
 
+  describe("one link per destination while documents wait", () => {
+    const waiting = (reason: "credential" | "base_cv") => ({
+      generation: { status: "waiting" as const, wait_reason: reason },
+    });
+
+    it("links the account once on the CV row when both rows wait for a credential", async () => {
+      fakePosting([
+        ready("cv", waiting("credential")),
+        ready("letter", waiting("credential")),
+      ]);
+      fakeApply({ application: null });
+      await openSection();
+      expect(
+        await screen.findAllByRole("link", { name: "Open your account" }),
+      ).toHaveLength(1);
+      expect(
+        within(screen.getByTestId("posting-cv")).getByRole("link", {
+          name: "Open your account",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("leaves the account to the application's status when it waits for the credential too", async () => {
+      fakePosting([
+        ready("cv", waiting("credential")),
+        ready("letter", waiting("credential")),
+      ]);
+      fakeApply({
+        application: fakeApplication("queued", {
+          needs: "documents:credential",
+        }),
+      });
+      const { section } = await openSection();
+      await screen.findByText("Open your account");
+      const links = screen.getAllByRole("link", { name: "Open your account" });
+      expect(links).toHaveLength(1);
+      expect(section).not.toContainElement(links[0] as HTMLElement);
+    });
+
+    it("links the letter row's account when the CV row has no wait", async () => {
+      fakePosting([ready("cv"), ready("letter", waiting("credential"))]);
+      fakeApply({ application: null });
+      await openSection();
+      const links = await screen.findAllByRole("link", {
+        name: "Open your account",
+      });
+      expect(links).toHaveLength(1);
+      expect(
+        within(screen.getByTestId("posting-letter")).getByRole("link", {
+          name: "Open your account",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("links the CVs once on the CV row when both rows wait for a base CV", async () => {
+      fakePosting([
+        ready("cv", waiting("base_cv")),
+        ready("letter", waiting("base_cv")),
+      ]);
+      fakeApply({ application: null });
+      await openSection();
+      const links = await screen.findAllByRole("link", {
+        name: "Open your CVs",
+      });
+      expect(links).toHaveLength(1);
+      expect(links[0]).toHaveAttribute("href", "/profile#your-cv");
+      expect(
+        within(screen.getByTestId("posting-cv")).getByRole("link", {
+          name: "Open your CVs",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("leaves a destination to the element that takes it, the CV row before the letter row", () => {
+      const credential = { tag: "waiting", reason: "credential" } as const;
+      const base = { tag: "waiting", reason: "base_cv" } as const;
+      const empty = { tag: "empty" } as const;
+      expect(shownWaitLinks(credential, credential, [])).toEqual({
+        cv: true,
+        letter: false,
+      });
+      expect(shownWaitLinks(credential, credential, ["/account"])).toEqual({
+        cv: false,
+        letter: false,
+      });
+      // The no experience line's Open your CVs wins over both rows'.
+      expect(shownWaitLinks(base, base, ["/profile#your-cv"])).toEqual({
+        cv: false,
+        letter: false,
+      });
+      expect(shownWaitLinks(base, credential, [])).toEqual({
+        cv: true,
+        letter: true,
+      });
+      expect(shownWaitLinks(empty, credential, [])).toEqual({
+        cv: false,
+        letter: true,
+      });
+    });
+  });
+
   it("does not ask when the profile has an experience", async () => {
     fakePosting([]);
     fakeDocuments();
@@ -767,13 +879,16 @@ describe("the document page of a posting", () => {
   });
 
   it("says a letter that was never written has not been", async () => {
-    fakePosting([ready("cv")]);
+    const api = fakePosting([ready("cv")]);
     renderApp(`${PATH}/documents/letter`);
     expect(
       await screen.findByText(
         /The letter of this posting has not been written/,
       ),
     ).toBeVisible();
+    // The breadcrumb is the way back to the posting, the empty state has no second one.
+    expect(crumb(api.job.title)).toHaveAttribute("href", PATH);
+    expect(screen.queryByRole("link", { name: "Open the posting" })).toBeNull();
   });
 
   it("is not found for a kind that is neither cv nor letter", async () => {

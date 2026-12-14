@@ -30,6 +30,7 @@ import {
 } from "@/features/documents/helpers/labels";
 import {
   cardState,
+  waitLinkOf,
   type CardState,
 } from "@/features/documents/helpers/posting-documents-state";
 
@@ -37,14 +38,6 @@ import { PanelLine } from "./panel-panel";
 
 /** Width of the page 1 thumbnail of a row: sharp at twice its size on screen. */
 const PREVIEW_WIDTH = 160;
-
-/** Where each wait reason is settled, for the link under the sentence. */
-const WAIT_LINKS: Record<WaitReason, { to: string; label: string } | null> = {
-  consent: null,
-  credential: { to: "/account", label: "Open your account" },
-  base_cv: { to: "/profile#your-cv", label: "Open your CVs" },
-  daily_ceiling: null,
-};
 
 const TITLES: Record<Kind, string> = { cv: "CV", letter: "Letter" };
 
@@ -69,6 +62,7 @@ export function PostingDocumentRow({
   letterWritten,
   afterPanel = false,
   held = false,
+  showWaitLink = true,
 }: {
   jobId: string;
   kind: Kind;
@@ -86,6 +80,8 @@ export function PostingDocumentRow({
   afterPanel?: boolean;
   /** The posting's text is needed first (jobs J31): no Write now. */
   held?: boolean;
+  /** False when the page links the wait's destination elsewhere: one link per destination. */
+  showWaitLink?: boolean;
 }) {
   const selectId = useId();
   const state = cardState(document, afterPanel);
@@ -151,7 +147,12 @@ export function PostingDocumentRow({
           ) : null}
         </div>
 
-        <StateLine state={state} kind={kind} hasVersion={latest !== null} />
+        <StateLine
+          state={state}
+          kind={kind}
+          hasVersion={latest !== null}
+          showWaitLink={showWaitLink}
+        />
         {latest !== null ? <PanelLine documentId={document?.id} /> : null}
 
         {kind === "cv" && cvs.length > 0 ? (
@@ -266,15 +267,17 @@ function StateLine({
   state,
   kind,
   hasVersion,
+  showWaitLink,
 }: {
   state: CardState;
   kind: Kind;
   hasVersion: boolean;
+  showWaitLink: boolean;
 }) {
   const noun = NOUNS[kind];
   switch (state.tag) {
     case "waiting": {
-      const link = state.reason ? WAIT_LINKS[state.reason] : null;
+      const link = showWaitLink ? waitLinkOf(state) : null;
       return (
         <div className="flex flex-col gap-1 text-sm" data-testid="card-state">
           <p>

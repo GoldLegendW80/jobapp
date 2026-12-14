@@ -196,6 +196,14 @@ describe("the Overview", () => {
         }),
       ).toBeEnabled();
     });
+    // The key figures lead to the lists: no card repeats them with a See all.
+    expect(screen.queryByRole("link", { name: /^See all/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /in Applications$/ })).toBeNull();
+    expect(
+      within(screen.getByRole("main"))
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("href") === "/applications"),
+    ).toHaveLength(1);
 
     const next = await region("Scheduled searches");
     expect(await within(next).findByText("Main search")).toBeVisible();
@@ -250,6 +258,8 @@ describe("the Overview", () => {
         name: "Find jobs",
       }),
     ).toHaveAttribute("href", "/jobs?find=1");
+    // The empty Best matches card keeps its sentence, not a second link to the same dialog.
+    expect(screen.getAllByRole("link", { name: "Find jobs" })).toHaveLength(1);
     expect(await screen.findByText("No match to apply to yet")).toBeVisible();
     expect(await screen.findByText("Nothing under way")).toBeVisible();
     const next = await region("Scheduled searches");
