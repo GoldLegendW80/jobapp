@@ -30,6 +30,7 @@ import { AnswerBank } from "../components/answer-bank";
 import { ApplySettingsSummary } from "../components/apply-settings-summary";
 import { CapsEditor } from "../components/caps-editor";
 import { FullAutoSection } from "../components/full-auto-settings";
+import { ScoreApplySection } from "../components/score-apply-settings";
 import { readFit, type ApplySettings } from "../api/settings-api";
 import {
   useApplySettings,
@@ -65,6 +66,7 @@ export function ApplicationsSettingsPage() {
             <>
               <ReviewBeforeSendSection settings={query.data} />
               <FullAutoSection settings={query.data} />
+              <ScoreApplySection settings={query.data} />
               <PauseSection settings={query.data} />
               <ThresholdsSection settings={query.data} />
             </>

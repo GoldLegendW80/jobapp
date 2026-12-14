@@ -109,7 +109,7 @@ def test_the_setting_is_off_by_default_and_a_wake_marks_nobody(
     db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
 ) -> None:
     values = caps.settings_of(db, person_a.user_id)
-    assert (values.score_apply_since, values.score_apply_from) == (None, 90)
+    assert (values.score_apply_since, values.score_apply_from) == (None, 85)
     rate(db, person_a.posting_id)
     wake(db, person_a)
     assert due(db, person_a) is None
@@ -264,7 +264,7 @@ def test_each_posting_starts_once_across_ticks_and_wakes(
         score_start.STARTED,
         found.id,
         SCORE,
-        90,
+        85,
     )
     # A worker that died before clearing the wake: the next tick finds nothing left to start.
     assert score_start.start_one(db, person_a.user_id, person_a.posting_id, AT, stub) == "applied"
@@ -320,7 +320,7 @@ def test_the_missing_documents_are_asked_as_a_click_asks_them_before_the_applica
     [found] = applications(db, person_a)
     [started] = [e for e in events(db, found.id) if e.kind == score_start.EVENT]
     assert started.data["documents"] == ["cv", "letter"]
-    assert (started.data["score"], started.data["threshold"]) == (SCORE, 90)
+    assert (started.data["score"], started.data["threshold"]) == (SCORE, 85)
     triggers = db.scalars(
         sa.select(DocumentGeneration.trigger).where(DocumentGeneration.user_id == person_a.user_id)
     ).all()
@@ -328,7 +328,7 @@ def test_the_missing_documents_are_asked_as_a_click_asks_them_before_the_applica
     assert set(triggers) == {GenerationTrigger.click}
     assert applier.origin(db, found) == "score"
     assert score_start.reason_of(db, found) == (
-        f"Applied by itself: combined score {SCORE}, your threshold 90"
+        f"Applied by itself: combined score {SCORE}, your threshold 85"
     )
 
 

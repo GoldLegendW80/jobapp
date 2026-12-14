@@ -277,7 +277,7 @@ class Values:
     write_documents_from: int | None
     review_before_send: bool = False
     # Apply A48: "Apply by itself from a combined score of", on while `score_apply_since` is set.
-    score_apply_from: int = 90
+    score_apply_from: int = 85
     score_apply_since: datetime | None = None
 
 
@@ -290,7 +290,7 @@ def _saved_documents_min_fit(search: SearchSection | None) -> int | None:
     return search.documents.min_fit
 
 
-SCORE_APPLY_DEFAULT = 90  # the owner's own number, 2026-12-14
+SCORE_APPLY_DEFAULT = 85  # the owner, 2026-12-14: "mets le seuil par défaut à 85"
 
 
 def settings_of(db: Session, user_id: uuid.UUID) -> Values:

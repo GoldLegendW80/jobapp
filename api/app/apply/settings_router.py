@@ -8,7 +8,7 @@
   `review_before_send` is "Let me review each filled form before it is sent" (issue #738, off by
   default): unticked, the job page's Apply button fills and sends (`direct`); ticked, it starts
   Review first. Likes keep `mode_after_like`. `score_apply` and `score_apply_from` are "Apply by
-  itself from a combined score of" (apply A48, owner 2026-12-14: off for every account, 90 until
+  itself from a combined score of" (apply A48, owner 2026-12-14: off for every account, 85 until
   the person picks a number; `score_start.py`).
   PUT changes `mode_after_like`, `paused`, `min_fit`, `review_before_send`, `score_apply` and
   `score_apply_from`; anything else is a 422. Turning Full auto on records the time
