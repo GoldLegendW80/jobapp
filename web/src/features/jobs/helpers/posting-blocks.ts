@@ -24,7 +24,6 @@ const LEAD_MAX = 60;
 /** Lines per blank line under which a text's lines are its blocks (`linesAreBlocks`). */
 const BLOCK_LINES_PER_GAP = 4;
 
-const MARKDOWN_HEADING = /^#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 // The marks of a bulleted line: ASCII ones as markdown writes them, the typographic bullets.
 const BULLET = /^[ \t]*([-*+•◦▪▫●○■□‣⁃–—·➢➤►▶✓✔])[ \t]+(\S.*)$/u;
 const NUMBERED = /^[ \t]*(\d{1,3}[.)])[ \t]+(\S.*)$/;
@@ -93,6 +92,23 @@ const SECTIONS = new Set([
   "votre role",
 ]);
 
+/** A line trimmed, its space and tab runs as one space: every rule below sees a run of one
+ * character, so none of them backtracks over a long run (the text may hold 200,000 characters). */
+function oneSpaced(line: string): string {
+  return line.trim().replace(/[ \t]+/g, " ");
+}
+
+/** A markdown heading's text ("## Benefits ##" reads "Benefits"), or null; `line` is one spaced. */
+function markdownHeading(line: string): string | null {
+  let level = 0;
+  while (line[level] === "#") level += 1;
+  if (level === 0 || level > 6 || line[level] !== " ") return null;
+  let end = line.length;
+  while (end > level + 1 && line[end - 1] === "#") end -= 1;
+  const closed = end > level + 1 && end < line.length && line[end - 1] === " ";
+  return line.slice(level + 1, closed ? end : line.length).trim() || null;
+}
+
 /** A line as the section list compares it: lower case, no accents, letters and spaces only. */
 export function fold(line: string): string {
   return line
@@ -117,10 +133,12 @@ function allCaps(line: string): boolean {
 /** The heading a line is, or null: a markdown heading, a bold line, a known section name, a
  * short line ending with a colon, a short line in capitals. */
 export function headingOf(raw: string): string | null {
-  const line = raw.trim();
+  const line = oneSpaced(raw);
   if (!line) return null;
-  const markdown = MARKDOWN_HEADING.exec(line);
-  if (markdown) return (markdown[1] ?? "").trim() || null;
+  if (line.startsWith("#")) {
+    const markdown = markdownHeading(line);
+    if (markdown) return markdown;
+  }
   if (line.length > HEADING_MAX) return null;
   const bold = BOLD_LINE.exec(line);
   if (bold) {
@@ -202,7 +220,7 @@ function linesAreBlocks(lines: string[]): boolean {
  * a paragraph, as written.
  */
 export function postingBlocks(text: string): PostingBlock[] {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const lines = text.replace(/\r\n?/g, "\n").split("\n").map(oneSpaced);
   const oneLineBlocks = linesAreBlocks(lines);
   const blocks: PostingBlock[] = [];
   let paragraph: string[] = [];
@@ -224,8 +242,7 @@ export function postingBlocks(text: string): PostingBlock[] {
     list.items.push(item);
   };
 
-  for (const [index, raw] of lines.entries()) {
-    const line = raw.trim();
+  for (const [index, line] of lines.entries()) {
     if (!line) {
       endParagraph();
       endList();
@@ -237,7 +254,7 @@ export function postingBlocks(text: string): PostingBlock[] {
       blocks.push({ kind: "rule" });
       continue;
     }
-    const found = itemOf(raw);
+    const found = itemOf(line);
     if (found) {
       addItem(found.item, found.ordered);
       continue;

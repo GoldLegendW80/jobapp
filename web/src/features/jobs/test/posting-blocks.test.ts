@@ -302,3 +302,95 @@ describe("inlineParts", () => {
     ]);
   });
 });
+
+describe("postingBlocks on long runs", () => {
+  // Measured: each runs in a few milliseconds once linear; quadratic, the first took about 10 s.
+  const BOUND_MS = 1500;
+  const timed = <T>(read: () => T): T => {
+    const start = performance.now();
+    const result = read();
+    expect(performance.now() - start).toBeLessThan(BOUND_MS);
+    return result;
+  };
+
+  it.each<[string, string, PostingBlock[]]>([
+    [
+      "spaces before an inline bullet",
+      "a" + " ".repeat(100_000) + "•x",
+      [{ kind: "paragraph", text: "a •x" }],
+    ],
+    [
+      "tabs and spaces before an inline bullet",
+      "a" + "\t ".repeat(50_000) + "•x",
+      [{ kind: "paragraph", text: "a •x" }],
+    ],
+    [
+      "spaces inside a markdown heading",
+      "# a" + " ".repeat(100_000) + "x",
+      [{ kind: "heading", text: "a x" }],
+    ],
+    [
+      "tabs inside a markdown heading",
+      "# a" + "\t".repeat(100_000) + "x",
+      [{ kind: "heading", text: "a x" }],
+    ],
+    [
+      "hashes and spaces mixed in a markdown heading",
+      "# a" + " #".repeat(50_000),
+      [{ kind: "heading", text: "a" + " #".repeat(49_999) }],
+    ],
+    [
+      "a run of hashes in a markdown heading",
+      "# " + "#".repeat(100_000) + "x",
+      [{ kind: "heading", text: "#".repeat(100_000) + "x" }],
+    ],
+    [
+      "a run of hashes alone",
+      "#".repeat(100_000),
+      [{ kind: "paragraph", text: "#".repeat(100_000) }],
+    ],
+    [
+      "a run of bullets",
+      "• ".repeat(50_000) + "x",
+      [
+        {
+          kind: "list",
+          ordered: false,
+          items: [{ marker: null, text: "• ".repeat(49_999) + "x" }],
+        },
+      ],
+    ],
+    [
+      "dashes spaced like a rule, then a word",
+      "- ".repeat(50_000) + "x",
+      [
+        {
+          kind: "list",
+          ordered: false,
+          items: [{ marker: null, text: "- ".repeat(49_999) + "x" }],
+        },
+      ],
+    ],
+    ["a rule of tabs and dashes", "-\t".repeat(50_000), [{ kind: "rule" }]],
+  ])("reads %s in linear time", (_name, text, blocks) => {
+    expect(timed(() => postingBlocks(text))).toEqual(blocks);
+  });
+
+  it("reads inline bullets spread over a long line", () => {
+    const blocks = timed(() => postingBlocks("Stack:" + " • a".repeat(30_000)));
+    expect(blocks[0]).toEqual({ kind: "heading", text: "Stack:" });
+    expect(blocks[1]).toMatchObject({ kind: "list" });
+    expect(blocks[1]?.kind === "list" && blocks[1].items).toHaveLength(30_000);
+  });
+
+  it.each([
+    ["unclosed links", "[a](https://" + "x".repeat(40) + " ", 2_000],
+    ["unclosed bold", "**a ", 25_000],
+    ["unclosed underscores", "__a ", 25_000],
+    ["open brackets", "[", 100_000],
+  ])("keeps every character of %s in linear time", (_name, piece, times) => {
+    const text = piece.repeat(times);
+    const parts = timed(() => inlineParts(text));
+    expect(parts.map((part) => part.text).join("")).toBe(text);
+  });
+});

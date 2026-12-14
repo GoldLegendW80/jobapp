@@ -602,10 +602,10 @@ Owner, 2026-12-14 (issue [#1002](https://github.com/GoldLegendW80/jobapp/issues/
 
 | Id | Issue | What | Scope | Depends on | Migration | Group |
 |---|---|---|---|---|---|---|
-| J50 | #1002 | A pure reader of a text's structure (`features/jobs/helpers/posting-blocks.ts`: headings, lists, paragraphs, rules, bold, links as text) and its rendering in `PostingContent` (React text only, a measure of about 70 characters, spacing between sections), its vitest and three stories (headings and lists, one flat paragraph, French) | S | none | none | 1 |
+| J50 | #1002 | A pure reader of a text's structure (`features/jobs/helpers/posting-blocks.ts`: headings, lists, paragraphs, rules, bold, links as text) and its rendering by `PostingBlocks` (`components/shared/jobs/posting/posting-blocks.tsx`) in `PostingContent` and the deck's posting sheet (React text only, a measure of about 70 characters, spacing between sections), its vitest and three stories (headings and lists, one flat paragraph, French) | S | none | none | 1 |
 
-Owns: `web/src/features/jobs/helpers/posting-blocks.ts`, `web/src/features/jobs/test/posting-blocks.test.ts`, `web/src/components/shared/jobs/posting/posting-content.tsx`, its stories, the SPEC-jobs section above.
+Owns: `web/src/features/jobs/helpers/posting-blocks.ts`, `web/src/features/jobs/test/posting-blocks.test.ts`, `web/src/components/shared/jobs/posting/posting-blocks.tsx`, `web/src/components/shared/jobs/posting/posting-content.tsx`, its stories, the PostingText of `web/src/features/opportunities/components/deck/posting-sheet.tsx`, the SPEC-jobs section above.
 
-Decided by the build: no save flattens the lines (each source's text, measured on the code and its fixtures, is in the spec section), so the api is not changed; the lines a page's accessibility snapshot folds inside one paragraph are browserd's, not a save's. The deck's posting sheet (opportunities) keeps its paragraphs: it is not this page.
+Decided by the build: no save flattens the lines (each source's text, measured on the code and its fixtures, is in the spec section), so the api is not changed; the lines a page's accessibility snapshot folds inside one paragraph are browserd's, not a save's. The deck's posting sheet (opportunities) shows the same blocks (owner, review round 1: better formatting where postings are read), and `paragraphs()` of `helpers/text.ts`, left without a reader, is removed.
 
 Acceptance: the issue's items (`posting-blocks.test.ts`, `job-detail-page.test.tsx`, the stories).
