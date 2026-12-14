@@ -25,7 +25,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The postings found for the person, scored against their profile: the List view of Jobs. Route /jobs, the first page after signing in. Each row says first what decides: the fit and the blend beside the title, then New, the status, may be closed, what is outside the criteria (a language among them) and seen only in a list, and acts in place with Like, Pass and Apply. One header for both views (Find jobs, Add a posting, and More actions: the automatic search, past searches, rescoring), the List and Map tabs, then a toolbar: search, Filters, and the status toggles with their counts. From 1024px wide the list and the selected posting sit side by side, each scrolling on its own; the selection is in the address (`/jobs?job=<id>`), the first posting when none. Below, the list alone, a tap opening the posting's page.",
+          "The postings found for the person, scored against their profile: the List view of Jobs. Route /jobs, the first page after signing in. Each row says first what decides: the blend beside the title when the posting is rated, its keyword fit under it (else the fit), then New, the status, may be closed, what is outside the criteria (a language among them) and seen only in a list, and acts in place with Like, Pass and Apply. One header for both views (Find jobs, Add a posting, and More actions: the automatic search, past searches, rescoring), the List and Map tabs, then a toolbar: search, Filters, and the status toggles with their counts. From 1024px wide the list and the selected posting sit side by side, each scrolling on its own; the selection is in the address (`/jobs?job=<id>`), the first posting when none. Below, the list alone, a tap opening the posting's page.",
       },
     },
   },
@@ -52,7 +52,7 @@ export const BrowsePostings: Story = {
 /** Today, as the story runs, so the first postings read New on any day. */
 const TODAY = new Date().toISOString().slice(0, 10);
 
-/** As a job seeker, I want each row to say first its fit and blend, whether it is new, closed or asks a language I lack, with Like, Pass and Apply on it, so that I tell at a glance which postings deserve my time and act without leaving the list. */
+/** As a job seeker, I want each row to say first its blend, or its fit when it is not rated,, whether it is new, closed or asks a language I lack, with Like, Pass and Apply on it, so that I tell at a glance which postings deserve my time and act without leaving the list. */
 export const SeeWhichPostingsAreWorthMyTime: Story = {
   beforeEach: () => {
     const [first, second, third, ...rest] = POSTINGS;

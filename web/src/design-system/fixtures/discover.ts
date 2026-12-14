@@ -10,7 +10,7 @@ const PAY: Record<string, string> = {
   month: "a month",
 };
 
-/** The invented postings of POSTINGS as deck cards, best fit first, each with its reason. */
+/** The invented postings of POSTINGS as deck cards, best match first, each with its reason. */
 export const DECK: Card[] = POSTINGS.filter(
   (job) => job.fit !== null && job.fit >= 58,
 )

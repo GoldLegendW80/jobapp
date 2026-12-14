@@ -23,7 +23,9 @@ What `save` stores, under the posting's row lock:
   posting saved stores the languages it kept, none included, so the backlog knows it was read for
   them, and History tells them unless a first reading found none;
 - the clean description: the text cut from the first match of the agent's start words to the last
-  match of its end words after it (`cut`), refused under CUT_MIN_CHARS, and refused when the
+  match of its end words after it (`cut`), its first line's list or heading mark kept (jobs J51,
+  `text_marks`; a quote's words are found across a mark, a mark being no word), refused under
+  CUT_MIN_CHARS, and refused when the
   agent was not shown the whole text (`_seen_whole`: shortened to TEXT_SHOWN_MAX, or changed
   since the run was bound), so no word it never saw is cut away; the cut becomes the posting
   text and its head the description, and the fit is computed again as a rescore does, a fit set
@@ -85,7 +87,7 @@ from app.agents import credentials, definitions, failures, limits, runs
 from app.agents.models import AgentRun, RunStatus
 from app.browser.nature import nature_contract
 from app.browser.words import words as _words
-from app.jobs import criteria_badge, service
+from app.jobs import criteria_badge, service, text_marks
 from app.jobs import languages as tongues
 from app.jobs.models import (
     ContractType,
@@ -97,6 +99,7 @@ from app.jobs.models import (
     SweepStatus,
     WorkMode,
 )
+from app.jobs.text_marks import line_start
 from app.jobs.visible_text import visible, visible_line
 from app.opportunities import pay as pays
 
@@ -329,7 +332,8 @@ def cut(text: str, folded: str, origin: list[int], start: object, end: object) -
     last = hay.rfind(f" {tail} ")
     if first < 0 or last < first:
         return None
-    begin = origin[first]
+    # The cut's first line keeps its list or heading mark (`text_marks`).
+    begin = line_start(text, origin[first])
     stop = origin[last + len(tail) - 1] + 1
     while stop < len(text) and not text[stop].isspace() and not text[stop].isalnum():
         stop += 1
@@ -995,7 +999,7 @@ def _describe(
         return
     edits["description"] = {"from_chars": len(text), "to_chars": len(piece)}
     job.posting_text = piece
-    job.description = piece[:DESCRIPTION_CHARS] or None
+    job.description = text_marks.head(piece, DESCRIPTION_CHARS) or None
     outcome.stored.append("description")
     service.read_text(job, now)
     skills = service.user_skills(db, job.user_id)

@@ -32,7 +32,8 @@ from app.db import get_session
 from app.identity import deps
 from app.identity.models import User
 from app.identity.schemas import ErrorOut
-from app.jobs import notices
+from app.jobs import notices, scoring
+from app.jobs import service as jobs_service
 from app.jobs.models import ContractType, Job, JobStatus, WorkMode
 from app.jobs.schemas import LivenessOut, NoticeOut
 from app.opportunities import deck as decks
@@ -69,6 +70,9 @@ class CardOut(BaseModel):
     source: str | None
     url: str | None
     fit: int | None
+    # The blend of the fit with the career and culture reading (scoring.blend), shown first and
+    # the deck's order; None until the posting is rated.
+    blend: int | None = None
     found_on: str
     reason: ReasonOut
     # What the posting states (O3): "45,000 to 55,000 EUR a year", "remote"; None when nothing.
@@ -117,6 +121,12 @@ def _uuid_or_404(value: str) -> uuid.UUID:
     return uuid.UUID(value)
 
 
+def _blend(posting: Job) -> int | None:
+    """The score the deck orders by, None for an unrated posting (the card shows its fit)."""
+    scores = jobs_service.reading_scores(posting.match)
+    return None if scores is None else scoring.blend(posting.fit, *scores)
+
+
 def _card(card: decks.Card) -> CardOut:
     posting = card.posting
     return CardOut(
@@ -128,6 +138,7 @@ def _card(card: decks.Card) -> CardOut:
         source=posting.source,
         url=posting.url,
         fit=posting.fit,
+        blend=_blend(posting),
         found_on=posting.found_on.isoformat(),
         reason=ReasonOut(
             matches=list(card.reason.matches), gap=card.reason.gap, text=card.reason.text

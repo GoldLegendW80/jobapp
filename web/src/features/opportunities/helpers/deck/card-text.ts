@@ -97,7 +97,7 @@ export const MODE_HEADLINES: Record<Mode, string> = {
 export const WHY_IT_FITS = {
   title: "Why it fits",
   description: "How the posting on top meets your profile.",
-  fit: "Fit",
+  fit: "Keyword fit",
   fitDetail: "Your profile's words found in the posting",
   none: "None",
   blend: "Blend",

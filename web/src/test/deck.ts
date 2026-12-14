@@ -27,6 +27,7 @@ export function makeCard(n: number, overrides: Partial<Card> = {}): Card {
     source: "greenhouse:example",
     url: `https://boards.example.org/example/jobs/${n}`,
     fit: 90 - n,
+    blend: null,
     found_on: "2026-10-18",
     reason: {
       matches: ["Python", "FastAPI"],

@@ -35,6 +35,31 @@ async def body_text(page) -> str:
         return ""
 
 
+async def persisted_pages(browser, context) -> list:
+    """The tabs of the person's persisted context, Chromium's default one: a connection of its
+    own files a tab of a context it did not make (a joined slot's) under its default context."""
+    cdp = await browser.new_browser_cdp_session()
+    try:
+        default = (await cdp.send("Target.getBrowserContexts")).get("defaultBrowserContextId")
+    finally:
+        await cdp.detach()
+    if default is None:
+        return list(context.pages)
+    kept = []
+    for page in context.pages:
+        try:  # a tab closed meanwhile is not the persisted context's any more
+            session = await context.new_cdp_session(page)
+            try:
+                found = (await session.send("Target.getTargetInfo"))["targetInfo"]
+            finally:
+                await session.detach()
+        except Exception:  # noqa: S112 - a dev path: the tab is left out
+            continue
+        if found.get("browserContextId") == default:
+            kept.append(page)
+    return kept
+
+
 async def run(action: str, args: list[str]) -> dict:
     from playwright.async_api import async_playwright
 
@@ -42,7 +67,8 @@ async def run(action: str, args: list[str]) -> dict:
     async with async_playwright() as pw:
         browser = await pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
         context = browser.contexts[0]
-        page = context.pages[0] if context.pages else await context.new_page()
+        persisted = await persisted_pages(browser, context)
+        page = persisted[0] if persisted else await context.new_page()
         if action == "snapshot":
             await pages.navigate(page, args[0])
             return {"snapshot": await pages.snapshot_for_ai(page)}

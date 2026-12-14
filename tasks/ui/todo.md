@@ -53,8 +53,8 @@ Issue #933. Depends on: UI1 (merged). Branch `ui/UI2-overview`.
   or skipped; found today), Applications sent (sent today), Waiting for you (started today).
 - Then, in cards: postings found per search (the last six searches that ended, found and new);
   best matches by blend (the open postings with the best fit, the hundred the list's first page
-  holds, ranked by blend); the applications under way with their state; the next search, the
-  other scheduled ones, and its schedule.
+  holds, ranked by the combined score, the fit while unrated); the applications under way with
+  their state; the next search, the other scheduled ones, and its schedule.
 - Main action: each row of What needs you leads to its place (the posting's Apply section, the
   run's page). Every card has the one action that fits: a key figure opens the list it counts;
   the searches open the newest one's postings; a match opens the posting or applies through the

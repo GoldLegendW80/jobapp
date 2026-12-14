@@ -48,7 +48,7 @@ def test_unknown_fields_and_model_text_do_not_invent_employer_date_or_evidence()
         assert finding.company is None
         assert finding.published_on is None
         assert finding.location == ""
-        assert finding.text == "Robot Engineer\nBuild robots with Python"
+        assert finding.text == "## Robot Engineer\nBuild robots with Python"
         assert finding.evidence == {"title": "Robot Engineer", "rule": "heading"}
         assert not one.found
         assert one.verified_count == 1
@@ -642,7 +642,7 @@ def test_primary_article_excludes_related_job_and_account_container_neighbours(f
         one = await observed(snapshot, commit)
         await one.report_verified([report()])
         [finding] = batches[0].findings
-        assert finding.text == "Robot Engineer"
+        assert finding.text == "## Robot Engineer"
         assert finding.company is None
         assert finding.evidence == {"title": "Robot Engineer", "rule": "heading"}
 
@@ -897,9 +897,9 @@ def test_narrative_scope_regression_keeps_owned_duties(article, nested, layout, 
         assert not error
         assert json.loads(answer)["kept"] == 1
         [finding] = batches[0].findings
-        expected = ["Robot Engineer", "Employer: Example Robotics"]
+        expected = ["## Robot Engineer", "Employer: Example Robotics"]
         if layout != "article":
-            expected.append("Fonctions Ω")
+            expected.append("## Fonctions Ω")
         if isinstance(nested, str):
             expected.append("Owned")
         expected.extend([duty, "Follow the reference while maintaining the tools"])
@@ -977,7 +977,7 @@ def test_narrative_scope_regression_excludes_foreign_sections(article, nested, c
         assert json.loads(answer)["kept"] == 1
         [finding] = batches[0].findings
         assert finding.text == (
-            "Robot Engineer\nEmployer: Example Robotics\nMaintain the primary robot service"
+            "## Robot Engineer\nEmployer: Example Robotics\nMaintain the primary robot service"
         )
         assert marker not in finding.text
         assert "Boundary Ω" not in finding.text
@@ -1046,7 +1046,7 @@ def test_narrative_scope_regression_binds_flat_sections_to_their_heading(article
             f'{indent}- heading "Robot Engineer" [level=1]'
             f"\n{indent}- paragraph: Employer: Example Robotics"
         )
-        expected = "Robot Engineer\nEmployer: Example Robotics"
+        expected = "## Robot Engineer\nEmployer: Example Robotics"
         if primary_duties:
             snapshot += f"\n{indent}- paragraph: Maintain the primary robot service"
             expected += "\nMaintain the primary robot service"

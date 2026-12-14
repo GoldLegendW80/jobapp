@@ -397,13 +397,14 @@ def test_the_fit_rises_by_the_bonus_and_never_above_100() -> None:
     text = POSTING + "A fintech startup.\n"
     base = scoring.score(text, SKILLS, title="Senior Engineer")
     raised = scoring.score(text, SKILLS, title="Senior Engineer", search=wanted)
-    assert raised.fit == min(100, base.fit + scoring.BONUS_CAP)
+    assert base.fit < raised.fit == scoring.with_bonus(base.fit, scoring.BONUS_CAP) < 100
     assert raised.bonus.points == scoring.BONUS_CAP
     # The competencies and gaps the card shows never change with the bonus.
     assert (raised.competencies, raised.gaps) == (base.competencies, base.gaps)
     top = make_skills(adjacent=[], none=[], years_experience=None)
-    assert scoring.score(text, top, title="Senior Engineer").fit == 100
-    assert scoring.score(text, top, title="Senior Engineer", search=wanted).fit == 100
+    # The engine's ratio at 100 (`prior=0`, a flat bonus): the bonus never takes it above.
+    assert scoring.score(text, top, title="Senior Engineer", prior=0).fit == 100
+    assert scoring.score(text, top, title="Senior Engineer", search=wanted, prior=0).fit == 100
 
 
 def test_a_gated_posting_below_zero_stays_at_zero() -> None:
@@ -482,7 +483,7 @@ def test_a_rescore_applies_the_bonus_keeps_manual_fits_and_isolates_people(
     base = scoring.score(text, SKILLS, title="Senior Engineer").fit
     plain = scoring.score(POSTING, SKILLS, title="Engineer").fit
     assert fits(factory, alice.id) == {
-        "Senior Engineer": min(100, base + 10),
+        "Senior Engineer": scoring.with_bonus(base, 10),
         "Engineer": plain,  # still there, without a bonus
         "Senior Manual": 42,
     }
@@ -522,7 +523,7 @@ def test_a_swept_new_posting_earns_the_bonus(
         assert job.posting_text is not None
         plain = scoring.score(job.posting_text, skills, title=job.title).fit
         raised = scoring.score(job.posting_text, skills, title=job.title, search=wanted).fit
-        assert raised == plain + 3
+        assert plain < raised == scoring.with_bonus(plain, 3)
         assert job.fit == raised
 
 
@@ -548,7 +549,7 @@ def test_a_job_added_by_hand_earns_the_bonus(factory: sessionmaker[Session], api
     )
     assert response.status_code == 201, response.text
     plain = scoring.score(text, SKILLS, title="Senior Engineer").fit
-    assert response.json()["fit"] == plain + 3
+    assert response.json()["fit"] == scoring.with_bonus(plain, 3)
 
 
 def test_clearing_a_manual_fit_restores_the_fit_with_the_bonus(
@@ -569,7 +570,10 @@ def test_clearing_a_manual_fit_restores_the_fit_with_the_bonus(
     response = api.request("PATCH", f"/api/jobs/{job.id}", token=alice.token, json={"fit": None})
     assert response.status_code == 200, response.text
     plain = scoring.score(POSTING, SKILLS, title="Senior Engineer").fit
-    assert (response.json()["fit"], response.json()["fit_overridden"]) == (plain + 3, False)
+    assert (response.json()["fit"], response.json()["fit_overridden"]) == (
+        scoring.with_bonus(plain, 3),
+        False,
+    )
 
 
 @pytest.mark.parametrize(
@@ -607,18 +611,23 @@ def test_mark_overrides_skips_a_fit_with_the_bonus_and_keeps_a_hand_fit(
         search=SENIOR.model_dump(mode="json"),
     )
     plain = scoring.score(POSTING, SKILLS, title="Senior Engineer").fit
+    raised = scoring.with_bonus(plain, 3)
+    # The engine's ratio with the points added flat, as stored before the prior.
+    flat = scoring.score(POSTING, SKILLS, title="Senior Engineer", prior=0).fit + 3
+    assert len({plain, raised, flat, 42}) == 4
     seed(
         factory,
         alice.id,
         [
-            {"title": "Senior Engineer", "posting_text": POSTING, "fit": plain + 3},  # a rescore
+            {"title": "Senior Engineer", "posting_text": POSTING, "fit": raised},  # a rescore
             {"title": "Senior Engineer", "posting_text": POSTING, "fit": plain},  # the engine
             {"title": "Senior Engineer", "posting_text": POSTING, "fit": 42},  # by hand
+            {"title": "Senior Engineer", "posting_text": POSTING, "fit": flat},  # before the prior
         ],
     )
     with factory() as db:
         found = service.override_candidates(db, alice.id, SKILLS)
-    assert [(c.job.slug, c.job.fit, c.computed) for c in found] == [("job-2", 42, plain + 3)]
+    assert [(c.job.slug, c.job.fit, c.computed) for c in found] == [("job-2", 42, raised)]
 
 
 def test_mark_overrides_without_a_search_compares_with_the_plain_score(

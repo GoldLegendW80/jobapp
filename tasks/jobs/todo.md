@@ -596,6 +596,20 @@ Decided by the build: the family is "a data text becomes a title", not the one q
 
 Acceptance: the issue's items (`test_j48_json_titles.py`, `test_j48_data_titles.py`, the whole `api/tests/jobs` and `api/tests/browser`). Measure after the deploy: the postings whose title opens with `{"` (none expected), and the pass's log line (`not_repaired_by_reason`, `data_title`).
 
+### J49: the score stops saturating at 100
+
+Owner, 2026-12-14 (issue [#1001](https://github.com/GoldLegendW80/jobapp/issues/1001)): "je trouve ça bizarre d'avoir autant de 100". Measured on production on 2026-12-12: of 153 open postings, 42 at 100, 66 at 90 or more, the lowest at 62. Cause: the fit is a ratio of the matched categories only, so two have categories and nothing else give 100, as twenty do; J38 measured it and left the blend for a next slice. Spec: [SPEC-jobs, Scoring](../../SPEC-jobs.md#scoring) and [Career and culture](../../SPEC-jobs.md#career-and-culture-jobs-j38-876). Branch `jobs/J49-score-not-saturated`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J49 | #1001 | `scoring.EVIDENCE_PRIOR` in the ratio (`prior=0` the engine's, for the golden test, the import and mark overrides); `SCORING_VERSION` kept in the rescore's outcome, an older one claimable as a skills change is, `ask_version` once per worker start; `service.shown_score` and its SQL for the Jobs list's order; `blend` on Discover's card; the blend first and the keyword fit beside it on the row, the posting's page, Discover and Overview | M | none | none | 1 |
+
+Owns: `api/app/jobs/scoring.py`, `rescore.py` (the version), `service.py` (`reading_scores`, `shown_score`, `_shown_column`, the sort keys, the two engine comparisons), `api/tests/jobs/j49_corpus.py`, `test_j49_score_spread.py`, `test_j49_rescore_and_order.py`, the web places that show the score first. Touches: `api/app/opportunities/router.py` (`CardOut.blend`), `deck.py` (the order), `api/tests/opportunities/test_j49_deck_order.py`, `web/src/components/shared/jobs/badges.tsx` (`FitBadge`'s `label`), the engine rule tests (`test_scoring.py`, `test_scoring_legacy.py`, `test_o4_bonus.py`, `prior=0`), `test_rescore_real.py`, `test_scoring_golden.py`.
+
+Decided by the build (planner defaults the owner may change): the prior is 2, calibrated on 19 invented postings of one invented profile (`j49_corpus.py`; no `../data` on the build laptop): before, 13 at 100 and 15 at 70 or more; after, none at 100, the 3 dense ones at 96 to 97, the 4 with several have terms 85 to 91, those naming a few 50 to 82, 12 at 70 or more. No migration: the version lives in the rescore's outcome (JSON), a rescore that failed is done for its version as before ("Rescore all postings" stays). The sort's name stays `fit` in the address, its label becomes "Best match". Discover's threshold stays on the fit (the issue's Minimum fit); its dial shows the blend and, after review round 1, its order is by that combined score (owner, 2026-12-14: "que par le score combiné"; `deck.py`, `test_j49_deck_order.py`). Review round 1 also: the O4 bonus is a share of the room left above the fit (`scoring.with_bonus`), since 3, 7 or 10 points added flat put two have categories in a requirements part back at 100 (with a 10 point bonus on every corpus posting: 0 at 100 and 3 at 95 or more, against 4 and 7 flat); `prior=0` keeps the flat bonus, the formula stored before the prior.
+
+Left: a posting held by another transaction during the version rescore keeps its old fit until the next rescore (counted `skipped_busy`, as before); measure after the deploy: the distribution of the open postings' fits (with the bonus) and blends, how many at 100 and at 95 or more, and how many cross the person's `min_fit`.
+
 ### J50: a posting's description reads as the page it came from
 
 Owner, 2026-12-14 (issue [#1002](https://github.com/GoldLegendW80/jobapp/issues/1002)): "je veux que la description des job soit mieux formaté par job posting". The posting's page split its text into paragraphs only (`whitespace-pre-line`), so headings and lists read as one grey wall. Spec: [SPEC-jobs, The posting text on its page](../../SPEC-jobs.md#the-posting-text-on-its-page-jobs-j50-1002). Branch `jobs/J50-description-format`.
@@ -609,3 +623,17 @@ Owns: `web/src/features/jobs/helpers/posting-blocks.ts`, `web/src/features/jobs/
 Decided by the build: no save flattens the lines (each source's text, measured on the code and its fixtures, is in the spec section), so the api is not changed; the lines a page's accessibility snapshot folds inside one paragraph are browserd's, not a save's. The deck's posting sheet (opportunities) shows the same blocks (owner, review round 1: better formatting where postings are read), and `paragraphs()` of `helpers/text.ts`, left without a reader, is removed.
 
 Acceptance: the issue's items (`posting-blocks.test.ts`, `job-detail-page.test.tsx`, the stories).
+
+### J51: list and heading marks kept when a posting's text is saved
+
+Owner, 2026-12-14: "je veux que la description des job soit mieux formaté par job posting" (issue [#1010](https://github.com/GoldLegendW80/jobapp/issues/1010), the follow up of J50, [#1002](https://github.com/GoldLegendW80/jobapp/issues/1002)). J50 shows headings and lists, but the job feeds, the company boards (`feeds.plain_text`) and a website's page read in the browser (`finder._detail`) wrote a list item or a heading as a bare line. Spec: [SPEC-jobs, List and heading marks](../../SPEC-jobs.md#list-and-heading-marks-jobs-j51-1010). Branch `jobs/J51-list-marks-at-save`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J51 | #1010 | "• " before an `li`'s first line and "## " before a heading's, unless a mark of its kind is there already (`app/jobs/text_marks.py`, `feeds._Text`, `plain_text(marks=True)` for the feeds' and boards' texts); the same for a page's `listitem` and `heading` nodes (`finder._detail`); Arbeitnow's word checks, J42's `relined`, the reader's quotes and cut and J47's permit quote across a mark | S | none in code; #1008 (J50) for the rendering | none | 1 |
+
+Owns: `api/app/jobs/text_marks.py`, `api/app/jobs/feeds/__init__.py` (`_Text`, `plain_text`), the description calls of `arbeitnow.py`, `himalayas.py`, `adzuna.py`, `freehire.py` and `boards/ats.py` (`_html`), `arbeitnow.converted` and `converted_whole`, `boards/lines.relined`, `reader.cut`, the end of `finder._detail` (`_marked_lines`), `api/tests/jobs/test_j51_marks.py`. Touches: the exact text tests of the sources (updated on purpose).
+
+Decided by the build: the marks are J50's own (`• `, `## `), so the text reads the same before J50 lands; an `ol` is marked "• " (its numbers are the browser's, not the text's); a one line value (`feeds.line`) and the page a liveness check reads hold no mark; the pass's repair of an Arbeitnow text stored as the failed shape (`arbeitnow.repair`) writes the marks as a new save does (J39's tests hold the repair equal to the answer read today), and repairs no text it did not repair before; no other stored text is rewritten; the 300 character short description (`Job.description`) stays plain: every save writes `text_marks.head(text, 300)` (the marks of the lines left out), and `boards/lines._derived` still treats a description equal to the stored text's head, marked or plain, as unedited. Left: an `ol`'s numbers; a one line board text relined against items of which only some wrote their own bullet.
+
+Acceptance: the issue's items (`test_j51_marks.py`, the whole `api/tests/jobs`, `api/tests/ingestion` and `api/tests/browser`).

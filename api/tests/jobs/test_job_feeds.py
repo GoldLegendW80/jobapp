@@ -222,7 +222,7 @@ def test_arbeitnow_maps_filters_and_pages_back_to_the_window() -> None:
     )
     assert first.contract is ContractType.CDI
     assert first.published_on == "2026-10-30"
-    assert first.text == "Forward Deployed Engineer at Example Robotics.\nPython\nLLM agents"
+    assert first.text == "Forward Deployed Engineer at Example Robotics.\n• Python\n• LLM agents"
     assert first.evidence == {"api": "arbeitnow", "external_id": first.external_id}
     assert kept["senior-ai-engineer-lyon-2001"].contract is ContractType.Stage
     # A title not wanted, an unwanted one, two places not wanted (Berlin, and a remote posting
@@ -461,7 +461,7 @@ def test_himalayas_searches_saved_titles_in_france_and_keeps_its_links() -> None
     )
     assert genai.location == "Remote, France, Spain"
     assert genai.work_mode == "remote"
-    assert genai.text == "GenAI Engineer\nRemote team, Python."
+    assert genai.text == "## GenAI Engineer\nRemote team, Python."
     assert kept["AI Engineer"].contract is ContractType.Freelance
     assert entry["left_out"] == {"title": 1}
     assert entry["outcome"] == "complete"
