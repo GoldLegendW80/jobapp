@@ -22,9 +22,9 @@ import { bestByBlend, jobsLink, OPEN_FILTERS } from "../helpers/overview";
 
 /**
  * The best matches to apply to: of the open postings that match best (the hundred the Jobs
- * list's first page holds, in its "Best match" order), those with the best blend of fit, career
- * and culture, then the unrated ones by their fit. Each opens its posting, or applies through
- * the Jobs list's own confirmation (`BulkApplyDialog`).
+ * list's first page holds, in its "Best match" order), those with the best score shown: the blend
+ * of fit, career and culture, or the fit of an unrated one. Each opens its posting, or applies
+ * through the Jobs list's own confirmation (`BulkApplyDialog`).
  */
 export function BestMatchesCard() {
   const jobs = useJobs(listQuery(OPEN_FILTERS));
@@ -33,7 +33,7 @@ export function BestMatchesCard() {
   return (
     <TitledCard
       title="Best matches"
-      description="Ranked by blend of fit, career and culture, among your 100 best matched open postings."
+      description="Ranked by blend of fit, career and culture, or by fit until rated, among your 100 best matched open postings."
       action={
         <Button asChild variant="outline">
           <Link to={jobsLink(OPEN_FILTERS)}>See all</Link>

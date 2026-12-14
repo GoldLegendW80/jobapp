@@ -66,7 +66,7 @@ describe("the searches' bars", () => {
 });
 
 describe("the best matches", () => {
-  it("ranks by blend, a posting without one after, by fit, and drops the unscored", () => {
+  it("ranks by the score shown, the blend or else the fit, and drops the unscored", () => {
     const best = bestByBlend([
       makeJob(1, { fit: 95, blend: null }),
       makeJob(2, { fit: 80, blend: 90 }),
@@ -74,7 +74,7 @@ describe("the best matches", () => {
       makeJob(4, { fit: 85, blend: 70 }),
       makeJob(5, { fit: 99, blend: null }),
     ]);
-    expect(best.map((job) => job.fit)).toEqual([80, 85, 99, 95]);
+    expect(best.map((job) => job.fit)).toEqual([99, 95, 80, 85]);
   });
 
   it("shows five at most", () => {

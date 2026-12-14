@@ -18,6 +18,7 @@ import {
   type JobFilters,
 } from "@/features/jobs/helpers/filters";
 import type { JobStatus } from "@/features/jobs/helpers/labels";
+import { shownScore } from "@/features/jobs/helpers/score";
 
 /** The statuses of a posting not yet applied to, nor closed, rejected or skipped. */
 export const OPEN_STATUSES: JobStatus[] = [
@@ -131,13 +132,15 @@ export function peak(bars: readonly SearchBar[]): number | undefined {
 /** How many matches the card shows. */
 export const BEST_MATCHES = 5;
 
-/** The best of `items` by blend, then by fit; a posting with no fit is no match. */
+/** The best of `items` by the score each shows (`shownScore`), then by fit; a posting with no
+ * fit is no match. */
 export function bestByBlend(items: readonly JobListItem[]): JobListItem[] {
   return items
     .filter((item) => item.fit !== null)
     .sort(
       (a, b) =>
-        (b.blend ?? -1) - (a.blend ?? -1) || (b.fit ?? 0) - (a.fit ?? 0),
+        (shownScore(b).value ?? 0) - (shownScore(a).value ?? 0) ||
+        (b.fit ?? 0) - (a.fit ?? 0),
     )
     .slice(0, BEST_MATCHES);
 }
