@@ -188,16 +188,20 @@ describe("Your search in numbers", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers Jobs when there is nothing to count", async () => {
+  it("leads back to Jobs once, from the breadcrumb, when there is nothing to count", async () => {
     fakeInsights(NO_INSIGHTS);
     renderApp("/jobs/insights");
     expect(
       await screen.findByText("Nothing to count yet", {}, WAIT),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to Jobs" })).toHaveAttribute(
-      "href",
-      "/jobs",
-    );
+    // The breadcrumb is the way back to Jobs, the empty state has no second one.
+    expect(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole(
+        "link",
+        { name: "Jobs" },
+      ),
+    ).toHaveAttribute("href", "/jobs");
+    expect(screen.queryByRole("link", { name: "Go to Jobs" })).toBeNull();
   });
 
   it("says what failed and retries", async () => {

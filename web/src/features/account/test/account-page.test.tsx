@@ -79,7 +79,7 @@ const submitPassword = (user: ReturnType<typeof userEvent.setup>) =>
   );
 
 describe("account page", () => {
-  it("opens from Settings in the user menu, its Account tab, and shows the model key first, then the other cards", async () => {
+  it("opens from Settings in the sidebar, its Account tab, and shows the model key first, then the other cards", async () => {
     account();
     const { location, user } = await (async () => {
       const utils = renderApp("/");
@@ -90,9 +90,11 @@ describe("account page", () => {
       return { ...utils, user: userEvent.setup() };
     })();
     await user.click(
-      screen.getByRole("button", { name: /Account menu, Harald Example/ }),
+      within(screen.getByRole("navigation", { name: "Main" })).getByRole(
+        "link",
+        { name: "Settings" },
+      ),
     );
-    await user.click(await screen.findByRole("menuitem", { name: "Settings" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "Settings" }),
     ).toBeInTheDocument();

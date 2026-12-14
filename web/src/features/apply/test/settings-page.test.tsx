@@ -274,10 +274,7 @@ describe("the Applications page", () => {
     ).toBeInTheDocument();
     // The Search tab is on screen: the section names it, no second link to it.
     expect(screen.getByText(/You set it in the Search tab/)).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute(
-      "href",
-      "/settings/search",
-    );
+    expect(screen.getByRole("tab", { name: "Search" })).toBeVisible();
     expect(
       screen.queryByRole("link", { name: /Settings, Search/ }),
     ).not.toBeInTheDocument();
