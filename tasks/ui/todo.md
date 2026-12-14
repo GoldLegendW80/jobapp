@@ -464,7 +464,8 @@ nothing is cut or hidden.
 - Space one step smaller in the shared components: `Card` and `TitledCard` pad 16 px (was 20),
   `Page` and `PageBody` 16 to 20 px between parts (was 24 to 32), `Section`, `PageTabs`, `Tabs`,
   `FieldSet` and `FieldGroup` gaps, `Item` rows, the accordion's rows, `EmptyState` and `Empty`
-  (32 px of padding, was 48), `LoadingCard`, `KeyFigure`, `Facts`.
+  (32 px of padding, was 48), `LoadingCard`, `KeyFigure`, `Facts`; `BarChart` 208 px high (was
+  256).
 - Controls: buttons, icon buttons, fields, selects, input groups and toggles are 36 px high from
   `sm` up (was 40; `lg` 40, was 44); on a phone they keep 40 px (44 for `lg`), the touch target.
   Focus rings and contrast are unchanged.
