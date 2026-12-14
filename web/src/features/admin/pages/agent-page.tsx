@@ -1,12 +1,11 @@
 import { Bot } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
-import { Button } from "@/components/ui/button";
 import { useTitle } from "@/hooks/use-title";
 import { isApiError } from "@/lib/api";
 
@@ -34,11 +33,6 @@ export function AdminAgentPage() {
             icon={Bot}
             title="No agent has this name"
             description="It may have been renamed or removed from the code."
-            actions={
-              <Button asChild>
-                <Link to="/admin/agents">See all agents</Link>
-              </Button>
-            }
           />
         ) : (
           <LoadError query={agent}>The agent could not be loaded.</LoadError>

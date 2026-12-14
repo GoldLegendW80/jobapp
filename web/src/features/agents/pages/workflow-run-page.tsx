@@ -9,14 +9,13 @@
  */
 import { SearchX } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
-import { Button } from "@/components/ui/button";
 import { WorkflowDiagram } from "@/components/shared/agents/workflow-diagram";
 import { isApiError } from "@/lib/api";
 import { useTitle } from "@/hooks/use-title";
@@ -77,15 +76,7 @@ export function WorkflowRunPage() {
       <Page>
         <PageHeader trail={trail} title={WORDING.activity} />
         {gone ? (
-          <EmptyState
-            icon={SearchX}
-            title="This run no longer exists"
-            actions={
-              <Button asChild variant="outline">
-                <Link to="/activity">{WORDING.allWorkflows}</Link>
-              </Button>
-            }
-          />
+          <EmptyState icon={SearchX} title="This run no longer exists" />
         ) : query.isPending ? (
           <LoadingCard>Loading the run</LoadingCard>
         ) : (

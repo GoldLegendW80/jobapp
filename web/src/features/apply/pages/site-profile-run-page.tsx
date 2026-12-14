@@ -1,5 +1,5 @@
 import { CircleAlert, ClipboardList, Info, SearchX } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
@@ -72,11 +72,6 @@ function SiteProfileRunContent({ id }: { id: string }) {
             icon={SearchX}
             title="This request no longer exists"
             description="This request to complete your profile on a site no longer exists. Start a new one from your Account page."
-            actions={
-              <Button asChild variant="outline">
-                <Link to="/account">Back to Account</Link>
-              </Button>
-            }
           />
         ) : (
           <LoadError query={query}>

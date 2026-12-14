@@ -6,9 +6,8 @@
  * list's one dialog of Apply to a selection (`BulkApplyDialog`, opened by `onApply` with this
  * posting alone), which names the posting, its documents ready or written first, and what the
  * review box makes it do; its "Apply to 1" starts it as one Apply click. A row with an
- * application under way links to it instead.
+ * application under way says where it stands instead: the card itself opens the posting.
  */
-import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -36,13 +35,10 @@ const UNDER_WAY: Partial<Record<Phase, string>> = {
 
 export function ApplyRow({
   job,
-  from,
   focusable,
   onApply,
 }: {
   job: JobListItem;
-  /** The list's query string, so the posting page can come back to the same view. */
-  from: string;
   /** The row has the list's focus: its button is the next tab stop. */
   focusable: boolean;
   /** Opens the list's confirmation for this posting. */
@@ -51,19 +47,7 @@ export function ApplyRow({
   const offer = useApplyOffer(job);
   if (offer.kind === "under-way") {
     const words = UNDER_WAY[offer.phase];
-    return words ? (
-      <Link
-        to={`/jobs/${job.id}`}
-        state={{ from }}
-        tabIndex={focusable ? 0 : -1}
-        className="text-xs font-medium underline underline-offset-4"
-      >
-        {words}
-        <span className="sr-only">
-          : the application to {job.title} at {job.company}
-        </span>
-      </Link>
-    ) : null;
+    return words ? <span className="text-xs font-medium">{words}</span> : null;
   }
   if (offer.kind === "hidden") return null;
   const { waits, settings } = offer;

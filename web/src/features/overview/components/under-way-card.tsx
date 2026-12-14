@@ -14,19 +14,13 @@ import { stateWords, underWay } from "../helpers/overview";
 /** How many applications the card lists; Applications holds them all. */
 const ROWS = 6;
 
-/** The applications the app works on now, each with where it stands; each opens its posting. */
+/** The applications the app works on now, each with where it stands; each opens its posting. All
+ * of them are the key figure Waiting for you's page, Applications. */
 export function UnderWayCard() {
   const queue = useQueue();
   const items = underWay(queue.data?.items ?? []);
   return (
-    <TitledCard
-      title="Applications under way"
-      action={
-        <Button asChild variant="outline" className="h-11">
-          <Link to="/applications">See all</Link>
-        </Button>
-      }
-    >
+    <TitledCard title="Applications under way">
       {queue.isError ? (
         <LoadError query={queue}>
           Your applications could not be read.

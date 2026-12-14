@@ -172,14 +172,6 @@ export function cancelResultLine(
 /** A refusal of Cancel all the api sent without a sentence. */
 export const OTHER_NOT_CANCELLED = "Open it to see where it stands.";
 
-/**
- * What the posting's page shows and the card does not: the live view, the run report and the
- * screenshot after the click. An item after the click also offers its decisions on the card.
- */
-export const needsPostingPage = (item: QueueItem) =>
-  item.mode === "manual" ||
-  ["needs_person", "refused_by_site", "submit_unknown"].includes(item.state);
-
 /** The app could not confirm the click: the person says it was submitted (the posting's "unknown"). */
 export const canConfirmSubmitted = (item: QueueItem) =>
   item.state === "submit_unknown";

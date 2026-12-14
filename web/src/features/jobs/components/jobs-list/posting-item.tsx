@@ -98,14 +98,21 @@ export function PostingItem({
             </AvatarFallback>
           </Avatar>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <Link
-              to={`/jobs/${job.id}`}
-              state={{ from }}
-              tabIndex={-1}
-              className="line-clamp-2 text-[15px] font-semibold break-words hover:underline"
-            >
-              {job.title}
-            </Link>
+            {isCurrent ? (
+              // Open beside the list: its pane's Open full page leads to its page.
+              <span className="line-clamp-2 text-[15px] font-semibold break-words">
+                {job.title}
+              </span>
+            ) : (
+              <Link
+                to={`/jobs/${job.id}`}
+                state={{ from }}
+                tabIndex={-1}
+                className="line-clamp-2 text-[15px] font-semibold break-words hover:underline"
+              >
+                {job.title}
+              </Link>
+            )}
             <p className="truncate text-sm">{job.company}</p>
             <p className="truncate text-xs text-muted-foreground">
               {placeLine(job)}
@@ -141,12 +148,7 @@ export function PostingItem({
         </p>
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <PostingChoices job={job} compact focusable={focusable} />
-          <ApplyRow
-            job={job}
-            from={from}
-            focusable={focusable}
-            onApply={onApply}
-          />
+          <ApplyRow job={job} focusable={focusable} onApply={onApply} />
         </div>
       </div>
     </li>

@@ -1,5 +1,4 @@
 import { ChartNoAxesColumn } from "lucide-react";
-import { Link } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
@@ -7,7 +6,6 @@ import { LoadingCard } from "@/components/blocks/loading-card";
 import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { Section } from "@/components/blocks/section";
-import { Button } from "@/components/ui/button";
 import { useTitle } from "@/hooks/use-title";
 
 import { useInsights, type Insights } from "../api/insights-api";
@@ -112,11 +110,6 @@ export function InsightsPage() {
           icon={ChartNoAxesColumn}
           title="Nothing to count yet"
           description="Once postings are found and you apply, their numbers show here."
-          actions={
-            <Button asChild>
-              <Link to="/jobs">Go to Jobs</Link>
-            </Button>
-          }
         />
       ) : (
         <Numbers data={query.data} />

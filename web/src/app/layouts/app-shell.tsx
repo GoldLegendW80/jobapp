@@ -25,7 +25,7 @@ const BOTTOM_BAR = "calc(3.5rem + 1px + env(safe-area-inset-bottom))";
  * dark sidebar (the navigation, the search of postings, the next search) and the white content
  * panel, which scrolls the page inside the frame and whose header holds the theme switch and the
  * account menu. A phone (below `sm`): the window scrolls the page, under a header
- * with the app's name, the theme switch and the account menu (which then holds Profile too), and a bottom tab bar. On every page, a toast says when one of the person's workflow runs
+ * with the app's name, the theme switch and the account menu (which then holds Profile and Settings), and a bottom tab bar. On every page, a toast says when one of the person's workflow runs
  * ends, and when the apply agent asks for them.
  */
 export function AppShell() {
@@ -68,12 +68,10 @@ export function AppShell() {
                 : "h-18 px-5 pt-2 lg:px-7",
             )}
           >
-            {phone ? (
-              <Brand to="/overview" className="bg-transparent pl-0" />
-            ) : null}
+            {phone ? <Brand className="bg-transparent pl-0" /> : null}
             <div className="ml-auto flex items-center gap-2">
               <ThemeSwitch />
-              <UserMenu user={user} profileLink={phone} />
+              <UserMenu user={user} navigation={phone} />
             </div>
           </header>
           {/* On a phone, right after the header in the page's order: the skip link passes it,

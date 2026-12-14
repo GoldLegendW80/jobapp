@@ -18,14 +18,13 @@ import {
   canReject,
   canRetry,
   canSayNotSent,
-  needsPostingPage,
 } from "@/features/apply/helpers/queue-state";
 
 /**
  * The buttons at the foot of a queue card, each where the item's state offers it, the primary
  * first: Approve and submit (waiting on unsaved or required answers), the agent's list on the job
  * page, Reject, "It was sent", "It was not sent", Try again (`retryKind`), Cancel (at any moment
- * before an end, A24) and Open the posting. When the assistant reported that it sent nothing, or
+ * before an end, A24); the card's title opens the posting. When the assistant reported that it sent nothing, or
  * waited before it filled anything (`nothingSent`, A30), "It was not sent, try again" first in
  * one click, "It was sent", then "It was not sent, stop here". "Let the assistant apply" comes
  * first when the api offers it (`offersAssistant`, A37). A stop at a sign in or an account
@@ -195,11 +194,6 @@ export function QueueCardActions({
           onClick={onCancel}
         >
           Cancel application
-        </Button>
-      ) : null}
-      {needsPostingPage(item) ? (
-        <Button asChild variant="outline" className="w-full sm:w-fit">
-          <Link to={`/jobs/${item.posting_id}`}>Open the posting</Link>
         </Button>
       ) : null}
     </>

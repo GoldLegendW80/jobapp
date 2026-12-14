@@ -32,13 +32,7 @@ export function Sidebar() {
   const { pathname } = useLocation();
   return (
     <div className="flex h-full flex-col gap-5 px-3 py-4 text-sidebar-foreground">
-      <Brand
-        to="/overview"
-        className={cn(
-          "bg-transparent px-1.5 text-lg text-sidebar-foreground",
-          FOCUS,
-        )}
-      />
+      <Brand className="bg-transparent px-1.5 text-lg text-sidebar-foreground" />
       <SidebarSearch />
       <nav aria-label="Main" className="flex flex-col gap-5">
         {NAV_GROUPS.map((group) => (
