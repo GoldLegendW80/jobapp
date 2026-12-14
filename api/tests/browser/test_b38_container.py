@@ -7,7 +7,8 @@ ends a moment later (Browser.close over CDP, then every process of the uid reape
 next lease, then after the container is recreated (a deploy, a restart of browserd); a lease
 that joined the person's Chromium in the other slot and only kept its copy of the session does
 not write it back over the one the first slot renewed meanwhile; a sign in made in the joined
-slot goes to the profile at its end. Marked `docker`.
+slot goes to the profile at its end, its local storage written without a request (the site is
+down then) and the first slot's tab left as it was. Marked `docker`.
 """
 
 import json
@@ -91,8 +92,21 @@ def test_a_sign_in_made_in_the_joined_slot_goes_to_the_profile(stack: Stack) -> 
     assert "Signed out" in first.shows(SITE)
     joined = Agent(stack, P3, UID_3)
     assert "Signed in as e2e-b38-joined" in joined.shows(f"{SITE}?login=e2e-b38-joined")
-    joined.end()
+    # The site is down while the local storage goes back: a write that sent a request fails.
+    stack.run("stop", "pages")
+    try:
+        joined.end()
+        tabs = first.tool("browser_tabs")
+        assert tabs["ok"], tabs
+        assert len(tabs["tabs"]) == 1, tabs  # the first slot's own tab, its view undisturbed
+        seen = first.tool("browser_snapshot")
+        assert "Signed out" in seen["snapshot"], seen
+    finally:
+        stack.run("start", "pages")
     first.end()
+    logs = stack.run("logs", "--no-color", "browser", check=False)
+    for line in ("not given back", "outside the allow list"):
+        assert line not in logs, line
     text = read_site(stack, P3, UID_3)
     assert "Signed in as e2e-b38-joined" in text
-    assert "session cookie: yes, lasting cookie: yes" in text
+    assert "session cookie: yes, lasting cookie: yes, storage: yes" in text
