@@ -136,7 +136,7 @@ test("a user connects Gmail from Account with the consent ticked", async () => {
   await leaveForGoogle(pageA, true);
   await allowOnConsentPage(pageA, ALICE);
 
-  await expect(pageA).toHaveURL(/\/account$/);
+  await expect(pageA).toHaveURL(/\/settings\/account$/);
   await expect(card(pageA).getByText(ALICE)).toBeVisible();
   await expect(
     card(pageA).getByText("Connected", { exact: true }),
@@ -171,7 +171,7 @@ test("a second user who tries the same Google account is told it is taken", asyn
   await leaveForGoogle(pageB, false);
   await allowOnConsentPage(pageB, ALICE);
 
-  await expect(pageB).toHaveURL(/\/account$/);
+  await expect(pageB).toHaveURL(/\/settings\/account$/);
   await expect(card(pageB).getByRole("alert")).toContainText(TAKEN);
   await expect(card(pageB).getByText("Not connected")).toBeVisible();
   await expect(card(pageB).getByText(ALICE)).toHaveCount(0);
@@ -203,7 +203,7 @@ test("Deny at Google shows a calm message", async () => {
   await leaveForGoogle(pageA, false);
   await denyOnConsentPage(pageA);
 
-  await expect(pageA).toHaveURL(/\/account$/);
+  await expect(pageA).toHaveURL(/\/settings\/account$/);
   await expect(
     notice(
       pageA,

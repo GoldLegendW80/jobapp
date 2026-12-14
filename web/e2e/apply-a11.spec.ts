@@ -161,7 +161,7 @@ test("the person adds a cap of 1 for the company on the Applications page", asyn
   await page.getByRole("button", { name: /Account menu/ }).click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings\/search$/);
-  await page.getByRole("tab", { name: "Applications" }).click();
+  await page.getByRole("tab", { name: "Applying" }).click();
   await expect(page).toHaveURL(/\/settings\/applications$/);
   await expect(
     page.getByRole("heading", { name: "Settings", level: 1 }),

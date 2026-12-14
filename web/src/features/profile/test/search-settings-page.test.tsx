@@ -8,7 +8,7 @@ import { renderApp } from "@/test/render";
 
 // Settings, Search (owner, 2026-11-05: "search setting should be in the settings of the user").
 describe("Settings, Search", () => {
-  it("holds the Search tab with its save under the Settings heading, beside Applications", async () => {
+  it("holds the Search tab with its save under the Settings heading, beside Applying and Account", async () => {
     fakeSession(member);
     fakeProfile();
     const user = userEvent.setup();
@@ -27,12 +27,12 @@ describe("Settings, Search", () => {
       within(tabs)
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual(["Search", "Applications"]);
+    ).toEqual(["Search", "Applying", "Account"]);
     expect(within(tabs).getByRole("tab", { name: "Search" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    await user.click(within(tabs).getByRole("tab", { name: "Applications" }));
+    await user.click(within(tabs).getByRole("tab", { name: "Applying" }));
     await waitFor(() => {
       expect(location()).toBe("/settings/applications");
     });
