@@ -25,6 +25,13 @@ asked, one person after the other, and never two rescores of one person at once:
    saved during the run asked for a later revision: the next tick claims it, so it runs once more
    after it, and the changes saved meanwhile make that one run.
 
+A change of the formula (jobs J49, `scoring.SCORING_VERSION`) asks the same rescore of every person,
+with no click: `finish` writes the version it scored with in the outcome, a row whose outcome holds
+an older one (or none) is claimable as a row asked for is, and once after each worker start
+`ask_version` gives a row to every person with postings and none. So the stored fits are scored
+again once per version, a fit set by hand kept, each person's in batches as above; a restart finds
+every row at the version and rescores nothing.
+
 After the rescores asked for, each tick gives the pass over the postings stored before jobs J39
 its slice (app/jobs/visible_pass.py): their texts as a reader sees them, with nobody's click.
 
@@ -47,8 +54,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.jobs import service, visible_pass
-from app.jobs.models import JobRescore
+from app.jobs import scoring, service, visible_pass
+from app.jobs.models import Job, JobRescore
 from app.profile import service as profile_service
 from app.profile.schemas import DocumentsGeneration
 
@@ -60,6 +67,7 @@ STALE_AFTER = timedelta(minutes=15)
 TICK_TIMEOUT_S = 600
 TICK_BUDGET_S = 300.0  # a tick claims no one new past this; the next tick goes on
 RESCORE_BATCH = 100
+VERSION_KEY = "scoring_version"  # of the outcome: the formula the last rescore scored with
 
 
 def on_sections(
@@ -86,10 +94,28 @@ profile_service.register_section_callback(on_sections)
 
 
 def _claimable(now: datetime) -> sa.ColumnElement[bool]:
+    older = sa.func.coalesce(JobRescore.outcome[VERSION_KEY].as_integer(), 0)
     return sa.and_(
-        JobRescore.wanted_revision > JobRescore.done_revision,
+        sa.or_(
+            JobRescore.wanted_revision > JobRescore.done_revision,
+            older < scoring.SCORING_VERSION,
+        ),
         sa.or_(JobRescore.running_since.is_(None), JobRescore.running_since <= now - STALE_AFTER),
     )
+
+
+def ask_version(db: Session, now: datetime) -> int:
+    """A row for every person with postings and no row, so `_claimable` finds those scored with
+    an older formula too. Returns how many it added. The caller commits."""
+    people = sa.select(
+        Job.user_id, sa.literal(0).label("wanted_revision"), sa.literal(now).label("wanted_at")
+    ).distinct()
+    added = db.execute(
+        insert(JobRescore)
+        .from_select(["user_id", "wanted_revision", "wanted_at"], people)
+        .on_conflict_do_nothing(index_elements=[JobRescore.user_id])
+    )
+    return int(getattr(added, "rowcount", 0) or 0)
 
 
 def due(db: Session, now: datetime) -> list[uuid.UUID]:
@@ -131,7 +157,7 @@ def finish(
             running_revision=None,
             running_since=None,
             finished_at=now,
-            outcome=outcome,
+            outcome={**outcome, VERSION_KEY: scoring.SCORING_VERSION},
         )
     )
     return bool(getattr(done, "rowcount", 0))
@@ -190,13 +216,25 @@ def run(
     }
 
 
+_version_asked = False  # by this worker, since it started (ask_version)
+
+
 def tick(
     sessions: sessionmaker[Session],
     clock: Callable[[], datetime],
     budget_s: float = TICK_BUDGET_S,
 ) -> int:
     """One pass over the people with a rescore asked for. Returns how many were done."""
+    global _version_asked
     started = time.monotonic()
+    if not _version_asked:
+        with sessions() as db:
+            added = ask_version(db, clock())
+            db.commit()
+        _version_asked = True
+        logger.info(
+            "jobs.rescore.version", extra={"version": scoring.SCORING_VERSION, "added": added}
+        )
     with sessions() as db:
         people = due(db, clock())
     done = 0

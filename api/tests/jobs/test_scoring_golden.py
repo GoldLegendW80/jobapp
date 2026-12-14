@@ -3,8 +3,9 @@
 For every row of ../data/jobs.csv that has data/jobs/<id>/posting.txt, the engine's own
 `score_row` (engine/jobs.py, on profile/skills.json) and the port (app/jobs/scoring.py, on the
 skills section the profile importer converts from the same skills.json) must give the same fit,
-the same competencies and the same gaps, in the same order. The engine scores the whole
-posting.txt (header included) with the row's title, as `jobs.py score` does.
+the same competencies and the same gaps, in the same order. The port is run with `prior=0`:
+jobs J49 shrinks the ratio by EVIDENCE_PRIOR, a documented difference (scoring.py). The engine
+scores the whole posting.txt (header included) with the row's title, as `jobs.py score` does.
 
 The engine is never imported: jobs.py parses arguments and touches files at module level. Its
 functions are extracted from the source with `ast` (only the definitions listed in ENGINE_NAMES)
@@ -125,7 +126,7 @@ def test_port_scores_like_the_engine_on_every_posting(
         text = posting.read_text(encoding="utf-8")
         expected = dict(row)
         engine["score_row"](expected, text)
-        port = scoring.score(text, skills, title=row["title"])
+        port = scoring.score(text, skills, title=row["title"], prior=0)
         got = (str(port.fit), ", ".join(port.competencies), ", ".join(port.gaps))
         want = (expected["fit"], expected["competencies"], expected["gaps"])
         if got != want:
@@ -154,7 +155,7 @@ def test_every_category_gate_and_years_rule_is_exercised(
         posting = root / "data" / "jobs" / row["id"] / "posting.txt"
         if posting.is_file():
             text = posting.read_text(encoding="utf-8")
-            result = scoring.score(text, skills, title=row["title"])
+            result = scoring.score(text, skills, title=row["title"], prior=0)
             named.update(result.competencies)
             gaps.update(result.gaps)
             fits.add(result.fit)

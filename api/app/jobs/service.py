@@ -1501,14 +1501,14 @@ def draft_fits(
 
 def imported_fit_is_manual(item: ImportJob, skills: SkillsSection | None) -> bool:
     """Whether an imported row's fit was set by hand: it has a fit and a posting text, and the
-    fit is not what the engine computes from that posting (header included). Without skills
-    nothing can be told apart, so nothing is marked."""
+    fit is not what the engine computes from that posting (header included; the engine's ratio,
+    `prior=0`). Without skills nothing can be told apart, so nothing is marked."""
     if skills is None or item.fit is None or item.posting_text is None:
         return False
     if not item.posting_text.strip():
         return False
     text = scoring.engine_text(item.posting_text, item.legacy.get("posting_header"))
-    return scoring.score(text, skills, title=item.title).fit != item.fit
+    return scoring.score(text, skills, title=item.title, prior=0).fit != item.fit
 
 
 # --- editing (PATCH /api/jobs/{id}) -------------------------------------------------------------
@@ -2103,9 +2103,10 @@ def override_candidates(
     these fits, so they are the ones the user set by hand (or scored on another text).
 
     The engine computed fits without the bonus of the search section (opportunities O4) and
-    every scoring path since adds it, so a fit equal to either score is the engine's: a job is
-    a candidate only when its fit differs from both. `computed` is the score with the bonus,
-    the one a rescore would store now."""
+    every scoring path since adds it, and jobs J49 shrank the ratio (`scoring.EVIDENCE_PRIOR`),
+    so a fit equal to the score of either ratio, with or without the bonus, is computed: a job is
+    a candidate only when its fit differs from all four. `computed` is the score a rescore would
+    store now."""
     search = user_search(db, user_id)
     jobs = db.execute(
         jobs_of(user_id)
@@ -2119,8 +2120,12 @@ def override_candidates(
         if text is None:
             continue
         computed = scoring.score(text, skills, title=job.title, search=search).fit
-        plain = scoring.score(text, skills, title=job.title).fit if search else computed
-        if job.fit not in (computed, plain):
+        known = {
+            scoring.score(text, skills, title=job.title, search=bonus, prior=prior).fit
+            for bonus in {search, None}
+            for prior in (scoring.EVIDENCE_PRIOR, 0)
+        }
+        if job.fit not in known:
             found.append(OverrideCandidate(job=job, computed=computed))
     return found
 
