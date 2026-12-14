@@ -255,7 +255,7 @@ test("the CLI link sets up the admin, who lands signed in on /", async ({
   await expect(menuButton(page)).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Main" }).getByRole("link", {
-      name: "Admin",
+      name: "Settings",
     }),
   ).toBeVisible();
   await expect(page.getByRole("contentinfo").getByRole("status")).toContainText(
@@ -289,16 +289,18 @@ test("sign out lands on /login and the back button shows nothing protected", asy
   await page.goto("/login");
   await signIn(page, EMAIL, PASSWORD);
   await expect(menuButton(page)).toBeVisible();
-  await page.getByRole("link", { name: "Admin" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Admin" }).click();
   await expect(
-    page.getByRole("heading", { name: "Admin", level: 1 }),
+    page.getByRole("tab", { name: "Admin", selected: true }),
   ).toBeVisible();
   await signOut(page);
-  // History: /login was replaced by /overview on sign in (/ redirects there), then /admin/users
-  // by /login on sign out. Back reaches /overview, which must not render: it sends to sign in again.
+  // History: /login was replaced by /overview on sign in (/ redirects there), /settings by
+  // /settings/search, then /admin/users by /login on sign out. Back reaches /settings/search,
+  // which must not render: it sends to sign in again.
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page).toHaveURL(/\/login\?next=\/overview$/);
+  await expect(page).toHaveURL(/\/login\?next=\/settings\/search$/);
   await expect(page.getByRole("banner")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { level: 1, name: /^Welcome back/ }),
@@ -324,12 +326,12 @@ test("sign in with a mixed case email, reload keeps the session, deep link as ad
   await signIn(page, mixed, PASSWORD);
   // Back to the page asked for.
   await expect(
-    page.getByRole("heading", { name: "Admin", level: 1 }),
+    page.getByRole("tab", { name: "Admin", selected: true }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/users$/);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Admin", level: 1 }),
+    page.getByRole("tab", { name: "Admin", selected: true }),
   ).toBeVisible();
   await expect(menuButton(page)).toBeVisible();
   await page.goto("/");

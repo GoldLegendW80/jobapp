@@ -185,7 +185,7 @@ const cardOf = (heading: string) =>
   screen.getByRole("region", { name: heading });
 
 describe("the Applications page", () => {
-  it("has a distinct settings title, under the Settings heading with Applications open", async () => {
+  it("has a distinct settings title, under the Settings heading with Applying open", async () => {
     fakeSettings();
     fakeCaps([]);
     fakeBank([]);
@@ -194,7 +194,7 @@ describe("the Applications page", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Settings" }),
     ).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Applications" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Applying" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -539,7 +539,7 @@ describe("the Applications page", () => {
       screen.getByRole("heading", { level: 1, name: "Settings" }),
     ).toBeVisible();
     expect(app.location()).toBe("/settings/search");
-    await user.click(screen.getByRole("tab", { name: "Applications" }));
+    await user.click(screen.getByRole("tab", { name: "Applying" }));
     await screen.findByRole("heading", { name: "Apply automatically from" });
     expect(app.location()).toBe(PATH);
   });

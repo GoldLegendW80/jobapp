@@ -447,3 +447,29 @@ blanche. mets le scroll à l'intérieur". Presentation only.
 - A phone keeps the window's scroll, its sticky header and bottom tab bar, unchanged.
 - Journeys: the full page evidence shots of `makeShots` put the panel back in the flow while they
   capture, and its sideways check reads the panel too.
+
+## UI13: one Settings place for the account, the search and applying
+
+Issue #1004. Depends on: none. Branch `ui/UI13-one-settings`. The owner's words, 2026-12-14: "je
+ne comprend pas bien la différence en settings profile, account et settings, il faut peut être
+regroupé". It changes the navigation defaults of UI1 and UI2 (docs/decisions.md, UI: the new
+look). Navigation and placement only: no setting removed or changed in meaning, no restyle.
+
+- Settings, one page with tabs, each at its own address (`SettingsFrame`,
+  components/shared/profile): Search (`/settings/search`), Applying (`/settings/applications`),
+  Account (`/settings/account`), and Admin for an admin (`/admin/users`, `/admin/agents`, its
+  Users and Agents tabs under it; the tab is open on every admin page). Each tab says in one line
+  what it is for, under the tabs; the open tab's own actions stay in the header (History on
+  Search, the setup wizard on Account, Invite someone on Users).
+- Former addresses: `/settings` opens Search; `/account` opens Account with its query and hash
+  (`MovedTo`, app/), so the Gmail callback (`/account?gmail=`), `/account#adzuna-key`,
+  `/account?profile_site=` and every in-app link to `/account` land on the tab. `/settings/search`
+  and `/settings/applications` are the tabs' own addresses.
+- The Profile stays what the person is (CVs, experience, about you with the skills, contact). Its
+  former Matching tab already leads to About you's skills: the skills are who the person is, so
+  nothing of it moves to Settings.
+- Navigation: the sidebar's second group, You, holds Profile and Settings (current on every
+  Settings tab, Admin included); the account menu holds Settings (Profile too on a phone), no
+  longer Account or Admin; the phone's tab bar is unchanged.
+- Words: the tab Applications is now Applying, as the sidebar named it, and the sentences that
+  name it say "Settings, Applying" (api/app/apply/caps.py, features/apply/helpers/apply-state.ts).

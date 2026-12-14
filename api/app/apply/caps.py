@@ -100,15 +100,15 @@ from app.profile.schemas import SearchSection, SweepSchedule
 S = State
 SENTENCES: dict[str, str] = {
     "paused_by_you": (
-        "You paused automatic applications. Turn them back on in Settings, Applications."
+        "You paused automatic applications. Turn them back on in Settings, Applying."
     ),
     "company_cap": (
         "You set a limit of applications for this company and it is reached. You can change it "
-        "in Settings, Applications."
+        "in Settings, Applying."
     ),
     "company_cap_role": (
         "You chose to wait before applying again to this role at this company. You can change it "
-        "in Settings, Applications."
+        "in Settings, Applying."
     ),
     "full_auto_company": "Full auto already applied to this company recently.",
     "safety_ceiling": "Today's safety ceiling of submissions is reached. This one waits for you.",

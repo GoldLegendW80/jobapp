@@ -91,10 +91,14 @@ test("the admin from the CLI signs in and opens the admin area", async () => {
   if (name) await expect(menuButton(admin, name)).toBeVisible();
   await admin
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Admin" })
+    .getByRole("link", { name: "Settings" })
+    .click();
+  await admin
+    .getByRole("tablist", { name: "Settings" })
+    .getByRole("tab", { name: "Admin" })
     .click();
   await expect(
-    admin.getByRole("heading", { name: "Admin", level: 1 }),
+    admin.getByRole("tab", { name: "Admin", selected: true }),
   ).toBeVisible();
   await expect(
     admin.getByRole("heading", { name: "Invites", level: 2 }),
@@ -150,11 +154,15 @@ test("the friend opens a copied invite in another browser and lands signed in as
   );
   await setPassword(friend, FRIEND_PASSWORD, FRIEND_NAME);
   await expect(menuButton(friend, FRIEND_NAME)).toBeVisible();
-  // A member has no admin entry, and the admin page is the not found page.
+  // A member's Settings has no Admin tab, and the admin page is the not found page.
+  await friend.goto("/settings");
   await expect(
-    friend.getByRole("navigation", { name: "Main" }).getByRole("link", {
-      name: "Admin",
-    }),
+    friend.getByRole("heading", { name: "Settings", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    friend
+      .getByRole("tablist", { name: "Settings" })
+      .getByRole("tab", { name: "Admin" }),
   ).toHaveCount(0);
   await friend.goto("/admin/users");
   await expect(

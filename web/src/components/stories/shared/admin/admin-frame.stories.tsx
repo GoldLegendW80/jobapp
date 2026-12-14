@@ -4,6 +4,7 @@ import { Section } from "@/components/blocks/section";
 import { AdminFrame } from "@/components/shared/admin/admin-frame";
 import { Card, CardContent } from "@/components/ui/card";
 import { withApp } from "@/design-system/with-app";
+import { admin, fakeSession } from "@/test/auth";
 
 function Placeholder({ title, rows }: { title: string; rows: string[] }) {
   return (
@@ -28,12 +29,15 @@ const meta = {
   component: AdminFrame,
   tags: ["autodocs"],
   decorators: [withApp],
+  beforeEach: () => {
+    fakeSession(admin);
+  },
   parameters: {
     at: "/admin/users",
     docs: {
       description: {
         component:
-          "The frame of the Admin pages: one header, then Users and Agents as tabs, each at its own address. The current view's content goes inside.",
+          "Settings, Admin: the Settings header and tabs (Admin is shown to an admin), then Users and Agents as tabs of their own, each at its own address. The current view's content goes inside.",
       },
     },
   },
