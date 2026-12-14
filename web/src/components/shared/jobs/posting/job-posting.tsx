@@ -86,9 +86,9 @@ export function JobPosting({
  * In the order of weight: what the posting is (the header, with Like and Pass), why it fits or
  * not (its notices, then the blend, the fit, career and culture), the application and its
  * documents (the rail's lead, first on a phone after those), then its text, the career and culture
- * reading, the offer from the interview on, the person's notes and files; its history and imported
- * fields are folded away. The rail goes on with the status and fit, the interview, the
- * assessments, the dates and sources, and whether it is still open.
+ * reading, the offer from the interview on, the person's notes and files, then the assessments, the
+ * dates and sources, and whether it is still open (in two columns on a wide screen); its history
+ * and imported fields are folded away. The rail goes on with the status and fit and the interview.
  */
 function JobDetailView({
   job,
@@ -130,10 +130,6 @@ function JobDetailView({
             <FollowUpLine jobId={job.id} />
             <StatusAndFit job={job} save={save} />
             <InterviewPrepSection job={job} />
-            <AssessSection job={job} />
-            <JobAssessment job={job} />
-            <PostingFacts job={job} link={link} />
-            <PostingLiveness job={job} />
           </>
         }
       >
@@ -143,6 +139,12 @@ function JobDetailView({
         <OfferNotesSection job={job} />
         <NotesEditor key={job.id} job={job} save={save} />
         <FilesSection jobId={job.id} files={job.files} />
+        <div className="flex flex-col gap-4 *:break-inside-avoid @5xl:block @5xl:columns-2 @5xl:*:mb-4">
+          <AssessSection job={job} />
+          <JobAssessment job={job} />
+          <PostingFacts job={job} link={link} />
+          <PostingLiveness job={job} />
+        </div>
         <AdvancedSection title={RARE} pageKey="posting-history">
           <PostingHistory job={job} />
           {legacy.length > 0 ? <ImportedFields fields={legacy} /> : null}

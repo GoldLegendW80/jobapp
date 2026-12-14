@@ -165,7 +165,7 @@ function Pay({
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="text-sm font-medium">{label}</legend>
-      <div className="flex flex-wrap items-start gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem] items-start gap-2 sm:flex sm:flex-wrap">
         <TextField
           control={form.control}
           name={`${base}.min`}
@@ -173,7 +173,7 @@ function Pay({
           srSuffix={label}
           inputMode="numeric"
           autoComplete="off"
-          className="w-32"
+          className="sm:w-32"
         />
         <TextField
           control={form.control}
@@ -182,13 +182,13 @@ function Pay({
           srSuffix={label}
           inputMode="numeric"
           autoComplete="off"
-          className="w-32"
+          className="sm:w-32"
         />
         <FormField
           control={form.control}
           name={`${base}.currency`}
           render={({ field }) => (
-            <FormItem className="w-28">
+            <FormItem className="sm:w-28">
               <FormLabel>
                 <LabelText label="Currency" srSuffix={label} />
               </FormLabel>

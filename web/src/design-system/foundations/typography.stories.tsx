@@ -17,7 +17,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "One family, Outfit (400, 500, 600 and 700), served by the app itself: a round geometric sans. Dense, so a page shows more before it scrolls: a page title is 24 px semibold, a section and a card title 16 px, a key figure 28 px semibold, body text 14 px from 640 px up and 15 px on a phone, where a field keeps 16 px so the phone does not zoom into it; secondary text in the muted grey. UI text runs at tight line heights (14 / 18, 16 / 22); running text, such as a posting's description, keeps its own looser leading. Hierarchy comes from size first, then weight, never from a second typeface or color; small capitals only for the sidebar's group labels. Numbers that are compared (fit, pay, counts, times) use tabular figures; this face keeps commas, points and colons narrow when it does.",
+          "One family, Outfit (400, 500, 600 and 700), served by the app itself: a round geometric sans. Dense, so a page shows more before it scrolls: a page title is 24 px semibold, a section and a card title 16 px, a key figure 28 px semibold (24 px on a phone), body text 14 px from 640 px up and 15 px on a phone, where a field keeps 16 px so the phone does not zoom into it; secondary text in the muted grey. UI text runs at tight line heights (14 / 18, 16 / 22); running text, such as a posting's description, keeps its own looser leading. Hierarchy comes from size first, then weight, never from a second typeface or color; small capitals only for the sidebar's group labels. Numbers that are compared (fit, pay, counts, times) use tabular figures; this face keeps commas, points and colons narrow when it does.",
       },
     },
   },

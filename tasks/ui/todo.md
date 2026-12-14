@@ -532,3 +532,24 @@ nothing is cut or hidden.
 - Storybook, Foundations, Typography and Spacing state the new scale.
 - Heights before and after at 1440 by 900 and 390 by 844, from the Pages stories, are in the pull
   request.
+
+## UI16: a third less scrolling, page by page
+
+Issue #1019. Depends on: none. Branch `ui/UI16-third-less-scroll`. The second slice of UI14
+(#1005): the scale alone gave 10 to 25 % less height on a wide screen, the goal is about a third
+on the long pages. Layout only: no behaviour, nothing hidden or cut, phone fields 16 px, touch
+targets 40 px.
+
+- Settings: a settings card holds its own name, purpose and actions at its top (was a column
+  beside it), and the cards flow in two columns from `xl` up (`SettingsColumns`,
+  components/shared/profile/settings-frame.tsx), each card whole, read down the first column then
+  the second. Search: Titles and places spans the width with its four lists two a row; the
+  shortlist's fit and age window side by side; the preferences' two selects side by side; the pay
+  fields From, To and Currency on one row on a phone. Applying: its cards in the two columns, the
+  fit thresholds two a row from 28rem. Account: its three groups flow through the two columns.
+- A posting: the assessments, the dates and sources and Still open leave the rail for the main
+  column, under the files, in two columns on a wide screen; the rail keeps the application, the
+  documents, the status and fit and the interview.
+- Key figures (Overview, Settings, Applying): 24 px value and tighter padding on a phone.
+- Heights before and after at 1440 by 900 and 390 by 844, from the Pages stories, are in the pull
+  request.

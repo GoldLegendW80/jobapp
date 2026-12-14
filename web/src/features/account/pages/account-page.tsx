@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { PageBody } from "@/components/blocks/page";
 import { Section } from "@/components/blocks/section";
-import { SettingsFrame } from "@/components/shared/profile/settings-frame";
+import {
+  SettingsColumns,
+  SettingsFrame,
+} from "@/components/shared/profile/settings-frame";
 import { Button } from "@/components/ui/button";
 import { ModelAccessCard } from "@/features/account/components/model-access-card";
 import { useMe } from "@/features/auth/api/use-me";
@@ -34,7 +36,7 @@ export function AccountPage() {
         </Button>
       }
     >
-      <PageBody>
+      <SettingsColumns>
         <AccountGroup label="Your assistants">
           <ModelAccessCard />
         </AccountGroup>
@@ -46,14 +48,14 @@ export function AccountPage() {
           <GmailCard />
           <BrowserCard />
           <Section
-            layout="side"
+            className="break-inside-avoid"
             title="Other keys"
             description="Your own keys for the job feeds Find jobs reads."
           >
             <AdzunaKeyCard />
           </Section>
         </AccountGroup>
-      </PageBody>
+      </SettingsColumns>
     </SettingsFrame>
   );
 }
@@ -67,10 +69,10 @@ function AccountGroup({
   children: ReactNode;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-col gap-5">
+    <div role="group" aria-label={label} className="flex flex-col gap-3">
       <p
         aria-hidden="true"
-        className="border-b pb-2 text-xs font-medium tracking-[0.1em] text-muted-foreground uppercase"
+        className="break-after-avoid border-b pb-2 text-xs font-medium tracking-[0.1em] text-muted-foreground uppercase"
       >
         {label}
       </p>

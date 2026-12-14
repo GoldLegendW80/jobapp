@@ -92,19 +92,20 @@ export function PreferencesCard({
         <form
           noValidate
           aria-label="Preferences"
-          className="flex flex-col gap-5"
+          className="flex flex-col gap-4"
           onSubmit={(event) => void onSubmit(event)}
         >
           <FormErrorAlert message={formError} />
           <SettingsSection
             title="Preferences"
             description="How the CV and cover letter written for each posting read."
+            className="sm:flex-row sm:flex-wrap sm:items-start sm:gap-x-6"
           >
             <FormField
               control={form.control}
               name="documents_language"
               render={({ field }) => (
-                <FormItem className="max-w-64">
+                <FormItem className="max-w-64 sm:w-64">
                   <FormLabel>Language of documents</FormLabel>
                   <FormControl>
                     <NativeSelect {...field}>
@@ -126,7 +127,7 @@ export function PreferencesCard({
               control={form.control}
               name="documents_tone"
               render={({ field }) => (
-                <FormItem className="max-w-64">
+                <FormItem className="max-w-64 sm:w-64">
                   <FormLabel>Tone of documents</FormLabel>
                   <FormControl>
                     <NativeSelect {...field}>
