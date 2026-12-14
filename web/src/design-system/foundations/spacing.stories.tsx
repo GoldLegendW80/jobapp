@@ -10,7 +10,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A 4 px grid, Tailwind's own scale. Spacing groups before borders do: things that belong together sit close, groups are separated by clearly more space, and a heading sits closer to what it introduces than to what came before. Layout uses gap, never space-x or space-y.",
+          "A 4 px grid, Tailwind's own scale. Spacing groups before borders do: things that belong together sit close, groups are separated by clearly more space, and a heading sits closer to what it introduces than to what came before. Layout uses gap, never space-x or space-y. The app is dense: a card pads 16 px, the sections of a page sit 20 px apart, buttons and fields are 36 px high from 640 px up and keep 40 px on a phone, for the thumb.",
       },
     },
   },
@@ -19,7 +19,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const SCALE = [1, 1.5, 2, 3, 4, 6, 8, 10, 16] as const;
+const SCALE = [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 16] as const;
 
 /** The steps in use. Anything else is a smell. */
 export const Scale: Story = {
@@ -54,17 +54,17 @@ const LADDER = [
   ],
   [
     "Between fields",
-    "gap-4 to gap-6, 16 to 24 px",
+    "gap-3 to gap-4, 12 to 16 px",
     "The fields of a form, rows of a card",
   ],
   [
     "Between groups",
-    "gap-6 to gap-8, 24 to 32 px",
+    "gap-4 to gap-5, 16 to 20 px",
     "Card sections, form sections",
   ],
   [
     "Between page sections",
-    "gap-10, 40 px and more",
+    "gap-5, 20 px",
     "Sections of a page; the page gutter is 16 px on a phone",
   ],
 ] as const;
@@ -84,7 +84,7 @@ export const Ladder: Story = {
           </div>
         ))}
       </dl>
-      <div className="flex max-w-md flex-col gap-4 rounded-lg border bg-card p-6">
+      <div className="flex max-w-md flex-col gap-3 rounded-lg border bg-card p-4">
         <div className="flex flex-col gap-1">
           <h3 className="text-base font-semibold">Product analyst</h3>
           <p className="text-sm text-muted-foreground">

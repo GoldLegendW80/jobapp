@@ -11,7 +11,7 @@ export function StatusAndFit({ job, save }: { job: JobDetail; save: Save }) {
   return (
     <Section title="Status and fit">
       <Card>
-        <CardContent className="flex flex-col gap-6">
+        <CardContent className="flex flex-col gap-4">
           <StatusControl job={job} save={save} />
           <FitControl key={job.id} job={job} save={save} />
         </CardContent>

@@ -42,7 +42,7 @@ export function YourCvs() {
   const { base_cvs: cvs, max } = list.data;
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       <CvOverview
         cvs={cvs}
         max={max}

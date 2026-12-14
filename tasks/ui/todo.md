@@ -447,3 +447,33 @@ blanche. mets le scroll à l'intérieur". Presentation only.
 - A phone keeps the window's scroll, its sticky header and bottom tab bar, unchanged.
 - Journeys: the full page evidence shots of `makeShots` put the panel back in the flow while they
   capture, and its sideways check reads the panel too.
+
+## UI14: a denser app, less scrolling
+
+Issue #1005. Depends on: none. Branch `ui/UI14-denser`. The owner's words, 2026-12-14: "il y a
+beaucoup trop de scroll dans l'appli, surement la typo qui est trop grand ou que les composants
+prennent trop de place". Scale and space only: the colours, Outfit and the frame of #931 stay, and
+nothing is cut or hidden.
+
+- Type (`web/src/index.css`): body text 14 px from `sm` up, 15 px on a phone; a field keeps 16 px
+  on a phone (Safari zooms into a smaller one). Tighter line heights for UI text: `text-sm` 14 / 18,
+  `text-base` 16 / 22, `text-lg` 18 / 24, `text-xl` 20 / 26; running text with its own leading (a
+  posting's description) is unchanged.
+- Headings one step smaller: the page title 24 px (was 30), the h2 of a `Section` and of a
+  `TitledCard` 16 px (was 18), a key figure 28 px (was 32), the header's line 14 px.
+- Space one step smaller in the shared components: `Card` and `TitledCard` pad 16 px (was 20),
+  `Page` and `PageBody` 16 to 20 px between parts (was 24 to 32), `Section`, `PageTabs`, `Tabs`,
+  `FieldSet` and `FieldGroup` gaps, `Item` rows, the accordion's rows, `EmptyState` and `Empty`
+  (32 px of padding, was 48), `LoadingCard`, `KeyFigure`, `Facts`.
+- Controls: buttons, icon buttons, fields, selects, input groups and toggles are 36 px high from
+  `sm` up (was 40; `lg` 40, was 44); on a phone they keep 40 px (44 for `lg`), the touch target.
+  Focus rings and contrast are unchanged.
+- The shell: the panel's header 56 px (was 72), the phone's header 56 px (was 64), the page's
+  padding and the footer smaller.
+- Pages that set their own large sizes follow: the Overview's buttons take the default size (were
+  44 px), its rows and lists are tighter; the gaps of a posting, the Profile's cards and forms,
+  Account, the application settings, the queue's card, Insights, Fill my profile and the shared
+  document views are one step smaller; Discover's stage pads less.
+- Storybook, Foundations, Typography and Spacing state the new scale.
+- Heights before and after at 1440 by 900 and 390 by 844, from the Pages stories, are in the pull
+  request.

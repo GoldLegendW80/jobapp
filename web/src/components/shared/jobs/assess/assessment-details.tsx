@@ -41,7 +41,7 @@ export function AssessmentDetails({ job }: { job: JobDetail }) {
         pageKey="posting-assessment"
       >
         <Card>
-          <CardContent className="flex flex-col gap-8">
+          <CardContent className="flex flex-col gap-5">
             <Requirements result={result} />
             <Culture result={result} />
             <Signals result={result} />

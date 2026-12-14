@@ -69,7 +69,7 @@ function AccountGroup({
   children: ReactNode;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-col gap-8">
+    <div role="group" aria-label={label} className="flex flex-col gap-5">
       <p
         aria-hidden="true"
         className="border-b pb-2 text-xs font-medium tracking-[0.1em] text-muted-foreground uppercase"

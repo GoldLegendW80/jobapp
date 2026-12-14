@@ -33,7 +33,7 @@ export function BestMatchesCard() {
       title="Best matches"
       description="Ranked by blend of fit, career and culture, among the 100 open postings with the best fit."
       action={
-        <Button asChild variant="outline" className="h-11">
+        <Button asChild variant="outline">
           <Link to={jobsLink(OPEN_FILTERS)}>See all</Link>
         </Button>
       }
@@ -56,7 +56,7 @@ export function BestMatchesCard() {
           title="No match to apply to yet"
           description="Postings show here once a search finds them and the app scores their fit."
           actions={
-            <Button asChild className="h-11">
+            <Button asChild>
               <Link to="/jobs?find=1">Find jobs</Link>
             </Button>
           }
@@ -65,7 +65,7 @@ export function BestMatchesCard() {
       {best.length ? (
         <ul
           aria-label="Best matches"
-          className="@container flex flex-col gap-5"
+          className="@container flex flex-col gap-3"
         >
           {best.map((job) => (
             <li
@@ -82,7 +82,7 @@ export function BestMatchesCard() {
                 valueText={job.blend === null ? "No blend" : String(job.blend)}
               />
               <div className="flex shrink-0 flex-wrap gap-2 @lg:max-w-60">
-                <Button asChild variant="outline" className="h-11">
+                <Button asChild variant="outline">
                   <Link to={`/jobs/${job.id}`}>
                     Open{" "}
                     <span className="sr-only">
@@ -123,7 +123,7 @@ function MatchApply({
   const offer = useApplyOffer(job);
   if (offer.kind === "under-way") {
     return (
-      <Button asChild variant="ghost" className="h-11">
+      <Button asChild variant="ghost">
         <Link to={`/jobs/${job.id}`}>
           Application under way
           <span className="sr-only">
@@ -139,7 +139,7 @@ function MatchApply({
     <>
       <Button
         type="button"
-        className="h-11"
+
         disabled={waits !== null}
         aria-haspopup="dialog"
         aria-describedby={waits ? `${job.id}-waits` : undefined}
