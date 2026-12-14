@@ -406,7 +406,7 @@ describe("actions", () => {
     });
     // Still an admin, still here (behind the open dialog).
     expect(
-      screen.getByRole("link", { name: "Admin", hidden: true }),
+      screen.getByRole("tab", { name: "Admin", hidden: true }),
     ).toBeInTheDocument();
   });
 
@@ -443,7 +443,7 @@ describe("actions", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  it("demoting yourself refreshes who you are and the Admin entry disappears", async () => {
+  it("demoting yourself refreshes who you are and the Admin tab disappears", async () => {
     const session = fakeSession(admin);
     const olga = makeUser({ name: "Olga", role: "admin" });
     const state = fakeUsers([me, olga], {
@@ -455,9 +455,9 @@ describe("actions", () => {
     });
     const user = userEvent.setup();
     const { location } = renderApp("/admin/users");
-    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Admin" })).toBeNull();
     expect(
-      await screen.findByRole("link", { name: "Admin" }),
+      await screen.findByRole("tab", { name: "Admin" }),
     ).toBeInTheDocument();
 
     const dialog = await choose(user, "Harald Example", "Make member");
@@ -472,7 +472,7 @@ describe("actions", () => {
       expect(location()).toBe("/overview");
     });
     await waitFor(() => {
-      expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+      expect(screen.queryByRole("tab", { name: "Admin" })).toBeNull();
     });
     expect(
       await screen.findByRole("heading", { level: 1, name: /^Welcome back/ }),

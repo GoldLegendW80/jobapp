@@ -4,9 +4,7 @@ import {
   Compass,
   LayoutGrid,
   Send,
-  ShieldCheck,
-  SlidersHorizontal,
-  ClipboardCheck,
+  Settings,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
@@ -20,8 +18,8 @@ export interface NavItem {
   /** The counts after the label (`TabCounts`): Applications, how many wait for the person and
    * the dot of those that need them; Activity, how many workflow runs are under way. */
   counts?: TabCount;
-  /** Current anywhere under this path when the link opens one page of a wider area. */
-  section?: string;
+  /** Current anywhere under these paths when the link opens one page of a wider area. */
+  sections?: readonly string[];
 }
 
 const OVERVIEW: NavItem = {
@@ -45,7 +43,16 @@ const ACTIVITY: NavItem = {
 };
 const PROFILE: NavItem = { to: "/profile", label: "Profile", icon: UserRound };
 
-/** The sidebar's navigation on a wide screen, in two groups; Admin ends the second for an admin. */
+/** Settings, one entry for its tabs: Search, Applying, Account, and Admin for an admin. */
+export const SETTINGS: NavItem = {
+  to: "/settings",
+  sections: ["/settings", "/admin"],
+  label: "Settings",
+  icon: Settings,
+};
+
+/** The sidebar's navigation on a wide screen, in two groups: the search, then who you are
+ * (Profile) and how the app works for you (Settings). */
 export const NAV_GROUPS: readonly {
   label: string;
   items: readonly NavItem[];
@@ -55,32 +62,12 @@ export const NAV_GROUPS: readonly {
     items: [OVERVIEW, JOBS, DISCOVER, APPLICATIONS, ACTIVITY],
   },
   {
-    label: "Settings",
-    items: [
-      PROFILE,
-      {
-        to: "/settings/search",
-        label: "Search settings",
-        icon: SlidersHorizontal,
-      },
-      {
-        to: "/settings/applications",
-        label: "Applying",
-        icon: ClipboardCheck,
-      },
-    ],
+    label: "You",
+    items: [PROFILE, SETTINGS],
   },
 ];
 
-export const ADMIN: NavItem = {
-  to: "/admin/users",
-  section: "/admin",
-  label: "Admin",
-  icon: ShieldCheck,
-};
-
-/** The phone's bottom tab bar: five pages at most; Profile, the settings and Admin are in the
- * account menu. */
+/** The phone's bottom tab bar: five pages at most; Profile and Settings are in the account menu. */
 export const PHONE_TABS: readonly NavItem[] = [
   OVERVIEW,
   JOBS,
@@ -91,6 +78,7 @@ export const PHONE_TABS: readonly NavItem[] = [
 
 /** Whether `item` is the page at `pathname`, or the area it opens. */
 export function isCurrent(item: NavItem, pathname: string): boolean {
-  const section = item.section ?? item.to;
-  return pathname === section || pathname.startsWith(`${section}/`);
+  return (item.sections ?? [item.to]).some(
+    (section) => pathname === section || pathname.startsWith(`${section}/`),
+  );
 }

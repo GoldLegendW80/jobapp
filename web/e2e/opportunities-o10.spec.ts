@@ -141,7 +141,7 @@ const AUDIT_PAGES = [
   ["profile", "/profile"],
   ["search-settings", "/settings/search"],
   ["applications-settings", "/settings/applications"],
-  ["account", "/account"],
+  ["account", "/settings/account"],
   ["document-templates", "/documents/templates"],
   ["ingestion-documents", "/profile/fill?step=documents"],
   ["ingestion-prompt", "/profile/fill?step=prompt"],

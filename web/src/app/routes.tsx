@@ -9,6 +9,7 @@ import {
   RequireAuth,
 } from "@/features/auth/components/guards";
 import { RequireSetup } from "@/features/onboarding/components/require-setup";
+import { MovedTo } from "@/app/moved-to";
 import { RootLayout } from "@/app/root-layout";
 
 // Each page is its own chunk, loaded the first time its route opens (web/ARCHITECTURE.md).
@@ -162,7 +163,8 @@ const CvPage = lazy(() =>
  * Every route of the app. Public: /, /privacy, /terms, /login, /invite/:token, /reset/:token.
  * Everything else sits behind RequireAuth, so an unknown path asks for a session before it says
  * "not found". /privacy and /terms make no api call at all; / checks the session once, to send a
- * signed in visitor to /overview, the home after sign in.
+ * signed in visitor to /overview, the home after sign in. Settings holds Search, Applying, Account
+ * and Admin as tabs; /account, the former address of Account, still leads there.
  * The shared providers and the scroll position are RootLayout's (root-layout.tsx).
  * RequireSetup holds a person who must finish the wizard on /welcome, which has its own frame
  * outside the shell: nothing leads out of it but Sign out.
@@ -208,10 +210,13 @@ export const routes: RouteObject[] = [
               { path: "discover", element: <DeckPage /> },
               { path: "documents/templates", element: <TemplatesPage /> },
               { path: "site-profiles/:id", element: <SiteProfileRunPage /> },
+              // Settings: one page, a tab per view (components/shared/profile/settings-frame.tsx).
               {
-                path: "account",
-                element: <AccountPage />,
+                path: "settings",
+                element: <Navigate to="/settings/search" replace />,
               },
+              { path: "settings/account", element: <AccountPage /> },
+              { path: "account", element: <MovedTo to="/settings/account" /> },
               { path: "profile", element: <ProfilePage /> },
               // The tabs of the profile page (features/profile/helpers/anchors.ts).
               { path: "profile/experience", element: <ProfilePage /> },

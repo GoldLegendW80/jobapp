@@ -11,6 +11,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { withApp } from "@/design-system/with-app";
+import { admin, fakeSession } from "@/test/auth";
 
 /** Two groups of settings, as Settings, Search lays them out. */
 function Groups() {
@@ -59,7 +60,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The frame of Settings: the header, the Search and Applications views as tabs that change the address, then the open view's groups, each its name and purpose on the left and its controls on a card on the right. SettingsSection also lays out the groups of the Account page.",
+          "The frame of Settings: the header, the Search, Applying and Account views (and Admin for an admin) as tabs that change the address, the open view's purpose in one line, then its groups, each its name and purpose on the left and its controls on a card on the right. SettingsSection also lays out the groups of the Account page.",
       },
     },
   },
@@ -87,10 +88,25 @@ export const WithAnAction: Story = {
   },
 };
 
-/** Settings, Applications: the second tab is the open one. */
+/** Settings, Applying: the second tab is the open one. */
 export const ApplicationsSettings: Story = {
-  name: "Applications settings",
+  name: "Applying",
   parameters: { at: "/settings/applications" },
+};
+
+/** Settings, Account: the third tab is the open one. */
+export const AccountSettings: Story = {
+  name: "Account",
+  parameters: { at: "/settings/account" },
+};
+
+/** An admin sees a fourth tab, Admin, open on every admin view. */
+export const ForAnAdmin: Story = {
+  name: "For an admin",
+  parameters: { at: "/admin/agents" },
+  beforeEach: () => {
+    fakeSession(admin);
+  },
 };
 
 /** On a phone the name of each group goes above its card. */

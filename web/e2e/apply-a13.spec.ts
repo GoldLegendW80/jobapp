@@ -28,7 +28,7 @@ import { clearAttempts, newContext, watchErrors } from "./stack";
  * leaves, no free text, so no check by model is needed), each with its CV and letter written by
  * the documents pipeline on the fake backend.
  *
- * The person turns Full auto on in Settings, Applications (what a Like then does is said first).
+ * The person turns Full auto on in Settings, Applying (what a Like then does is said first).
  * There is no rehearsal and no hold since the owner's answers of 2026-11-30: the first Like is
  * filled, checked, decided and submitted once, and the decision's `until` is its own time. A
  * second Like is cancelled right after its decision, on a phone by keyboard, before its submit

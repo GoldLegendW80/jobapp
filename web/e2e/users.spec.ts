@@ -57,10 +57,16 @@ const accounts = (page: Page) =>
 const userRow = (page: Page, email: string) =>
   accounts(page).getByRole("row").filter({ hasText: email });
 
-const adminLink = (page: Page) =>
-  page
-    .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Admin" });
+/** The Admin tab of Settings, which only an admin has; it opens Settings first. */
+async function adminTab(page: Page) {
+  await page.goto("/settings");
+  await expect(
+    page.getByRole("heading", { name: "Settings", level: 1 }),
+  ).toBeVisible();
+  return page
+    .getByRole("tablist", { name: "Settings" })
+    .getByRole("tab", { name: "Admin" });
+}
 
 async function openMenu(page: Page, email: string) {
   await userRow(page, email)
@@ -213,18 +219,18 @@ test("re-enabling lets the friend sign in again, and the old browser stays signe
 
   await signIn(friend, FRIEND, FRIEND_PASSWORD);
   await expect(menuButton(friend, FRIEND_NAME)).toBeVisible();
-  await expect(adminLink(friend)).toHaveCount(0);
+  await expect(await adminTab(friend)).toHaveCount(0);
   expect(adminErrors).toEqual([]);
 });
 
-test("promoting the friend shows them the Admin entry after a reload", async () => {
+test("promoting the friend shows them the Admin tab of Settings", async () => {
   await choose(admin, FRIEND, "Make admin");
   await confirm(admin, "Make admin", `${FRIEND_NAME} is now an admin.`);
   await expect(userRow(admin, FRIEND)).toContainText("Admin");
 
-  await friend.reload();
-  await expect(adminLink(friend)).toBeVisible();
-  await adminLink(friend).click();
+  const tab = await adminTab(friend);
+  await expect(tab).toBeVisible();
+  await tab.click();
   await expect(accounts(friend)).toBeVisible();
   await expect(userRow(friend, FRIEND)).toContainText("You");
   await shots(friend, "friend-admin-users");
@@ -237,7 +243,7 @@ test("the friend demotes the original admin, then restores them", async () => {
 
   await admin.goto("/");
   await expect(menuButton(admin, adminName)).toBeVisible();
-  await expect(adminLink(admin)).toHaveCount(0);
+  await expect(await adminTab(admin)).toHaveCount(0);
   await admin.goto("/admin/users");
   await expect(
     admin.getByRole("heading", { name: "Page not found" }),
@@ -246,12 +252,11 @@ test("the friend demotes the original admin, then restores them", async () => {
 
   await choose(friend, ADMIN, "Make admin");
   await confirm(friend, "Make admin", `${adminName} is now an admin.`);
-  await admin.goto("/");
-  await expect(adminLink(admin)).toBeVisible();
+  await expect(await adminTab(admin)).toBeVisible();
   expect(adminErrors).toEqual([]);
 });
 
-test("the admin demotes themselves after a confirmation and the Admin entry goes", async () => {
+test("the admin demotes themselves after a confirmation and the Admin tab goes", async () => {
   await openAdmin(admin);
   // No Disable on your own row: another admin does that.
   await openMenu(admin, ADMIN);
@@ -267,14 +272,13 @@ test("the admin demotes themselves after a confirmation and the Admin entry goes
   await choose(admin, ADMIN, "Make member");
   await confirm(admin, "Make me a member", "You are now a member.");
   await expect(admin).toHaveURL(/\/overview$/);
-  await expect(adminLink(admin)).toHaveCount(0);
+  await expect(await adminTab(admin)).toHaveCount(0);
 
   // The friend, still an admin, restores them.
   await friend.reload();
   await choose(friend, ADMIN, "Make admin");
   await confirm(friend, "Make admin", `${adminName} is now an admin.`);
-  await admin.reload();
-  await expect(adminLink(admin)).toBeVisible();
+  await expect(await adminTab(admin)).toBeVisible();
   expect(adminErrors).toEqual([]);
 });
 
@@ -282,8 +286,7 @@ test("the friend goes back to member, and the last active admin is protected", a
   await openAdmin(admin);
   await choose(admin, FRIEND, "Make member");
   await confirm(admin, "Make member", `${FRIEND_NAME} is now a member.`);
-  await friend.reload();
-  await expect(adminLink(friend)).toHaveCount(0);
+  await expect(await adminTab(friend)).toHaveCount(0);
 
   const activeAdmins = await admin.evaluate(async () => {
     const response = await fetch("/api/admin/users?limit=1");
