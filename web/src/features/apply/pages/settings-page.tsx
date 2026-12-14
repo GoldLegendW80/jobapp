@@ -200,7 +200,7 @@ function ThresholdsSection({ settings }: { settings: ApplySettings }) {
       description="Two fit scores, from 0 to 100: what the app shows you, and what it applies to by itself."
       className="@container max-w-none"
     >
-      <div className="grid gap-6 @3xl:grid-cols-2">
+      <div className="grid gap-4 @3xl:grid-cols-2">
         <Threshold title="Show postings from">
           <Score value={settings.show_postings_from} />
           <p className="text-sm text-muted-foreground">

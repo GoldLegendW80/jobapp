@@ -34,12 +34,12 @@ export function OverviewPage() {
       <NeedsYouCard now={now.getTime()} />
       <KeyFigures now={now} />
       <div className="@container">
-        <div className="grid items-start gap-5 @4xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="flex min-w-0 flex-col gap-5">
+        <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-4">
             <SearchesCard />
             <BestMatchesCard />
           </div>
-          <div className="flex min-w-0 flex-col gap-5">
+          <div className="flex min-w-0 flex-col gap-4">
             <NextSearchCard />
             <UnderWayCard />
           </div>

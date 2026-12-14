@@ -68,7 +68,7 @@ export function IdentityForm({
   return (
     // The photo saves on its own, outside the form: beside it once the column is wide enough.
     <div className="@container">
-      <div className="grid items-start gap-6 @3xl:grid-cols-[14rem_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 @3xl:grid-cols-[14rem_minmax(0,1fr)]">
         <Group
           title="Photo"
           description="Shown on generated CVs that use a photo."
@@ -79,7 +79,7 @@ export function IdentityForm({
           <form
             noValidate
             aria-label="Identity"
-            className="flex flex-col gap-6"
+            className="flex flex-col gap-4"
             onSubmit={(event) => void onSubmit(event)}
           >
             <FormErrorAlert message={formError} />

@@ -203,7 +203,7 @@ export function DeckPage() {
           }
         >
           <div className="flex min-w-0 flex-col gap-5">
-            <div className="relative isolate flex min-h-[24rem] flex-col items-center justify-center rounded-2xl px-0 pt-1 pb-3 sm:min-h-[40rem] sm:px-6 sm:py-8">
+            <div className="relative isolate flex min-h-[24rem] flex-col items-center justify-center rounded-2xl px-0 pt-1 pb-3 sm:min-h-[36rem] sm:px-6 sm:py-4">
               <DeckBackdrop signals={signals} motion={motion} />
               {deck.query.isPending ? (
                 <div

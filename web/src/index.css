@@ -152,8 +152,37 @@
   }
 }
 
+/* Control density: 40 px (44 large) on a phone, 36 px (40 large) from sm. Variables, not sm: classes,
+   so a call site's h-*, size-* or px-* replaces them in cn() at every width. */
+:root {
+  --control-h: 2.5rem;
+  --control-px: 1.25rem;
+  --control-px-icon: 1rem;
+  --control-lg-h: 2.75rem;
+  --control-lg-px: 1.5rem;
+  --control-lg-px-icon: 1.25rem;
+  --field-px: 0.875rem;
+  @variant sm {
+    --control-h: 2.25rem;
+    --control-px: 1rem;
+    --control-px-icon: 0.875rem;
+    --control-lg-h: 2.5rem;
+    --control-lg-px: 1.25rem;
+    --control-lg-px-icon: 1rem;
+    --field-px: 0.75rem;
+  }
+}
+
 @theme {
   --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+
+  /* Type: dense UI text (#1005). Body is 15 px on a phone and 14 px from sm (body, below); a
+     field keeps 16 px on a phone, where Safari zooms into a smaller one. Line heights are tight
+     for UI text; running text (a posting's description) sets its own leading. */
+  --text-sm--line-height: calc(1.125 / 0.875);
+  --text-base--line-height: calc(1.375 / 1);
+  --text-lg--line-height: calc(1.5 / 1.125);
+  --text-xl--line-height: calc(1.625 / 1.25);
 
   /* Depth: cards are white on the white panel with a hairline border; only what floats casts a shadow. */
   --shadow-xs: 0 0 #0000;
@@ -220,7 +249,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-canvas font-sans text-foreground antialiased;
+    @apply bg-canvas font-sans text-[0.9375rem]/[1.45] text-foreground antialiased sm:text-sm/[1.45];
   }
   h1,
   h2,

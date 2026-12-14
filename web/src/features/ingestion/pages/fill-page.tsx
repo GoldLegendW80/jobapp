@@ -150,7 +150,7 @@ export function FillPage() {
       ) : (
         <section
           aria-labelledby="step-heading"
-          className="flex flex-col gap-6"
+          className="flex flex-col gap-4"
           data-step={current.id}
         >
           <div className="flex flex-col gap-1">

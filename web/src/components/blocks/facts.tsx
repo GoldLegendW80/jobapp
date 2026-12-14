@@ -10,7 +10,7 @@ export function Facts({
 }: React.ComponentProps<"dl">) {
   return (
     <dl
-      className={cn("grid grid-cols-2 gap-x-6 gap-y-4", className)}
+      className={cn("grid grid-cols-2 gap-x-6 gap-y-3", className)}
       {...props}
     >
       {children}

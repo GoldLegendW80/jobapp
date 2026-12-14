@@ -7,7 +7,7 @@ export function ModelAccessCard() {
     <SettingsSection
       title="Model access"
       description="The Claude credential your agents run on. It is stored encrypted and never shown again: only its last four characters are."
-      className="gap-6"
+      className="gap-4"
     >
       <ModelAccess />
     </SettingsSection>

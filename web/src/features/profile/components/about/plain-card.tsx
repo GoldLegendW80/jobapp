@@ -48,7 +48,7 @@ export function PlainCard({
           </Link>
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-8 px-0">{children}</CardContent>
+      <CardContent className="flex flex-col gap-5 px-0">{children}</CardContent>
     </Card>
   );
 }

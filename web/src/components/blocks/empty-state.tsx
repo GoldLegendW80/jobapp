@@ -31,7 +31,7 @@ export function EmptyState({
   return (
     <Empty
       className={cn(
-        "gap-4 px-4 py-12 md:px-6 md:py-12",
+        "gap-3 px-4 py-8 md:px-6 md:py-8",
         !flat && "rounded-xl bg-card",
       )}
     >

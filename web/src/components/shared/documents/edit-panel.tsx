@@ -132,7 +132,7 @@ function EditForm({
 
   return (
     <div
-      className="flex flex-col gap-8"
+      className="flex flex-col gap-5"
       data-testid="edit-panel"
       onBlur={() => {
         saver.flush();

@@ -215,7 +215,7 @@ export function QueueCard({
 
           <div
             className={cn(
-              "grid gap-6",
+              "grid gap-4",
               aside && "@3xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]",
             )}
           >
