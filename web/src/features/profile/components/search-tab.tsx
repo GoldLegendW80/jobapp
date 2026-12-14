@@ -165,6 +165,7 @@ function SearchForms({
             <SettingsSection
               title="Shortlist"
               description="Which of the postings found are proposed for your shortlist."
+              className="sm:flex-row sm:items-start sm:gap-x-6"
             >
               <FormField
                 control={control}
