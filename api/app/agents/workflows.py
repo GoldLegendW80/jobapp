@@ -188,6 +188,27 @@ WORKFLOWS: tuple[Workflow, ...] = (
 )
 BY_KEY: dict[str, Workflow] = {workflow.key: workflow for workflow in WORKFLOWS}
 
+# What a run of each workflow does while it runs, in plain words (agents A16, Running now).
+DOING: dict[str, str] = {
+    "job_search": "Searching for jobs",
+    "posting_reading": "Reading new postings",
+    "posting_rating": "Rating career and culture",
+    "posting_documents": "Writing a CV and a letter",
+    "base_cv": "Building your base CV",
+    "document_chat": "Answering in a document's chat",
+    "offer_letter": "Reading an offer letter",
+    "interview_prep": "Preparing an interview",
+    "fill_profile": "Reading your documents for your profile",
+    "about_you": "Reading a part of About you",
+    "job_titles": "Suggesting job titles",
+    "application": "Applying",
+    "site_profile": "Filling your profile on a job website",
+    "follow_up": "Writing a follow up",
+    "assess": "Assessing a posting",
+    "job_chat": "Answering in a job's chat",
+    "other": "Running an agent",
+}
+
 # The workflow of an agent's run when its starter recorded none (an older run).
 AGENT_WORKFLOW: dict[str, str] = {
     "browser_discovery": "job_search",

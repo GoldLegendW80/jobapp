@@ -6,7 +6,7 @@ agent run's own, read through /api/agents/runs/{id} and its stream.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -40,6 +40,8 @@ EXPLAINED = ("failure", "partial", "skipped")
 WRITERS = ("documents_cv", "documents_letter", "documents_base")
 # The runs that ended last, which the count names for the toast of a run's end (A12).
 ENDED_MAX = 10
+# The app's own rows under way of each kind read for runs with no agent run yet (A16).
+STARTED_MAX = 20
 REASON_MAX = 300
 
 _STATUS = {
@@ -100,6 +102,8 @@ class WorkflowRunOut(BaseModel):
     finished_at: datetime | None
     duration_s: float | None
     agent_runs: int
+    # What it does while it runs, in plain words (A16).
+    doing: str
 
 
 class WorkflowRunList(BaseModel):
@@ -114,6 +118,8 @@ class EndedOut(BaseModel):
 class UnderWay(BaseModel):
     under_way: int
     ended: list[EndedOut]
+    # The runs under way themselves, newest first, at most LIST_MAX (A16, Running now).
+    runs: list[WorkflowRunOut]
 
 
 class StepOut(BaseModel):
@@ -190,11 +196,15 @@ _COLUMNS = (
 
 
 class _Group:
-    def __init__(self, key: str, workflow: str, trigger: workflows.Trigger) -> None:
+    def __init__(
+        self, key: str, workflow: str, trigger: workflows.Trigger, since: datetime | None = None
+    ) -> None:
         self.key = key
         self.workflow = workflow
         self.trigger = trigger
         self.rows: list[sa.Row[Any]] = []
+        # When it began: its first agent run's creation, else its own row's start.
+        self.since = since
 
 
 def _group(rows: Sequence[sa.Row[Any]]) -> list[_Group]:
@@ -222,7 +232,29 @@ def _group(rows: Sequence[sa.Row[Any]]) -> list[_Group]:
         # The run's trigger is its first step's: a later step (a rebuild) records none.
         said = [triggers[row.id] for row in group.rows]
         group.trigger = next((t for t in said if t is not workflows.NOT_RECORDED), said[0])
-    return sorted(groups.values(), key=lambda g: g.rows[0].created_at, reverse=True)
+        group.since = group.rows[0].created_at
+    return _newest_first(groups.values())
+
+
+def _newest_first(groups: Iterable[_Group]) -> list[_Group]:
+    return sorted(groups, key=lambda g: (g.since or datetime.min, g.key), reverse=True)
+
+
+def _with_started(db: Session, user_id: uuid.UUID, groups: list[_Group]) -> list[_Group]:
+    """The groups and the runs the app's own rows say are under way with no agent run among
+    them yet (a sweep searching websites with no agent, a queued application), newest first."""
+    known = {group.key for group in groups}
+    more = [
+        _Group(
+            one.key,
+            one.workflow,
+            workflows.TRIGGERS.get(one.trigger or "", workflows.NOT_RECORDED),
+            one.since,
+        )
+        for one in activity_steps.started(db, user_id, STARTED_MAX)
+        if one.key not in known
+    ]
+    return _newest_first([*groups, *more]) if more else groups
 
 
 def _first(steps: Sequence[StepOut], statuses: Sequence[str]) -> StepOut | None:
@@ -431,11 +463,12 @@ def _summary(
         ),
         "subject": subject,
         "status": state,
-        "created_at": group.rows[0].created_at,
+        "created_at": group.since,
         "started_at": min(started) if started else None,
         "finished_at": finished,
         "duration_s": (finished - min(started)).total_seconds() if finished and started else None,
         "agent_runs": len(group.rows),
+        "doing": workflows.DOING.get(workflow.key, workflows.DOING["other"]),
     }
 
 
@@ -490,7 +523,8 @@ def _list(
     sessions: sessionmaker[Session], user_id: uuid.UUID, workflow: str | None, limit: int
 ) -> WorkflowRunList:
     with sessions() as db:
-        groups = [g for g in _group(_scan(db, user_id)) if workflow in (None, g.workflow)]
+        groups = _with_started(db, user_id, _group(_scan(db, user_id)))
+        groups = [g for g in groups if workflow in (None, g.workflow)]
         groups = groups[:limit]
         read = _Read(db, user_id, groups)
         return WorkflowRunList(items=[WorkflowRunOut(**read.of(g)[1]) for g in groups])
@@ -509,24 +543,28 @@ async def list_workflow_runs(
 
 def _count(sessions: sessionmaker[Session], user_id: uuid.UUID) -> UnderWay:
     with sessions() as db:
-        groups = _group(_scan(db, user_id))
+        groups = _with_started(db, user_id, _group(_scan(db, user_id)))
         read = _Read(db, user_id, groups, whole=False)
-        under_way, ended = 0, []
+        active: list[_Group] = []
+        ended: list[EndedOut] = []
         for group in groups:
             state, finished = read.ending(group)
             if state in ACTIVE:
-                under_way += 1
+                active.append(group)
             elif finished is not None:
                 ended.append(EndedOut(id=group.key, finished_at=finished))
         ended.sort(key=lambda one: (one.finished_at, one.id), reverse=True)
-        return UnderWay(under_way=under_way, ended=ended[:ENDED_MAX])
+        shown = active[:LIST_MAX]
+        whole = _Read(db, user_id, shown) if shown else None
+        runs = [WorkflowRunOut(**whole.of(g)[1]) for g in shown] if whole else []
+        return UnderWay(under_way=len(active), ended=ended[:ENDED_MAX], runs=runs)
 
 
 @router.get("/count", response_model=UnderWay, dependencies=[Depends(_no_store)])
 async def count_under_way(user: CurrentUser, request: Request) -> UnderWay:
     """How many of the caller's workflow runs the list shows under way, the Activity tab's
-    count, and the ids of those that ended last, newest end first, for the toast of a run's end:
-    read on a short interval."""
+    count, those runs themselves (Activity's Running now), and the ids of those that ended last,
+    newest end first, for the toast of a run's end: read on a short interval."""
     return await run_in_threadpool(_count, sessions_of(request), user.id)
 
 
@@ -589,6 +627,9 @@ def _detail(
             )
         ).all()
         groups = _group(rows)
+        if not groups:
+            # A run under way with no agent run yet: its own row's.
+            groups = [g for g in _with_started(db, user_id, []) if g.key == text]
         # An agent run's own id finds its workflow run (an old /runs/:id link).
         group = next((g for g in groups if g.key == text), None) or next(
             (g for g in groups if any(row.id == wanted for row in g.rows)), None
