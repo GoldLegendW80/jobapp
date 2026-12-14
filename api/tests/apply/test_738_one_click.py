@@ -349,7 +349,7 @@ def test_a_sign_in_then_the_application_goes_on_and_is_sent(
 
 def test_the_decision_refuses_another_mode() -> None:
     assert direct.CLICK_VALID == WEEK
-    assert full_auto.gate_kind(Mode.direct) is AuthorisationKind.apply_click
+    assert full_auto.gate_kinds(Mode.direct) == {AuthorisationKind.apply_click}
 
 
 # --- the documents and the reasons the job page gives (review of #739) -------------------------

@@ -255,6 +255,7 @@ def test_a_trusted_designation_keeps_every_other_full_auto_check(monkeypatch, pr
     if problem == "fields_left":
         rows.append(SimpleNamespace(kind="text", source=AnswerSource.left, field_key="left"))
     db = SimpleNamespace(scalars=lambda query: rows)
+    monkeypatch.setattr(full_auto, "by_score", lambda *args: None)  # a Like's item (A48)
     monkeypatch.setattr(full_auto.caps, "linkedin_daily", lambda *args: False)
     monkeypatch.setattr(full_auto.caps, "settings_of", lambda *args: SimpleNamespace(min_fit=80))
     monkeypatch.setattr(full_auto, "_captcha_seen", lambda *args: problem == "captcha_seen")
