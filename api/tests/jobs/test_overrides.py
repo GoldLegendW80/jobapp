@@ -64,10 +64,11 @@ def posting_file(slug: str) -> str:
     )
 
 
-def engine_fit(slug: str) -> int:
-    """The fit the engine computes on the whole posting.txt (the port equals the engine: see
-    test_scoring_golden.py)."""
-    return scoring.score(posting_file(slug), SKILLS, title=BODIES[slug][1]).fit
+def engine_fit(slug: str, prior: float = 0) -> int:
+    """The fit the engine computes on the whole posting.txt (the port with `prior=0` equals the
+    engine: see test_scoring_golden.py); with `scoring.EVIDENCE_PRIOR`, the fit a rescore stores
+    (jobs J49)."""
+    return scoring.score(posting_file(slug), SKILLS, title=BODIES[slug][1], prior=prior).fit
 
 
 HAND = {"beta-ml-researcher": 77}  # Harald typed this fit in the CSV
@@ -163,7 +164,8 @@ def test_import_marks_hand_set_fits_and_rescore_reproduces_the_others(
         assert {s for s, j in jobs.items() if j.fit_overridden} == {"beta-ml-researcher"}
         assert jobs["no-posting"].fit_overridden is False  # no text: nothing to compare
 
-    # A rescore of every row: the engine-scored fits come back identical, the hand one stays.
+    # A rescore of every row: the engine-scored fits come back shrunk (jobs J49), the hand one
+    # stays.
     with factory() as db:
         outcome = service.RescoreOutcome()
         service.rescore_batch(
@@ -177,7 +179,7 @@ def test_import_marks_hand_set_fits_and_rescore_reproduces_the_others(
             j.slug: j.fit for j in db.execute(sa.select(Job).where(Job.user_id == user)).scalars()
         }
     assert fits == {
-        **{slug: engine_fit(slug) for slug in BODIES},
+        **{slug: engine_fit(slug, scoring.EVIDENCE_PRIOR) for slug in BODIES},
         "beta-ml-researcher": 77,
         "no-posting": 64,
     }
@@ -185,13 +187,19 @@ def test_import_marks_hand_set_fits_and_rescore_reproduces_the_others(
         fit_events = db.execute(
             sa.select(sa.func.count()).where(JobEvent.kind == JobEventKind.fit)
         ).scalar_one()
-        assert fit_events == 0  # no fit moved
+        moved = sum(engine_fit(s) != engine_fit(s, scoring.EVIDENCE_PRIOR) for s in BODIES)
+        assert fit_events == moved > 0  # by the shrink only
 
-    # A second import changes nothing, the marks included.
+    # A second import puts back the CSV's fits the shrink moved, and marks nothing more.
     with factory() as db:
         again = service.import_jobs(db, user, document.jobs, NOW + timedelta(hours=2))
         db.commit()
-    assert (again.created, again.updated, again.unchanged, again.fits_manual) == (0, 0, 5, 1)
+    assert (again.created, again.updated, again.unchanged, again.fits_manual) == (
+        0,
+        moved,
+        5 - moved,
+        1,
+    )
 
 
 def test_import_without_skills_marks_nothing_then_with_skills_marks_once(

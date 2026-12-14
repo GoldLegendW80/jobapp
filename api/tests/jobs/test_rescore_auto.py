@@ -31,9 +31,9 @@ from tests.profile.conftest import full
 BEFORE = make_skills(have=[{"name": "dotnet", "terms": ["c#", ".net"]}])
 AFTER = make_skills()
 TEXTS = (
-    ("Build an agent with tool use in Python. Some RAG.", 50, 88),
-    ("Build agentic systems with tool use in Python and FastAPI.", 0, 100),
-    ("Write C# and .NET services.", 100, 100),
+    ("Requirements: agents with tool use, agentic design, Python and FastAPI. Some RAG.", 30, 82),
+    ("Requirements: agentic systems, an agent, tool use, Python, FastAPI and Python again.", 0, 90),
+    ("Requirements: C#, .NET and C# services on .NET.", 82, 82),
     ("Research with PyTorch and a publication record.", 0, 0),
 )
 
@@ -148,7 +148,10 @@ def test_the_tick_rescores_every_posting_and_counts_those_that_reach_the_thresho
     found = stored(factory, person)
     assert (found.done_revision, found.running_since, found.finished_at) == (revision, None, NOW)
     outcome = {k: v for k, v in found.outcome.items() if k != "changed"}  # competencies count
-    assert outcome == {"scored": 5, "up": 2, "down": 0, "skipped_busy": 0, "threshold": 70}
+    assert outcome == {
+        "scored": 5, "up": 2, "down": 0, "skipped_busy": 0, "threshold": 70,
+        rescore.VERSION_KEY: scoring.SCORING_VERSION,
+    }  # fmt: skip
     assert state(factory, person) == "idle"
     assert rescore.tick(factory, Clock()) == 0  # nothing asked any more
 
@@ -212,7 +215,7 @@ def test_a_claim_left_by_a_dead_worker_is_taken_again_and_its_late_end_changes_n
         assert rescore.finish(db, person, late, revision, {"scored": 1}, late)
         db.commit()
     found = stored(factory, person)
-    assert found.outcome == {"scored": 1}
+    assert found.outcome == {"scored": 1, rescore.VERSION_KEY: scoring.SCORING_VERSION}
 
 
 def test_skills_that_no_longer_validate_score_nothing(
@@ -229,9 +232,13 @@ def test_skills_that_no_longer_validate_score_nothing(
         db.commit()
     assert rescore.tick(factory, Clock()) == 1
     found = stored(factory, person)
-    assert found.outcome == {"no_skills": True, "threshold": 70}
+    assert found.outcome == {
+        "no_skills": True,
+        "threshold": 70,
+        rescore.VERSION_KEY: scoring.SCORING_VERSION,
+    }
     with factory() as db:
-        assert db.get(Job, made[0].id).fit == 50  # type: ignore[union-attr]
+        assert db.get(Job, made[0].id).fit == 30  # type: ignore[union-attr]
 
 
 def test_a_run_that_raises_is_done_as_failed_and_not_tried_every_tick(
@@ -247,7 +254,7 @@ def test_a_run_that_raises_is_done_as_failed_and_not_tried_every_tick(
     assert rescore.tick(factory, Clock()) == 1
     found = stored(factory, person)
     assert (found.outcome, found.done_revision, found.running_since) == (
-        {"failed": True},
+        {"failed": True, rescore.VERSION_KEY: scoring.SCORING_VERSION},
         revision,
         None,
     )
@@ -274,7 +281,7 @@ def test_a_posting_held_by_another_change_is_tried_once_more_at_the_end(
     rescore.tick(factory, Clock())
     assert [made[0].id] in calls  # the one more try, on the held posting alone
     with factory() as db:
-        assert db.get(Job, made[0].id).fit == 88  # type: ignore[union-attr]
+        assert db.get(Job, made[0].id).fit == 82  # type: ignore[union-attr]
     found = stored(factory, person)
     assert found.outcome["skipped_busy"] == 0
 
@@ -334,4 +341,4 @@ def test_the_found_window_does_not_limit_the_rescore(
     save(factory, person, "skills", data(AFTER))
     rescore.tick(factory, Clock())
     with factory() as db:
-        assert db.get(Job, old[0].id).fit == 100  # type: ignore[union-attr]
+        assert db.get(Job, old[0].id).fit == 90  # type: ignore[union-attr]

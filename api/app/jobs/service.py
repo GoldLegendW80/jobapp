@@ -2186,7 +2186,7 @@ def override_candidates(
         computed = scoring.score(text, skills, title=job.title, search=search).fit
         known = {
             scoring.score(text, skills, title=job.title, search=bonus, prior=prior).fit
-            for bonus in {search, None}
+            for bonus in (search, None)
             for prior in (scoring.EVIDENCE_PRIOR, 0)
         }
         if job.fit not in known:
