@@ -89,7 +89,7 @@ export function NeedsYouCard({ now }: { now: number }) {
                   .join(", ")}
                 pill={<StatusPill tone="danger">Failed</StatusPill>}
                 action={
-                  <Button asChild variant="outline" className="h-11">
+                  <Button asChild variant="outline">
                     <Link to={`/activity/runs/${run.id}`}>
                       See why{" "}
                       <span className="sr-only">
@@ -129,7 +129,6 @@ function WaitingRow({ item }: { item: QueueItem }) {
         offersAssistant(item) ? (
           <LetAssistantButton
             busy={assistant.isPending}
-            className="h-11"
             full={false}
             subject={`${item.title} at ${item.company}`}
             onClick={() => {
@@ -137,7 +136,7 @@ function WaitingRow({ item }: { item: QueueItem }) {
             }}
           />
         ) : (
-          <Button asChild className="h-11">
+          <Button asChild>
             <Link to={`/jobs/${item.posting_id}`}>
               {word}
               <span className="sr-only">
@@ -171,7 +170,7 @@ function Row({
   action: ReactNode;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b py-3 first:pt-0 last:border-b-0 last:pb-0 @4xl:nth-last-2:border-b-0 @4xl:nth-last-2:pb-0 @4xl:nth-[2]:pt-0">
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b py-2.5 first:pt-0 last:border-b-0 last:pb-0 @4xl:nth-last-2:border-b-0 @4xl:nth-last-2:pb-0 @4xl:nth-[2]:pt-0">
       {Icon ? (
         <Icon aria-hidden="true" className="size-5 shrink-0 text-destructive" />
       ) : null}
@@ -204,7 +203,7 @@ function RowsLoading() {
     <div role="status" className="flex flex-col gap-3">
       <span className="sr-only">Loading what needs you</span>
       {[0, 1].map((row) => (
-        <Skeleton key={row} aria-hidden="true" className="h-11 w-full" />
+        <Skeleton key={row} aria-hidden="true" className="h-10 w-full" />
       ))}
     </div>
   );

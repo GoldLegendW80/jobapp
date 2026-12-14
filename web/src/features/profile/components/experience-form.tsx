@@ -73,12 +73,12 @@ export function ExperienceForm({
   const { control } = form;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <Form {...form}>
         <form
           noValidate
           aria-label="Experience"
-          className="flex flex-col gap-6"
+          className="flex flex-col gap-4"
           onSubmit={(event) => void onSubmit(event)}
         >
           <FormErrorAlert message={formError} />

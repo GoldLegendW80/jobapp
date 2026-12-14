@@ -26,7 +26,7 @@ export function SearchesCard() {
       description={`Your last ${String(SEARCH_BARS)} searches: what each found, and of which new.`}
       action={
         newest ? (
-          <Button asChild variant="outline" className="h-11">
+          <Button asChild variant="outline">
             <Link to={`/jobs?sweep=${encodeURIComponent(newest.id)}`}>
               See the newest
             </Link>
@@ -50,7 +50,7 @@ export function SearchesCard() {
           title="No search has run yet"
           description="A search reads the job websites you tick and keeps the postings that fit."
           actions={
-            <Button asChild className="h-11">
+            <Button asChild>
               <Link to="/jobs?find=1">Find jobs</Link>
             </Button>
           }

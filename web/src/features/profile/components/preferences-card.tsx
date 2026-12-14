@@ -92,7 +92,7 @@ export function PreferencesCard({
         <form
           noValidate
           aria-label="Preferences"
-          className="flex flex-col gap-8"
+          className="flex flex-col gap-5"
           onSubmit={(event) => void onSubmit(event)}
         >
           <FormErrorAlert message={formError} />

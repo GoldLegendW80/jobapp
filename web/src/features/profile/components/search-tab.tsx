@@ -112,7 +112,7 @@ function SearchForms({
         <form
           noValidate
           aria-label="Search"
-          className="flex flex-col gap-8"
+          className="flex flex-col gap-5"
           onSubmit={(event) => void onSubmit(event)}
         >
           <FormErrorAlert message={formError} />

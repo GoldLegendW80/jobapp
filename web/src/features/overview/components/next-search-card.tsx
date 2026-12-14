@@ -74,7 +74,7 @@ export function NextSearchCard() {
                 <Button
                   type="button"
                   variant={next ? "outline" : "default"}
-                  className="h-11 self-start"
+                  className="self-start"
                   aria-haspopup="dialog"
                   onClick={open}
                 >

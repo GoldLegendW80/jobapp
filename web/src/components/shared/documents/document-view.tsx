@@ -199,7 +199,7 @@ function LoadedDocument({
             </>
           }
         >
-          <div ref={top} className="flex scroll-mt-4 flex-col gap-8">
+          <div ref={top} className="flex scroll-mt-4 flex-col gap-5">
             <DocumentStatus
               open={isOpen(generation)}
               rendering={document.render.state !== "idle"}

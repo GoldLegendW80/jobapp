@@ -57,7 +57,7 @@ export function BestMatchesCard() {
       {best.length ? (
         <ul
           aria-label="Best matches"
-          className="@container flex flex-col gap-5"
+          className="@container flex flex-col gap-3"
         >
           {best.map((job) => (
             <li
@@ -74,7 +74,7 @@ export function BestMatchesCard() {
                 valueText={job.blend === null ? "No blend" : String(job.blend)}
               />
               <div className="flex shrink-0 flex-wrap gap-2 @lg:max-w-60">
-                <Button asChild variant="outline" className="h-11">
+                <Button asChild variant="outline">
                   <Link to={`/jobs/${job.id}`}>
                     Open{" "}
                     <span className="sr-only">
@@ -125,7 +125,7 @@ function MatchApply({
     <>
       <Button
         type="button"
-        className="h-11"
+
         disabled={waits !== null}
         aria-haspopup="dialog"
         aria-describedby={waits ? `${job.id}-waits` : undefined}
