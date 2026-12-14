@@ -105,8 +105,13 @@ class ShotKind(enum.StrEnum):
 class AuthorisationKind(enum.StrEnum):
     person_approval = "person_approval"
     full_auto_like = "full_auto_like"
+    full_auto_score = "full_auto_score"
     apply_click = "apply_click"
     profile_section = "profile_section"
+
+
+# Full auto's two approvals: the person's Like, and a combined score at the person's threshold.
+FULL_AUTO_KINDS = frozenset({AuthorisationKind.full_auto_like, AuthorisationKind.full_auto_score})
 
 
 class SiteKind(enum.StrEnum):

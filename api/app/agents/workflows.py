@@ -259,6 +259,7 @@ TRIGGERS: dict[str, Trigger] = {
     "apply": Trigger("Your click on Apply", "apply"),
     "like": Trigger("A Like, with Full auto on", "like"),
     "like_review": Trigger("A Like, with Review first", "like"),
+    "score": Trigger("Applied by itself: a combined score at or above your threshold", "like"),
     "fit": Trigger("Your click on Make it fit", "fit"),
     "new_base": Trigger("Your click on New CV or Upload your CV", "base"),
     "capture": Trigger("Your click on Try the design again", "capture"),

@@ -445,6 +445,7 @@ def _summary(
     steps: Sequence[StepOut],
     subject: SubjectOut | None,
     origin: str | None = None,
+    words: str | None = None,
 ) -> dict[str, Any]:
     """The run's line; an application's trigger is its origin (`Found.trigger`, apply A38)."""
     workflow = workflows.BY_KEY[group.workflow]
@@ -458,7 +459,7 @@ def _summary(
         "workflow_title": workflow.title,
         "trigger": TriggerOut(
             kind="recorded" if trigger.node else "unknown",
-            words=trigger.words,
+            words=words or trigger.words,
             node=trigger.node if trigger.node in workflow.nodes else None,
         ),
         "subject": subject,
@@ -501,7 +502,7 @@ class _Read:
     def of(self, group: _Group) -> tuple[list[StepOut], dict[str, Any]]:
         found, steps = self._found_steps(group)
         subject = _subject(group, found, self.subjects)
-        return steps, _summary(group, steps, subject, found.trigger)
+        return steps, _summary(group, steps, subject, found.trigger, found.trigger_words)
 
     def ending(self, group: _Group) -> tuple[str, datetime | None]:
         """The run's status, and when it ended once it has."""

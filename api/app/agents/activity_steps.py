@@ -107,6 +107,8 @@ class Found:
     # An application's origin, a key of `workflows.TRIGGERS` (apply A38, `applier.origin`):
     # it says the run's trigger whatever its agent runs recorded.
     trigger: str | None = None
+    # The trigger's words with their figures (apply A48: the score and the threshold).
+    trigger_words: str | None = None
 
 
 def _step(
@@ -502,14 +504,23 @@ def _applications(
             why,
         )
         subject = f"{row.title} at {row.company}" if row.job_id else None
-        found[row.id] = Found([step], subject, row.job_id, trigger=origins.get(row.id))
+        origin = origins.get(row.id)
+        found[row.id] = Found(
+            [step],
+            subject,
+            row.job_id,
+            trigger=origin if origin is None else origin.split(":", 1)[0],
+            trigger_words=origin.split(":", 1)[1] if origin and ":" in origin else None,
+        )
     return found
 
 
 def _origins(db: Session, user_id: uuid.UUID, rows: Sequence[Any]) -> dict[uuid.UUID, str]:
-    """Each application's origin (apply A38, `applier.origin`, read for many at once): a Like
-    with Full auto on, or a Full auto item the agent filled (`agent_full_auto`), is `like`;
-    another Like `like_review`; else the click on Apply."""
+    """Each application's origin (apply A38, `applier.origin`, read for many at once): a start
+    by a combined score (A48) is `score:` and its sentence (`score_start.reason`); a Like with
+    Full auto on, or a Full auto item the agent filled (`agent_full_auto`), is `like`; another
+    Like `like_review`; else the click on Apply."""
+    from app.apply import score_start
     from app.apply.confirm import FULL_AUTO_EVENT
 
     keys = [row.id for row in rows]
@@ -518,17 +529,21 @@ def _origins(db: Session, user_id: uuid.UUID, rows: Sequence[Any]) -> dict[uuid.
             ApplicationEvent.application_id,
             ApplicationEvent.kind,
             ApplicationEvent.data["mode_after_like"].astext,
+            ApplicationEvent.data,
         ).where(
             ApplicationEvent.application_id.in_(keys),
             ApplicationEvent.user_id == user_id,
-            ApplicationEvent.kind.in_(("liked", FULL_AUTO_EVENT)),
+            ApplicationEvent.kind.in_(("liked", FULL_AUTO_EVENT, score_start.EVENT)),
         )
     ).all()
-    liked = {key: mode for key, kind, mode in events if kind == "liked"}
-    taken = {key for key, kind, _ in events if kind == FULL_AUTO_EVENT}
+    liked = {key: mode for key, kind, mode, _ in events if kind == "liked"}
+    taken = {key for key, kind, _, _ in events if kind == FULL_AUTO_EVENT}
+    scored = {key: data for key, kind, _, data in events if kind == score_start.EVENT}
     found: dict[uuid.UUID, str] = {}
     for row in rows:
-        if row.mode is Mode.full_auto or row.id in taken or liked.get(row.id) == "full_auto":
+        if row.id in scored:
+            found[row.id] = f"score:{score_start.reason(scored[row.id])}"
+        elif row.mode is Mode.full_auto or row.id in taken or liked.get(row.id) == "full_auto":
             found[row.id] = "like"
         else:
             found[row.id] = "like_review" if row.id in liked else "apply"

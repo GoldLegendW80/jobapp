@@ -2391,6 +2391,10 @@ def origin(db: Session, application: Application) -> str:
         )
         .limit(1)
     )
+    from app.apply import score_start
+
+    if score_start.reason_of(db, application) is not None:
+        return "score"
     if application.mode is Mode.full_auto or liked == Mode.full_auto.value:
         return "like"
     if confirm._marked(db, application, confirm.FULL_AUTO_EVENT):
@@ -3080,7 +3084,7 @@ async def apply(services: Services, application_id: uuid.UUID) -> str:
             flow=runs.WorkflowRef(
                 "application",
                 application_id,
-                brief.trigger if brief.trigger in ("like", "like_review") else "apply",
+                brief.trigger if brief.trigger in ("like", "like_review", "score") else "apply",
             ),
             waits=Waits(db, application_id, fill.clock),
             wait_s=wait_s,

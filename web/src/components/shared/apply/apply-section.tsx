@@ -117,6 +117,11 @@ export function ApplySection({ job }: { job: JobDetail }) {
                     (stop ? resumeLine(stop) : null)
                   }
                 />
+                {application && detail.data?.started_by ? (
+                  <p className="text-sm text-muted-foreground">
+                    {detail.data.started_by}.
+                  </p>
+                ) : null}
                 {/* What the click's answer said, while its application is the one shown. */}
                 {act.sameCompany &&
                 application?.id === act.sameCompany.applicationId ? (

@@ -11,7 +11,13 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.apply import states
-from app.apply.models import Application, ApplicationEvent, Authorisation, AuthorisationKind, State
+from app.apply.models import (
+    FULL_AUTO_KINDS,
+    Application,
+    ApplicationEvent,
+    Authorisation,
+    State,
+)
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -165,7 +171,7 @@ def decides_again(db: Session, application: Application) -> bool:
             sa.select(sa.func.count(Authorisation.id)).where(
                 Authorisation.application_id == application.id,
                 Authorisation.user_id == application.user_id,
-                Authorisation.kind == AuthorisationKind.full_auto_like,
+                Authorisation.kind.in_(FULL_AUTO_KINDS),
             )
         )
         or 0
