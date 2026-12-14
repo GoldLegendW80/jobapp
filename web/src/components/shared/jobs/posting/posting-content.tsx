@@ -3,6 +3,7 @@ import { ExternalLink } from "lucide-react";
 import { Section } from "@/components/blocks/section";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 import {
   WORDING,
   WORK_MODE_WORDS,
@@ -11,13 +12,19 @@ import {
 } from "@/lib/wording";
 
 import type { JobDetail } from "@/features/jobs/api/jobs-api";
-import { hostOf, paragraphs } from "@/features/jobs/helpers/text";
+import {
+  inlineParts,
+  postingBlocks,
+  type PostingBlock,
+} from "@/features/jobs/helpers/posting-blocks";
+import { hostOf } from "@/features/jobs/helpers/text";
 import { BadgeHint, FitBadge, StatusBadge } from "../badges";
 import { PostingTerms } from "./posting-terms";
 
 /**
- * The posting itself: its status, fit, contract and work mode, its text in short lines, the
- * competencies and gaps behind the fit, and the link to the original.
+ * The posting itself: its status, fit, contract and work mode, its text with the headings, lists
+ * and paragraphs of the page it came from, the competencies and gaps behind the fit, and the link
+ * to the original.
  */
 export function PostingContent({
   job,
@@ -48,16 +55,7 @@ export function PostingContent({
             ) : null}
           </div>
           {job.posting_text?.trim() ? (
-            <div
-              data-testid="posting-text"
-              className="flex max-w-prose flex-col gap-3 text-sm leading-relaxed"
-            >
-              {paragraphs(job.posting_text).map((paragraph, index) => (
-                <p key={index} className="break-words whitespace-pre-line">
-                  {paragraph}
-                </p>
-              ))}
-            </div>
+            <PostingText text={job.posting_text} />
           ) : (
             <p className="max-w-prose text-sm text-muted-foreground">
               No posting text was saved for this job.
@@ -92,5 +90,72 @@ export function PostingContent({
         </CardContent>
       </Card>
     </Section>
+  );
+}
+
+/** Bold markdown as emphasis; every piece is React text, never markup from the posting. */
+function Inline({ text }: { text: string }) {
+  return inlineParts(text).map((part, index) =>
+    part.kind === "strong" ? (
+      <strong key={index} className="font-semibold text-foreground">
+        {part.text}
+      </strong>
+    ) : (
+      <span key={index}>{part.text}</span>
+    ),
+  );
+}
+
+function Block({ block }: { block: PostingBlock }) {
+  switch (block.kind) {
+    case "heading":
+      return (
+        <h3 className="pt-2 text-sm font-semibold text-foreground first:pt-0">
+          <Inline text={block.text} />
+        </h3>
+      );
+    case "list": {
+      const List = block.ordered ? "ol" : "ul";
+      return (
+        <List className="flex flex-col gap-1.5 pl-1">
+          {block.items.map((item, index) => (
+            <li key={index} className="flex gap-2">
+              <span
+                aria-hidden={block.ordered ? undefined : true}
+                className="shrink-0 text-muted-foreground tabular-nums"
+              >
+                {block.ordered ? item.marker : "\u2022"}
+              </span>
+              <span className="min-w-0">
+                <Inline text={item.text} />
+              </span>
+            </li>
+          ))}
+        </List>
+      );
+    }
+    case "rule":
+      return <Separator />;
+    default:
+      return (
+        <p className="whitespace-pre-line">
+          <Inline text={block.text} />
+        </p>
+      );
+  }
+}
+
+/** The posting's text as the page it came from reads (jobs J50): a measure of about 70
+ * characters, a heading above each section, lists with their marks. */
+function PostingText({ text }: { text: string }) {
+  return (
+    <div
+      data-testid="posting-text"
+      className="flex max-w-[70ch] flex-col gap-3 text-sm leading-relaxed break-words text-foreground/90"
+    >
+      {postingBlocks(text).map((block, index) => (
+        <Block key={index} block={block} />
+      ))}
+    </div>
   );
 }
