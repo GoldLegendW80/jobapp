@@ -471,7 +471,7 @@ class Tab:
         mine = (
             self.slot.pages()
             if self.slot is not None
-            else [p for c in browser.contexts for p in c.pages]
+            else [p for c in browser.contexts for p in chromium.lease_pages(c)]
         )
         # The first call is a navigation, or a web_fetch: "Anywhere on the web" (jobs J21) has
         # no start page, and its first read may be a fetch; its context is made all the same.
@@ -496,9 +496,10 @@ class Tab:
                 await context.route("**/*", self._line_route)
                 context.on("request", self._hop)
                 context.on("page", self.extra_page)
-                page = context.pages[0] if context.pages else await context.new_page()
+                mine = chromium.lease_pages(context)
+                page = mine[0] if mine else await context.new_page()
                 self.state.page = page
-                for other in list(context.pages):
+                for other in chromium.lease_pages(context):
                     if other is not page:
                         await other.close()
                 await self._watch(page)
@@ -569,7 +570,8 @@ class Tab:
                 if lean and not self.state.lean:
                     await context.route("**/*", self._lean_route)
                     self.state.lean = True
-                blank = [p for p in context.pages if p.url == ABOUT_BLANK and not p.is_closed()]
+                open_now = chromium.lease_pages(context)
+                blank = [p for p in open_now if p.url == ABOUT_BLANK and not p.is_closed()]
                 page = blank[0] if blank else await context.new_page()
                 if self.state.discovery:
                     await self._watch(page)
@@ -654,7 +656,8 @@ class Tab:
         chromium.guard_memory counts them; True when they cannot be read."""
         try:
             contexts = self.browser.browser.contexts
-            return not any(p is not page and not p.is_closed() for c in contexts for p in c.pages)
+            others = (p for c in contexts for p in chromium.lease_pages(c) if p is not page)
+            return not any(not p.is_closed() for p in others)
         except Exception:
             return True
 
@@ -683,8 +686,10 @@ class Tab:
     async def extra_page(self, page: Any) -> None:
         """A tab the page or the agent opened: watched as the first one, closed past TABS_MAX
         (SPEC-browser: three tabs a session)."""
+        if chromium.own_tab(page):
+            return
         try:
-            if len(page.context.pages) > discovery.TABS_MAX:
+            if len(chromium.lease_pages(page.context)) > discovery.TABS_MAX:
                 await asyncio.wait_for(page.close(), ACTION_S)
                 return
             await self._watch(page)
@@ -746,7 +751,7 @@ class Tab:
             context.on("request", self._hop)
             hosts, tag = self.hosts, self.lease_tag
             if self.agent:  # A19: a tab of any public address stays, at most TABS_MAX
-                for tab in context.pages:
+                for tab in chromium.lease_pages(context):
                     self._watch_crash(tab)
                 context.on("page", lambda tab: asyncio.ensure_future(self.agent_page(tab)))
             else:
@@ -756,7 +761,7 @@ class Tab:
                 )
             if self.request.purpose == "apply_manual":
                 # A listener makes Playwright intercept every chooser: no dialog over a folder.
-                for tab in context.pages:
+                for tab in chromium.lease_pages(context):
                     tab.on("filechooser", self._chosen)
                 context.on("page", lambda tab: tab.on("filechooser", self._chosen))
             self.state.guarded = context
@@ -790,12 +795,14 @@ class Tab:
     async def agent_page(self, page: Any) -> None:
         """A19: a tab the page opened on the agent's lease stays (a posting's Apply often opens
         one), closed past TABS_MAX; one off a public address is closed as settle() closes it."""
+        if chromium.own_tab(page):
+            return
         self._watch_crash(page)
         epoch = self.input_epoch()
         if epoch is not None and self.agent_turn_now(call=False):
             self.state.opened = [*self.state.opened, (page, epoch)][-discovery.TABS_MAX :]
         with contextlib.suppress(Exception):
-            if len(page.context.pages) > discovery.TABS_MAX:
+            if len(chromium.lease_pages(page.context)) > discovery.TABS_MAX:
                 await asyncio.wait_for(page.close(), ACTION_S)
 
     def _chosen(self, chooser: Any) -> None:
@@ -823,8 +830,9 @@ class Tab:
                 self.told = self.state.closed
                 if not tabs and (fresh or not blank_ok):
                     raise TabClosed
-        if current is None or current.is_closed() or current not in context.pages:
-            current = context.pages[0] if context.pages else await context.new_page()
+        open_now = chromium.lease_pages(context)
+        if current is None or current.is_closed() or current not in open_now:
+            current = open_now[0] if open_now else await context.new_page()
             self.state.page = current
         page = await pages.front(current)
         if not self.on_list(page) or self.state.blocked:
@@ -835,7 +843,7 @@ class Tab:
         if self.state.native_failed:
             return failure(discovery.UNSUPPORTED, "Refused: native discovery is unavailable.")
         context = self.state.native_context or await self.home()
-        for other in list(context.pages):
+        for other in chromium.lease_pages(context):
             off = not self.allowed(other.url)
             if other is not self.state.page and off:
                 log.warning("lease %s: a tab outside the allow list closed", self.lease_tag)
@@ -1038,7 +1046,7 @@ async def follow(tab: Tab) -> dict[str, Any] | None:
         return None
     try:
         context = await tab.home()
-        open_now = list(context.pages)
+        open_now = chromium.lease_pages(context)
         kept = [
             page
             for page, epoch in opened
@@ -1129,6 +1137,8 @@ async def _run(
 async def close_off_list(tab: Any, hosts: tuple[str, ...], lease_tag: str) -> None:
     """A new tab stays only on the list or at the exact internal blank used by the memory
     guard. Navigation off the list is still aborted by the navigation guard."""
+    if chromium.own_tab(tab):
+        return
     with contextlib.suppress(Exception):
         await tab.wait_for_load_state("domcontentloaded", timeout=10_000)
     if (
@@ -1671,7 +1681,7 @@ async def _answered(tab: Tab, outcome: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         reading = []
     with contextlib.suppress(Exception):
-        reading += [(p.url, await title(p)) for p in (await tab.home()).pages]
+        reading += [(p.url, await title(p)) for p in chromium.lease_pages(await tab.home())]
     if tab.state.shown.found(reading):
         return close_codes(tab, "browser_type_code")
     return await tab.settle(outcome)
@@ -1962,7 +1972,7 @@ async def tabs(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     if not settled.get("ok"):
         return settled
     context = tab.state.native_context if tab.discovery else await tab.home()
-    found = list(context.pages)
+    found = chromium.lease_pages(context)
     if action in ("select", "close"):
         index = args.get("index")
         if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(found):
@@ -1976,15 +1986,15 @@ async def tabs(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
             closing = found[index]
             await closing.close()
             if closing is tab.state.page:  # the tab acted on is gone: the first one then
-                tab.state.page = next(p for p in context.pages)
-        found = list(context.pages)
+                tab.state.page = next(p for p in chromium.lease_pages(context))
+        found = chromium.lease_pages(context)
     elif action == "new" and (tab.discovery or tab.agent):
         # B20: a discovery opens a tab of its own, at most TABS_MAX, blank until it navigates.
         if len(found) >= discovery.TABS_MAX:
             return failure("too_many_tabs", f"At most {discovery.TABS_MAX} tabs are open.")
         tab.require_input()
         tab.state.page = await context.new_page()
-        found = list(context.pages)
+        found = chromium.lease_pages(context)
     elif action != "list":
         return failure("bad_args", "action is list, new, select or close.")
     listed = [

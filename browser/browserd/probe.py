@@ -39,14 +39,22 @@ async def persisted_pages(browser, context) -> list:
     """The tabs of the person's persisted context, Chromium's default one: a connection of its
     own files a tab of a context it did not make (a joined slot's) under its default context."""
     cdp = await browser.new_browser_cdp_session()
-    default = (await cdp.send("Target.getBrowserContexts")).get("defaultBrowserContextId")
+    try:
+        default = (await cdp.send("Target.getBrowserContexts")).get("defaultBrowserContextId")
+    finally:
+        await cdp.detach()
     if default is None:
         return list(context.pages)
     kept = []
     for page in context.pages:
-        session = await context.new_cdp_session(page)
-        found = (await session.send("Target.getTargetInfo"))["targetInfo"]
-        await session.detach()
+        try:  # a tab closed meanwhile is not the persisted context's any more
+            session = await context.new_cdp_session(page)
+            try:
+                found = (await session.send("Target.getTargetInfo"))["targetInfo"]
+            finally:
+                await session.detach()
+        except Exception:  # noqa: S112 - a dev path: the tab is left out
+            continue
         if found.get("browserContextId") == default:
             kept.append(page)
     return kept

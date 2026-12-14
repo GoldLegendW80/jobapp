@@ -35,7 +35,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlsplit
 
-from browserd import live
+from browserd import chromium, live
 from browserd.config import NAVIGATION_S
 from browserd.leases import Lease, LeaseError
 from browserd.signin import check_address
@@ -185,10 +185,11 @@ async def open_address(browser: Any, address: str) -> Any:
     """The tab that shows the noted address: one already there, else the tab Chromium opened
     (prep removes the last session's tabs, so none is restored: issue #488), sent there."""
     context = getattr(browser, "persisted_context", None) or browser.browser.contexts[0]
-    for page in context.pages:
+    open_now = chromium.lease_pages(context)
+    for page in open_now:
         if page.url == address:
             return page
-    page = context.pages[-1] if context.pages else await context.new_page()
+    page = open_now[-1] if open_now else await context.new_page()
     await page.bring_to_front()
     with contextlib.suppress(Exception):  # a timeout leaves the tab where it got to
         await page.goto(address, wait_until="load", timeout=NAVIGATION_S * 1000)

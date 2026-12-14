@@ -17,7 +17,12 @@ from typing import Any
 
 import pytest
 
-from tests.browser.test_two_browsers import FakeContext, FakePlaywrightBrowser, chromium_of
+from tests.browser.test_two_browsers import (
+    FakeContext,
+    FakePlaywrightBrowser,
+    chromium,
+    chromium_of,
+)
 
 DOMAIN = "portal.example.org"
 
@@ -40,10 +45,12 @@ ORIGIN = "https://portal.example.org"
 
 class StoragePage:
     """A tab of a Jar: it writes the local storage of the origin it is at, every request of it
-    answered by its own route, as Playwright answers a fulfilled one (no network)."""
+    answered by its own route, as Playwright answers a fulfilled one (no network), and none
+    answered by a service worker once its CDP session bypasses them."""
 
-    def __init__(self, context: "Jar") -> None:
-        self.context, self.at, self.routed, self.closed = context, "", False, False
+    def __init__(self, context: "Jar", url: str = "about:blank") -> None:
+        self.context, self.url, self.at, self.closed = context, url, "", False
+        self.routed = self.bypassed = False
         self.visited: list[str] = []
 
     async def route(self, pattern: str, handler: Any) -> None:
@@ -52,17 +59,61 @@ class StoragePage:
 
     async def goto(self, address: str) -> None:
         assert self.routed, "a request left before the route answered it"
-        self.at = address
+        assert self.bypassed, "a service worker could answer before the route"
+        self.at = self.url = address
         self.visited.append(address)
 
     async def evaluate(self, script: str, items: list[tuple[str, str]]) -> None:
         assert "localStorage.setItem" in script
+        if self.context.refuse:
+            raise RuntimeError(f"refused {items}")
         for name, given in items:
             self.context.set_item(self.at, name, given)
+
+    def is_closed(self) -> bool:
+        return self.closed
 
     async def close(self) -> None:
         self.closed = True
         self.context.pages.remove(self)
+
+
+class StorageSession:
+    def __init__(self, page: StoragePage) -> None:
+        self.page = page
+
+    async def send(self, method: str, params: Any = None) -> dict:
+        if method == "Network.setBypassServiceWorker":
+            self.page.bypassed = params == {"bypass": True}
+        return {}
+
+
+class Targets:
+    """The browser's CDP session: Target.createTarget makes the tab at the address asked, in the
+    background, and fires the context's `page` listeners after it answered, as Chromium 155 does."""
+
+    def __init__(self, context: "Jar") -> None:
+        self.context = context
+        self.made: dict[str, StoragePage] = {}
+
+    async def send(self, method: str, params: Any = None) -> dict:
+        if method == "Target.createTarget":
+            assert params["background"] is True
+            page = StoragePage(self.context, params["url"])
+            target = f"T{len(self.made)}"
+            self.made[target] = page
+            self.context.pages.append(page)
+            self.context.tabs_made = (*self.context.tabs_made, page)
+            loop = asyncio.get_running_loop()
+            for event, handler in self.context.handlers:
+                if event == "page":
+                    loop.call_soon(handler, page)
+            return {"targetId": target}
+        if method == "Target.closeTarget":
+            page = self.made[params["targetId"]]
+            if not page.closed:
+                await page.close()
+        return {}
 
 
 class Jar(FakeContext):
@@ -75,11 +126,11 @@ class Jar(FakeContext):
     async def storage_state(self) -> dict:
         return copy.deepcopy(await super().storage_state())
 
-    async def new_page(self) -> StoragePage:
-        page = StoragePage(self)
-        self.pages.append(page)
-        self.tabs_made = [*getattr(self, "tabs_made", []), page]
-        return page
+    refuse = False
+    tabs_made: tuple[StoragePage, ...] = ()
+
+    async def new_cdp_session(self, page: StoragePage) -> StorageSession:
+        return StorageSession(page)
 
     def set_item(self, origin: str, name: str, given: str) -> None:
         """What a page of that origin does: localStorage.setItem."""
@@ -124,6 +175,8 @@ def browser_with(*cookies: dict, stored: dict[str, str] | None = None) -> tuple[
     browser.browser = JarBrowser(list(cookies), origins)
     persisted = browser.browser.contexts[0]
     persisted.pages.append(StoragePage(persisted))  # the first slot's tab
+    persisted.on("page", browser._on_page)  # as Chromium.start registers it
+    browser.cdp = Targets(persisted)
     return browser, persisted
 
 
@@ -290,7 +343,7 @@ def test_a_stored_token_the_joiner_only_kept_never_replaces_a_renewed_one() -> N
         persisted.set_item(ORIGIN, "token", "renewed")  # the other slot's site renewed it
         await browser.end_slot("second")
         assert persisted.item(ORIGIN, "token") == "renewed"
-        assert getattr(persisted, "tabs_made", []) == []  # nothing to give back, no tab opened
+        assert persisted.tabs_made == ()  # nothing to give back, no tab opened
 
     run(go())
 
@@ -308,6 +361,7 @@ def test_a_new_or_changed_stored_token_of_the_joiner_goes_back_to_the_profile() 
         [tab] = persisted.tabs_made
         assert sorted(tab.visited) == [ORIGIN, "https://vie.example.org"]
         assert tab.closed
+        assert chromium.own_tab(tab)
         assert tab not in persisted.pages
         assert own.closed
 
@@ -353,21 +407,25 @@ def test_a_copy_that_failed_gives_back_only_what_the_profile_lacks() -> None:
     run(go())
 
 
-def test_a_profile_with_every_tab_open_is_left_as_it_is(caplog: pytest.LogCaptureFixture) -> None:
+def test_a_profile_with_every_tab_open_gets_it_and_keeps_its_tabs() -> None:
     from browserd import config as c
 
     async def go() -> None:
         browser, persisted = browser_with(stored={"token": "first"})
         own = await browser.home("second", 1)
         own.set_item(ORIGIN, "token", "joiner")
-        persisted.pages.extend(StoragePage(persisted) for _ in range(c.TABS_MAX))
+        persisted.pages.extend(StoragePage(persisted) for _ in range(c.TABS_MAX - 1))
+        slot_tabs = list(persisted.pages)
+        events: list[dict] = []
+        browser.on_event = events.append
         await browser.end_slot("second")
-        assert persisted.item(ORIGIN, "token") == "first"
-        assert getattr(persisted, "tabs_made", []) == []
+        await asyncio.sleep(0)
+        assert persisted.item(ORIGIN, "token") == "joiner"
+        assert persisted.pages == slot_tabs  # the write tab took none of their TABS_MAX
+        assert not any(tab.closed for tab in slot_tabs)
+        assert events == []
 
-    with caplog.at_level(logging.WARNING, logger="browserd"):
-        run(go())
-    assert "local storage not given back: TabsFullError" in caplog.text
+    run(go())
 
 
 def test_no_stored_value_reaches_a_log_line(caplog: pytest.LogCaptureFixture) -> None:
@@ -378,16 +436,7 @@ def test_no_stored_value_reaches_a_log_line(caplog: pytest.LogCaptureFixture) ->
         own = await browser.home("second", 1)
         own.set_item(ORIGIN, "token", f"{planted}-rotated")
 
-        async def refused(script: str, items: list) -> None:
-            raise RuntimeError(f"refused {items}")
-
-        async def page() -> StoragePage:
-            made = StoragePage(persisted)
-            made.evaluate = refused  # type: ignore[method-assign]
-            persisted.pages.append(made)
-            return made
-
-        persisted.new_page = page  # type: ignore[method-assign]
+        persisted.refuse = True
         await browser.end_slot("second")
         assert persisted.item(ORIGIN, "token") == planted
         assert len(persisted.pages) == 1  # the tab closed all the same

@@ -28,6 +28,8 @@ import contextlib
 import logging
 from typing import Any
 
+from browserd import chromium
+
 log = logging.getLogger("browserd")
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -74,7 +76,7 @@ class Watch:
         try:
             self.context.on("request", self._request)
             self.context.on("page", self._page)
-            pages = list(self.context.pages)
+            pages = chromium.lease_pages(self.context)
         except Exception:
             self.saw("unwatched")
             return
@@ -86,6 +88,8 @@ class Watch:
             self.saw("request")
 
     def _page(self, page: Any) -> None:
+        if chromium.own_tab(page):
+            return
         task = asyncio.ensure_future(self._attach(page))
         self.attaching.add(task)
         task.add_done_callback(self.attaching.discard)

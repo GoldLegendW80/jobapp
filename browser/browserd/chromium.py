@@ -440,8 +440,21 @@ class Copied:
     stored: dict[StorageKey, bytes]
 
 
-class TabsFullError(Exception):
-    """The persisted context holds TABS_MAX tabs: no tab of its own to write local storage."""
+# The tabs browserd opens in the persisted context for itself (`_write_storage`): no lease
+# lists, follows, counts, watches or closes them (SPEC-browser, "Windows and contexts").
+OWN_TABS: "weakref.WeakSet[Any]" = weakref.WeakSet()
+
+
+def own_tab(page: Any) -> bool:
+    try:
+        return page in OWN_TABS
+    except TypeError:
+        return False
+
+
+def lease_pages(context: Any) -> list[Any]:
+    """The tabs of `context` its lease may see: every one but browserd's own."""
+    return [page for page in context.pages if not own_tab(page)]
 
 
 async def _empty_document(route: Any) -> None:
@@ -483,6 +496,8 @@ class Chromium:
         # Per joined lease, what its context was given: `end_slot` gives back only what it changed.
         self._copied: dict[str, Copied] = {}
         self._salt = secrets.token_bytes(16)
+        # The address each write tab opens at, unguessable, until `_on_page` has marked it.
+        self._own_marks: dict[str, asyncio.Future[Any]] = {}
         self._persisted: Any = None
 
     @property
@@ -571,8 +586,18 @@ class Chromium:
             self.on_event(event)
 
     def _on_page(self, page: Any) -> None:
+        # Registered at start, before any lease's listener: they find the write tab marked.
+        made = self._own_marks.get(str(getattr(page, "url", "")))
+        if made is not None:
+            OWN_TABS.add(page)
+            if made.cancelled():  # its write ended before Chromium made the tab
+                self._own_marks.pop(page.url, None)
+                self._tasks.append(asyncio.ensure_future(page.close()))
+            elif not made.done():
+                made.set_result(page)
+            return
         # At most TABS_MAX tabs per session: a further one opened by a page is closed.
-        if len(page.context.pages) > c.TABS_MAX:
+        if len(lease_pages(page.context)) > c.TABS_MAX:
             self._event(event="tab_closed", reason="tabs_max")
             self._tasks = [task for task in self._tasks if not task.done()]
             self._tasks.append(asyncio.ensure_future(page.close()))
@@ -651,13 +676,15 @@ class Chromium:
             contexts.insert(0, self.persisted_context)
         elif lease_id in self._homes:
             contexts.insert(0, self._homes[lease_id])
-        return [page for context in contexts for page in context.pages]
+        return [page for context in contexts for page in lease_pages(context)]
 
     def _adopt(self, context: Any, slot: int) -> None:
         context.on("page", self._on_page)
         context.on("page", lambda page: self._place_later(page, slot))
 
     def _place_later(self, page: Any, slot: int) -> None:
+        if own_tab(page):
+            return
         self._tasks = [task for task in self._tasks if not task.done()]
         self._tasks.append(asyncio.ensure_future(self.place(page, slot)))
 
@@ -762,14 +789,25 @@ class Chromium:
             await self._write_storage(persisted, back)
 
     async def _write_storage(self, persisted: Any, back: dict[str, list[tuple[str, str]]]) -> None:
-        """Local storage written in the persisted context as Playwright writes a storage state:
-        a tab of its own whose own route answers every request with an empty document, so no
-        request leaves and none reaches the route of the lease that holds the context; at most
-        TABS_MAX tabs, as `_on_page` keeps."""
-        if len(persisted.pages) >= c.TABS_MAX:
-            raise TabsFullError
-        page = await persisted.new_page()
+        """Local storage written in the persisted context as Playwright writes a storage state,
+        from a tab at each origin: CDP writes no origin that has no tab open (measured on
+        Chromium 155). The tab is browserd's own: opened in the background (Target.createTarget),
+        so slot 0's front tab stays; marked by `_on_page` before a lease's listener sees it, so
+        no lease lists, follows, counts or closes it (`own_tab`); its own route answers every
+        request it sees with an empty document, none reaching the lease's route. A request a
+        service worker of the site answers bypasses the route: Network.setBypassServiceWorker
+        is asked, but did not hold in test_b38_container's flow (open, SPEC-browser)."""
+        mark = f"about:blank#{secrets.token_hex(16)}"
+        made: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        self._own_marks[mark] = made
+        target = ""
         try:
+            created = await self.cdp.send("Target.createTarget", {"url": mark, "background": True})
+            target = str(created.get("targetId", ""))
+            page = await made
+            client = await persisted.new_cdp_session(page)
+            await client.send("Network.enable")
+            await client.send("Network.setBypassServiceWorker", {"bypass": True})
             await page.route("**/*", _empty_document)
             for origin, items in back.items():
                 if not origin.startswith(("https://", "http://")):
@@ -777,8 +815,17 @@ class Chromium:
                 await page.goto(origin)
                 await page.evaluate(WRITE_STORAGE, items)
         finally:
+            made.cancel()
+            page = None if made.cancelled() else made.result()
+            if target or page is not None:  # else `_on_page` closes a tab made later
+                self._own_marks.pop(mark, None)
+            # One bounded call, the tab's sessions closing with it: also after a cancellation.
             with contextlib.suppress(Exception):
-                await page.close()
+                if target:
+                    closing = self.cdp.send("Target.closeTarget", {"targetId": target})
+                    await asyncio.wait_for(closing, c.CLOSE_S)
+                elif page is not None:
+                    await asyncio.wait_for(page.close(), c.CLOSE_S)
 
     async def _keep_a_window(self, contexts: list[Any], pages: list[Any]) -> None:
         """Chromium quits when its last window closes, and the other slot's lease with it: when
@@ -789,7 +836,7 @@ class Chromium:
                 page
                 for context in self.browser.contexts
                 if not any(context is closing for closing in contexts)
-                for page in context.pages
+                for page in lease_pages(context)
                 if not any(page is closing for closing in pages)
             ]
             if not kept:
@@ -1114,7 +1161,7 @@ async def guard_memory(
         )
     if figures is None or not past_guard(figures, pct):
         return False
-    pages = [(context, page) for context in browser.contexts for page in context.pages]
+    pages = [(context, page) for context in browser.contexts for page in lease_pages(context)]
     if not pages:
         return False
     context, victim, whose = _victim(pages, owner)
