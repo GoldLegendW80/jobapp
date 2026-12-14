@@ -79,7 +79,7 @@ export function AdvancedSection({
         writeStored(pageKey, next);
         onOpenChange?.(next);
       }}
-      className={cn("flex flex-col gap-4", className)}
+      className={cn("flex flex-col gap-3", className)}
     >
       <CollapsibleTrigger asChild aria-controls={id}>
         <Button
@@ -105,7 +105,7 @@ export function AdvancedSection({
         role="region"
         aria-label={title}
         hidden={!shown}
-        className="flex flex-col gap-4"
+        className="flex flex-col gap-3"
       >
         {shown || keepMounted ? children : null}
       </CollapsibleContent>

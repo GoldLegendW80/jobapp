@@ -41,7 +41,7 @@ import { ListedNotice } from "./listed-notice";
 const RARE = "History and imported fields";
 
 /** The rhythm of Page between the header and the body, for the pane that has no Page. */
-const RHYTHM = "flex flex-col gap-6 sm:gap-8";
+const RHYTHM = "flex flex-col gap-4 sm:gap-5";
 
 /**
  * One posting, loaded by id, as both the posting page (/jobs/:id) and the Jobs list's detail pane

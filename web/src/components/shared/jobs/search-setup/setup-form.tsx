@@ -41,7 +41,7 @@ export function SetupForm({
           <fieldset
             disabled={locked}
             aria-busy={locked}
-            className="flex min-w-0 flex-col gap-6"
+            className="flex min-w-0 flex-col gap-4"
           >
             {setup.target === "main" ? null : (
               <Field className={cn(COLUMN, BLOCK)}>

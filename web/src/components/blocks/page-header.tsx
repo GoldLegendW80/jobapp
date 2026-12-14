@@ -46,25 +46,25 @@ export function PageHeader({
   titleRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
+    <div className={cn("flex flex-col gap-2", className)}>
       {trail?.length ? (
         <PageTrail
           trail={trail}
           current={typeof title === "string" ? title : undefined}
         />
       ) : null}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <h1
             id={titleId}
             ref={titleRef}
             tabIndex={titleRef ? -1 : undefined}
-            className="text-[1.875rem] leading-tight font-semibold tracking-tight outline-none [overflow-wrap:anywhere]"
+            className="text-2xl leading-tight font-semibold tracking-tight outline-none [overflow-wrap:anywhere]"
           >
             {title}
           </h1>
           {description ? (
-            <p className="max-w-prose text-[15px] text-muted-foreground">
+            <p className="max-w-prose text-sm text-muted-foreground">
               {description}
             </p>
           ) : null}

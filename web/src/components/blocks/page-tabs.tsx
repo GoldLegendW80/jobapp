@@ -48,7 +48,7 @@ export function PageTabs({
         const next = tabs.find((tab) => pathOf(tab) === path);
         if (next && path !== pathname) void navigate(next.to);
       }}
-      className={cn("gap-6", fill && "min-h-0 flex-1")}
+      className={cn("gap-4", fill && "min-h-0 flex-1")}
     >
       <TabsList id={listId} aria-label={label}>
         {tabs.map((tab) => (

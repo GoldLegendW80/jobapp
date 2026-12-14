@@ -33,7 +33,7 @@ export function FunnelSection({ funnel }: { funnel: Insights["funnel"] }) {
       description="Each step counts the postings that reached it at least once. Answered means an interview or a rejection came back."
     >
       <Card>
-        <CardContent className="flex flex-col gap-6">
+        <CardContent className="flex flex-col gap-4">
           <ChartContainer
             config={CONFIG}
             role="img"
