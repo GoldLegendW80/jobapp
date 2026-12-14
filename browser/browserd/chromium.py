@@ -9,6 +9,7 @@ capabilities are dropped in the child by the uid change. Xvfb runs as the image'
 import asyncio
 import contextlib
 import contextvars
+import hashlib
 import json
 import logging
 import os
@@ -392,6 +393,26 @@ async def cdp_ready(port: int, deadline_s: float) -> bool:
     return False
 
 
+CookieKey = tuple[str, str, str]
+
+
+def cookie_key(cookie: dict) -> CookieKey:
+    return str(cookie.get("name", "")), str(cookie.get("domain", "")), str(cookie.get("path", ""))
+
+
+def cookie_marks(cookies: list[dict], salt: bytes) -> dict[CookieKey, bytes]:
+    """Each cookie by (name, domain, path), with a digest keyed by this Chromium's own salt of
+    its value, expiry (whole seconds) and flags: what `end_slot` compares, so no value is kept
+    past the call that read it, and none is ever logged."""
+    marks: dict[CookieKey, bytes] = {}
+    for cookie in cookies:
+        seen = [cookie.get(name) for name in ("value", "httpOnly", "secure", "sameSite")]
+        seen.append(int(cookie.get("expires") or -1))
+        digest = hashlib.blake2b(repr(seen).encode(), key=salt, digest_size=16).digest()
+        marks[cookie_key(cookie)] = digest
+    return marks
+
+
 class Chromium:
     """One Chromium process for one lease, with its Playwright connection."""
 
@@ -421,6 +442,10 @@ class Chromium:
         # The (purpose, slot) of each lease that joined, so the memory guard names whose tab it
         # closed (B29); the lease that started this Chromium is `request`'s.
         self._leases: dict[str, tuple[str, int]] = {}
+        # Per joined lease, the marks (cookie_marks) of its context's cookies and of the
+        # persisted context's when it was made: `end_slot` gives back only what it changed.
+        self._copied: dict[str, tuple[dict[CookieKey, bytes], dict[CookieKey, bytes]]] = {}
+        self._salt = secrets.token_bytes(16)
 
     @property
     def lease_dir(self) -> str:
@@ -549,13 +574,18 @@ class Chromium:
                 found = await self.browser.new_context(
                     no_viewport=True, accept_downloads=False, storage_state=state
                 )
+                given = list(state.get("cookies") or [])
             except Exception as exc:
                 why = type(exc).__name__
                 log.warning("lease %s: storage state not copied: %s", lease_id[:8], why)
                 found = await self.browser.new_context(no_viewport=True, accept_downloads=False)
-                cookies = await persisted.cookies()
-                if cookies:
-                    await found.add_cookies(cookies)
+                given = await persisted.cookies()
+                if given:
+                    await found.add_cookies(given)
+            joined: dict[CookieKey, bytes] = {}
+            with contextlib.suppress(Exception):
+                joined = cookie_marks(await found.cookies(), self._salt)
+            self._copied[lease_id] = (joined, cookie_marks(given, self._salt))
             self._homes[lease_id] = found
             self._adopt(found, slot)
         return found
@@ -623,11 +653,10 @@ class Chromium:
             with contextlib.suppress(Exception):
                 persisted = list(self.browser.contexts[0].pages)
         await self._keep_a_window([*contexts, *([home] if home is not None else [])], persisted)
+        copied = self._copied.pop(lease_id, ({}, {}))
         if home is not None:
             with contextlib.suppress(Exception):
-                cookies = await asyncio.wait_for(home.cookies(), c.CLOSE_S)
-                if cookies:
-                    await asyncio.wait_for(self.browser.contexts[0].add_cookies(cookies), c.CLOSE_S)
+                await asyncio.wait_for(self._give_back(home, *copied), c.CLOSE_S)
             contexts.append(home)
         for context in contexts:
             with contextlib.suppress(Exception):
@@ -637,6 +666,24 @@ class Chromium:
             with contextlib.suppress(Exception):
                 for page in persisted:
                     await asyncio.wait_for(page.close(), c.CLOSE_S)
+
+    async def _give_back(
+        self, home: Any, joined: dict[CookieKey, bytes], persisted_at: dict[CookieKey, bytes]
+    ) -> None:
+        """The cookies a joined lease's context set or changed go to the persisted context, the
+        profile's, unless the persisted context changed that cookie too since the join: a copy
+        the joined lease only kept never writes an older session over a newer one (B38)."""
+        persisted = self.browser.contexts[0]
+        now = cookie_marks(await persisted.cookies(), self._salt)
+        back = [
+            cookie
+            for cookie in await home.cookies()
+            if cookie_marks([cookie], self._salt)[cookie_key(cookie)]
+            != joined.get(cookie_key(cookie))
+            and now.get(cookie_key(cookie)) == persisted_at.get(cookie_key(cookie))
+        ]
+        if back:
+            await persisted.add_cookies(back)
 
     async def _keep_a_window(self, contexts: list[Any], pages: list[Any]) -> None:
         """Chromium quits when its last window closes, and the other slot's lease with it: when
