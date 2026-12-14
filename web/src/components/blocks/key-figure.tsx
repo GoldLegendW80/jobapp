@@ -40,7 +40,7 @@ export function KeyFigure({
     <div
       data-slot="key-figure"
       className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-xl border bg-card px-4 py-3 text-card-foreground",
+        "flex min-w-0 flex-col gap-1 rounded-xl border bg-card px-3 py-2.5 text-card-foreground sm:px-4 sm:py-3",
         className,
       )}
     >
@@ -49,13 +49,13 @@ export function KeyFigure({
         {Icon ? (
           <span
             aria-hidden="true"
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground"
+            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground sm:size-8"
           >
             <Icon className="size-4" />
           </span>
         ) : null}
       </div>
-      <span className="text-[1.75rem] leading-tight font-semibold tracking-tight tabular-nums">
+      <span className="text-2xl leading-tight font-semibold tracking-tight tabular-nums sm:text-[1.75rem]">
         {value}
       </span>
       {delta || note ? (

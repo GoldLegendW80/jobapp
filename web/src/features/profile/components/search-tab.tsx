@@ -39,7 +39,10 @@ import {
 import { PreferencesCard } from "./preferences-card";
 import { WritingRulesCard } from "./writing-rules-card";
 import { SearchLists } from "@/components/shared/profile/search-lists";
-import { SettingsSection } from "@/components/shared/profile/settings-frame";
+import {
+  SettingsColumns,
+  SettingsSection,
+} from "@/components/shared/profile/settings-frame";
 import {
   BONUS_NOTE,
   TargetFields,
@@ -112,7 +115,7 @@ function SearchForms({
         <form
           noValidate
           aria-label="Search"
-          className="flex flex-col gap-5"
+          className="flex flex-col gap-4"
           onSubmit={(event) => void onSubmit(event)}
         >
           <FormErrorAlert message={formError} />
@@ -124,102 +127,105 @@ function SearchForms({
           </p>
           <SettingsSection
             title="Titles and places"
+            className="@container max-w-none"
             description="Each word or phrase matches as a whole word, in any case, with an optional plural."
           >
-            <SearchLists form={form} />
+            <SearchLists form={form} columns />
           </SettingsSection>
-          <SettingsSection
-            title="Where and how"
-            description="How far from home you work, and on which contracts. The search assistants keep a posting of another work mode or contract too, with a badge in Jobs."
-          >
-            <FormField
-              control={control}
-              name="remote_stance"
-              render={({ field }) => (
-                <FormItem className="max-w-64">
-                  <FormLabel>Remote stance</FormLabel>
-                  <FormControl>
-                    <NativeSelect {...field}>
-                      <option value="">Not set</option>
-                      {REMOTE_STANCES.map((stance) => (
-                        <option key={stance} value={stance}>
-                          {STANCE_LABELS[stance]}
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <ContractTypes form={form} />
-          </SettingsSection>
-          <SettingsSection title="What you aim for" description={BONUS_NOTE}>
-            <TargetFields form={form} bare />
-          </SettingsSection>
-          <SettingsSection
-            title="Shortlist"
-            description="Which of the postings found are proposed for your shortlist."
-          >
-            <FormField
-              control={control}
-              name="min_fit"
-              render={({ field }) => (
-                <FormItem className="max-w-md">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <FormLabel>Minimum fit</FormLabel>
-                    <output className="text-sm tabular-nums text-muted-foreground">
-                      {field.value} / 100
-                    </output>
-                  </div>
-                  <FormControl>
-                    <Slider
-                      min={0}
-                      max={100}
-                      step={1}
-                      name={field.name}
-                      aria-label="Minimum fit"
-                      value={[field.value]}
-                      onBlur={field.onBlur}
-                      onValueChange={([value]) => {
-                        if (value !== undefined) field.onChange(value);
-                      }}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    Postings scoring at least this are proposed for the
-                    shortlist.
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <TextField
-              control={control}
-              name="days"
-              label="Posting age window (days)"
-              inputMode="numeric"
-              autoComplete="off"
-              className="max-w-48"
-              description="The search assistants keep a posting published earlier too, with a badge in Jobs."
-            />
-          </SettingsSection>
-          {/* Owner, 2026-10-28: searches run the job websites ticked in Find jobs alone. The
+          <SettingsColumns>
+            <SettingsSection
+              title="Where and how"
+              description="How far from home you work, and on which contracts. The search assistants keep a posting of another work mode or contract too, with a badge in Jobs."
+            >
+              <FormField
+                control={control}
+                name="remote_stance"
+                render={({ field }) => (
+                  <FormItem className="max-w-64">
+                    <FormLabel>Remote stance</FormLabel>
+                    <FormControl>
+                      <NativeSelect {...field}>
+                        <option value="">Not set</option>
+                        {REMOTE_STANCES.map((stance) => (
+                          <option key={stance} value={stance}>
+                            {STANCE_LABELS[stance]}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <ContractTypes form={form} />
+            </SettingsSection>
+            <SettingsSection title="What you aim for" description={BONUS_NOTE}>
+              <TargetFields form={form} bare />
+            </SettingsSection>
+            <SettingsSection
+              title="Shortlist"
+              description="Which of the postings found are proposed for your shortlist."
+            >
+              <FormField
+                control={control}
+                name="min_fit"
+                render={({ field }) => (
+                  <FormItem className="min-w-0 max-w-md flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <FormLabel>Minimum fit</FormLabel>
+                      <output className="text-sm tabular-nums text-muted-foreground">
+                        {field.value} / 100
+                      </output>
+                    </div>
+                    <FormControl>
+                      <Slider
+                        min={0}
+                        max={100}
+                        step={1}
+                        name={field.name}
+                        aria-label="Minimum fit"
+                        value={[field.value]}
+                        onBlur={field.onBlur}
+                        onValueChange={([value]) => {
+                          if (value !== undefined) field.onChange(value);
+                        }}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Postings scoring at least this are proposed for the
+                      shortlist.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <TextField
+                control={control}
+                name="days"
+                label="Posting age window (days)"
+                inputMode="numeric"
+                autoComplete="off"
+                className="sm:w-56 sm:shrink-0"
+                description="The search assistants keep a posting published earlier too, with a badge in Jobs."
+              />
+            </SettingsSection>
+            {/* Owner, 2026-10-28: searches run the job websites ticked in Find jobs alone. The
               company boards, fixed readers and feeds are deleted; the api drops any it holds. */}
-          <SettingsSection
-            title="Where the search runs"
-            description="Searches run the job websites ticked in Find jobs."
-          >
-            <AutomaticSearch schedule={form.getValues("sweep_schedule")} />
-            {/* B17: sign in to a job website of Find jobs, then searches read it signed in. */}
-            <JobWebsitesSignIn
-              urls={(profile.sections.search.interactive_sites ?? []).map(
-                (site) => site.url,
-              )}
-            />
-          </SettingsSection>
-          <NeverApply form={form} />
-          <WritingRulesCard />
+            <SettingsSection
+              title="Where the search runs"
+              description="Searches run the job websites ticked in Find jobs."
+            >
+              <AutomaticSearch schedule={form.getValues("sweep_schedule")} />
+              {/* B17: sign in to a job website of Find jobs, then searches read it signed in. */}
+              <JobWebsitesSignIn
+                urls={(profile.sections.search.interactive_sites ?? []).map(
+                  (site) => site.url,
+                )}
+              />
+            </SettingsSection>
+            <NeverApply form={form} />
+            <WritingRulesCard />
+          </SettingsColumns>
           <SaveBar
             label="Search"
             saving={saving}

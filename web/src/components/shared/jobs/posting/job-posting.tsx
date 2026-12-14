@@ -86,9 +86,9 @@ export function JobPosting({
  * In the order of weight: what the posting is (the header, with Like and Pass), why it fits or
  * not (its notices, then the fit, the blend, career and culture), the application and its
  * documents (the rail's lead, first on a phone after those), then its text, the career and culture
- * reading, the offer from the interview on, the person's notes and files; its history and imported
- * fields are folded away. The rail goes on with the status and fit, the interview, the
- * assessments, the dates and sources, and whether it is still open.
+ * reading, the offer from the interview on, the person's notes and files, then the interview, the
+ * assessments, the dates and sources, and whether it is still open (two a row on a wide screen);
+ * its history and imported fields are folded away. The rail goes on with the status and fit.
  */
 function JobDetailView({
   job,
@@ -123,17 +123,8 @@ function JobDetailView({
           <>
             <ApplySection job={job} />
             <PostingDocumentsSection job={job} />
-          </>
-        }
-        aside={
-          <>
             <FollowUpLine jobId={job.id} />
             <StatusAndFit job={job} save={save} />
-            <InterviewPrepSection job={job} />
-            <AssessSection job={job} />
-            <JobAssessment job={job} />
-            <PostingFacts job={job} link={link} />
-            <PostingLiveness job={job} />
           </>
         }
       >
@@ -143,6 +134,13 @@ function JobDetailView({
         <OfferNotesSection job={job} />
         <NotesEditor key={job.id} job={job} save={save} />
         <FilesSection jobId={job.id} files={job.files} />
+        <div className="grid items-start gap-4 @5xl:grid-cols-2">
+          <InterviewPrepSection job={job} />
+          <AssessSection job={job} />
+          <JobAssessment job={job} />
+          <PostingFacts job={job} link={link} />
+          <PostingLiveness job={job} />
+        </div>
         <AdvancedSection title={RARE} pageKey="posting-history">
           <PostingHistory job={job} />
           {legacy.length > 0 ? <ImportedFields fields={legacy} /> : null}

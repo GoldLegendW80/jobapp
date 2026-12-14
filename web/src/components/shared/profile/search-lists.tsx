@@ -10,6 +10,7 @@
  * (title-suggestions.tsx): a click adds one to the list being edited, the save stays the
  * person's. A list of regular expressions gets no idea (a plain word would change its meaning).
  */
+import { cn } from "@/lib/utils";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 
 import { WORDING } from "@/lib/wording";
@@ -54,6 +55,7 @@ export function SearchLists({
   descriptions = true,
   only,
   links = true,
+  columns = false,
 }: {
   form: UseFormReturn<SearchForm>;
   /** false in a dense dialog: the lists without their one line explanations */
@@ -62,9 +64,16 @@ export function SearchLists({
   only?: readonly SearchListName[];
   /** false in a dialog: the ideas name what is missing without a link (title-suggestions.tsx) */
   links?: boolean;
+  /** true in a wide card that is a size container: two lists a row when it has the room */
+  columns?: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div
+      className={cn(
+        "flex flex-col gap-4",
+        columns && "@2xl:grid @2xl:grid-cols-2 @2xl:gap-x-6",
+      )}
+    >
       {LISTS.filter((list) => !only || only.includes(list.name)).map((list) => (
         <div key={list.name} className="flex min-w-0 flex-col gap-3">
           <TermChips
