@@ -113,6 +113,7 @@ from app.jobs import (
     searches,
     service,
     signals,
+    text_marks,
 )
 from app.jobs import slug as slugs
 from app.jobs.boards import catalog as boards
@@ -810,7 +811,7 @@ def _new_job(
         "fit_overridden": False,
         "competencies": list(score.competencies) if score is not None else [],
         "gaps": list(score.gaps) if score is not None else [],
-        "description": text[:DESCRIPTION_CHARS] or None,
+        "description": text_marks.head(text, DESCRIPTION_CHARS) or None,
         "posting_text": text or None,
         "published_on": published_on,
         "pay_min": pay.min if pay else None,

@@ -34,6 +34,15 @@ def unmarked(words: list[str]) -> list[str]:
     return [word for word in words if word not in MARK_WORDS]
 
 
+_LINE_MARK = re.compile("^(?:" + "|".join(re.escape(mark) for mark in MARKS) + ")", re.MULTILINE)
+
+
+def head(text: str, limit: int) -> str:
+    """The first `limit` characters of `text` with the marks of its lines left out: a posting's
+    short description stays plain."""
+    return _LINE_MARK.sub("", text)[:limit]
+
+
 def line_start(text: str, at: int) -> int:
     """`at`, or the start of its line when only a mark comes before it there: where a piece cut
     out of `text` from `at` starts so that its first line keeps its mark."""

@@ -329,6 +329,8 @@ class _Text(HTMLParser):
         if self.skip:
             return
         if self.mark and data.strip():
+            # No leading white space: a line break would leave the mark alone on its line.
+            data = data.lstrip()
             if not marked(data, self.mark):
                 self.parts.append(self.mark)
             self.mark = ""

@@ -4,14 +4,18 @@ and the checks that compare a saved text with its source find every word across 
 no database. Invented postings."""
 
 import html
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from app.browser import finder, sources
-from app.jobs import match, reader, text_marks
-from app.jobs.boards import ats
+from app.jobs import match, reader, service, text_marks, visible_pass
+from app.jobs.boards import ats, lines
 from app.jobs.boards.lines import relined
 from app.jobs.feeds import arbeitnow, line, plain_text
+from app.jobs.models import Job, JobEventKind
 
 # (HTML, the text saved with its marks)
 CONVERTED: list[tuple[str, str]] = [
@@ -55,6 +59,15 @@ CONVERTED: list[tuple[str, str]] = [
     ("<li>Ünïcode Größe</li>", "• Ünïcode Größe"),
     ("<li>ロボットを開発する</li>", "• ロボットを開発する"),
     ("<li>تطوير الروبوتات</li>", "• تطوير الروبوتات"),
+    # Indentation and line breaks before the first word: the mark shares its line.
+    ("<ul>\n<li>\n  Python\n</li>\n</ul>", "• Python"),
+    ("<h2>\n  Benefits\n</h2>", "## Benefits"),
+    ("<li>\r\n\tPython</li>", "• Python"),
+    ("<li>\n  • Python\n</li>", "• Python"),
+    ("<h2>\n  ## Benefits\n</h2>", "## Benefits"),
+    ("<li>\n  <ul>\n<li>Sub</li></ul></li>", "• Sub"),
+    ("<li>\n  <b>\n Python</b></li>", "• Python"),
+    ("<li>\n</li>\n<p>After</p>", "After"),
     # Text outside any list item or heading is as before.
     ("<p>Plain paragraph.</p><div>Block</div>", "Plain paragraph.\nBlock"),
     ("Plain text, no markup", "Plain text, no markup"),
@@ -112,6 +125,51 @@ def test_a_mended_answer_and_the_pass_s_repair_keep_the_marks_alike():
     stored = plain_text(once)
     assert arbeitnow.failed_shape(stored)
     assert arbeitnow.repair(stored).text == text
+
+
+# --- the short description stays plain ------------------------------------------------------------
+
+
+def test_the_short_description_leaves_the_marks_of_the_lines_out():
+    text = "## Your role\n• Build robots\nA line with a • inside\n• Test arms"
+    assert (
+        text_marks.head(text, 300) == "Your role\nBuild robots\nA line with a • inside\nTest arms"
+    )
+    assert text_marks.head(text, 15) == "Your role\nBuild"
+    assert text_marks.head("No marks here", 300) == "No marks here"
+
+
+def test_the_pass_s_repair_writes_a_plain_description_beside_its_marked_text():
+    once = "<br />" + html.escape(LISTED * 8)
+    row = SimpleNamespace(
+        id=1, title="Robot builder", company=None, location=None, source=arbeitnow.NAME,
+        posting_text=plain_text(once), description=None,
+    )  # fmt: skip
+    new = visible_pass.texts_of(row)
+    assert new["posting_text"].startswith("## Tasks\n• Build robots")
+    assert new["description"].startswith("Tasks\nBuild robots\nTest arms\nApply now.")
+
+
+def test_a_relined_text_keeps_a_description_that_was_its_head_plain():
+    stored = "## Role\n• Build robots"
+    job = SimpleNamespace(posting_text=stored, description="Role\nBuild robots", legacy=None)
+    values = lines._derived(job, stored + "\n• Test arms", None, None)
+    assert values["description"] == "Role\nBuild robots\nTest arms"
+    old = SimpleNamespace(posting_text="Role Build", description="Role Build", legacy=None)
+    assert lines._derived(old, "Role\nBuild", None, None)["description"] == "Role\nBuild"
+    edited = SimpleNamespace(posting_text=stored, description="Mine", legacy=None)
+    assert "description" not in lines._derived(edited, stored, None, None)
+
+
+def test_a_page_s_text_saved_by_the_service_keeps_the_marks_and_a_plain_description():
+    job = Job(slug="example-robotics-engineer", company="Example Robotics", title="Engineer")
+    event = (JobEventKind.edit, {"text_pasted": {}})
+    service.page_text(
+        MagicMock(), job, "## Role\n• Build robots", event, datetime(2026, 12, 1, tzinfo=UTC),
+        rule=None, excluded="", skills=None, search=None, via="pasted",
+    )  # fmt: skip
+    assert job.posting_text == "## Role\n• Build robots"
+    assert job.description == "Role\nBuild robots"
 
 
 def test_a_stored_text_s_own_bullet_word_is_no_lost_word():

@@ -18,7 +18,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.jobs import match, reader, scoring, signals, sweep
+from app.jobs import match, reader, scoring, signals, sweep, text_marks
 from app.jobs.boards import ats, lines
 from app.jobs.boards import run as boards
 from app.jobs.feeds import _Text, arbeitnow, himalayas, plain_text
@@ -629,7 +629,8 @@ def test_a_posting_stored_on_one_line_gets_its_lines_and_nothing_else_moves(
     entry = search_at(factory, person, CLOCK + timedelta(days=1))
     after = row_of(factory, job_id)
     assert after["posting_text"] == NEW
-    assert after["description"] == NEW[:300]
+    assert after["description"] == text_marks.head(NEW, 300)
+    assert not after["description"].startswith(text_marks.MARKS)
     # Still one row, found again as before J42: not a new posting, a duplicate as it was.
     assert len(jobs_of(factory, person)) == 2
     assert (entry["found"], entry["postings"], entry["duplicates"]) == (2, 0, 2)

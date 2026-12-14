@@ -49,7 +49,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker, undefer
 
-from app.jobs import scoring, signals
+from app.jobs import scoring, signals, text_marks
 from app.jobs.models import Job
 from app.jobs.service import DESCRIPTION_CHARS
 from app.jobs.text_marks import MARK_WORDS, line_start
@@ -144,8 +144,13 @@ def _derived(
 ) -> dict[str, Any]:
     values: dict[str, Any] = {"posting_text": text, **signals.stored(text)}
     stored = job.posting_text or ""
-    if job.description == (stored[:DESCRIPTION_CHARS] or None):
-        values["description"] = text[:DESCRIPTION_CHARS] or None
+    # A description saved before the marks is the head of its text as it stood.
+    unedited = (
+        stored[:DESCRIPTION_CHARS] or None,
+        text_marks.head(stored, DESCRIPTION_CHARS) or None,
+    )
+    if job.description in unedited:
+        values["description"] = text_marks.head(text, DESCRIPTION_CHARS) or None
     if skills is not None:
         engine = scoring.engine_text(text, (job.legacy or {}).get("posting_header"))
         result = scoring.score(engine, skills, title=job.title, search=search)

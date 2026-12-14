@@ -27,7 +27,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, SessionTransaction, undefer
 
 from app.agents.models import Proposal, ProposalDecider, ProposalStatus
-from app.jobs import criteria_badge, scoring, searches, signals
+from app.jobs import criteria_badge, scoring, searches, signals, text_marks
 from app.jobs import slug as slugs
 from app.jobs import undo as undo_tokens
 from app.jobs.models import (
@@ -256,7 +256,7 @@ def page_text(
             job.notes = note
     job.list_url = None
     job.posting_text = text or None
-    job.description = text[:DESCRIPTION_CHARS] or None
+    job.description = text_marks.head(text, DESCRIPTION_CHARS) or None
     for name, value in signals.stored(text).items():
         setattr(job, name, value)
     job.published_on = job.published_on or published

@@ -87,7 +87,7 @@ from app.agents import credentials, definitions, failures, limits, runs
 from app.agents.models import AgentRun, RunStatus
 from app.browser.nature import nature_contract
 from app.browser.words import words as _words
-from app.jobs import criteria_badge, service
+from app.jobs import criteria_badge, service, text_marks
 from app.jobs import languages as tongues
 from app.jobs.models import (
     ContractType,
@@ -999,7 +999,7 @@ def _describe(
         return
     edits["description"] = {"from_chars": len(text), "to_chars": len(piece)}
     job.posting_text = piece
-    job.description = piece[:DESCRIPTION_CHARS] or None
+    job.description = text_marks.head(piece, DESCRIPTION_CHARS) or None
     outcome.stored.append("description")
     service.read_text(job, now)
     skills = service.user_skills(db, job.user_id)
