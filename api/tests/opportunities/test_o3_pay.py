@@ -976,6 +976,8 @@ def test_a_manual_value_is_kept_through_a_rescore_and_a_new_sweep(
     after = _postings(factory, person_a)["AI Engineer, Pay Stated"]
     assert _pay_columns(after) == (65000, 75000, "EUR", "year", "remote")
 
+    # Jobs J49: a text this short scores under 70 since the fit needs evidence.
+    set_profile(factory, person_a.user_id, deck_search(min_fit=50))
     card = next(c for c in get_deck(api, person_a).json()["cards"] if c["id"] == str(posting.id))
     assert (card["pay"], card["work_mode"]) == ("65,000 to 75,000 EUR a year", "remote")
 

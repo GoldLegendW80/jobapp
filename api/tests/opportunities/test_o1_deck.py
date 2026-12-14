@@ -90,6 +90,7 @@ def test_a_deck_of_one_card_with_its_fields(
             "source": "ashby:fake-ok",
             "url": body["cards"][0]["url"],
             "fit": 80,
+            "blend": None,
             "found_on": FOUND_ON.isoformat(),
             "reason": {
                 "matches": ["python", "llm evaluation", "fastapi"],
