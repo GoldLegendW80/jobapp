@@ -155,6 +155,14 @@
 @theme {
   --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
 
+  /* Type: dense UI text (#1005). Body is 15 px on a phone and 14 px from sm (body, below); a
+     field keeps 16 px on a phone, where Safari zooms into a smaller one. Line heights are tight
+     for UI text; running text (a posting's description) sets its own leading. */
+  --text-sm--line-height: calc(1.125 / 0.875);
+  --text-base--line-height: calc(1.375 / 1);
+  --text-lg--line-height: calc(1.5 / 1.125);
+  --text-xl--line-height: calc(1.625 / 1.25);
+
   /* Depth: cards are white on the white panel with a hairline border; only what floats casts a shadow. */
   --shadow-xs: 0 0 #0000;
   --shadow-sm: 0 1px 2px var(--shadow-ink);
@@ -220,7 +228,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-canvas font-sans text-foreground antialiased;
+    @apply bg-canvas font-sans text-[0.9375rem]/[1.45] text-foreground antialiased sm:text-sm/[1.45];
   }
   h1,
   h2,

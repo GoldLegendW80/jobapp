@@ -29,9 +29,9 @@ export function Section({
     <section
       aria-labelledby={id}
       className={cn(
-        "flex min-w-0 flex-col gap-4",
+        "flex min-w-0 flex-col gap-3",
         side &&
-          "lg:grid lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:gap-x-12",
+          "lg:grid lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:gap-x-10",
         className,
       )}
     >
@@ -41,8 +41,8 @@ export function Section({
           side && "lg:flex-col lg:items-start lg:justify-start",
         )}
       >
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 id={id} className="text-lg font-medium tracking-tight">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 id={id} className="text-base font-medium tracking-tight">
             {title}
           </h2>
           {description ? (
@@ -55,7 +55,7 @@ export function Section({
           <div className="flex flex-wrap items-center gap-2">{actions}</div>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-col gap-3">{children}</div>
+      <div className="flex min-w-0 flex-col gap-2">{children}</div>
     </section>
   );
 }
