@@ -595,3 +595,17 @@ Owns: `api/app/jobs/data_title.py`, `api/tests/browser/test_j48_json_titles.py`,
 Decided by the build: the family is "a data text becomes a title", not the one quoted shape, so the ways a script stringifies its cards (a stringified list, one string per card, JSON lines, a field stringified, up to 3 levels: the shapes of `test_j48_json_titles.py`) are read as JSON, and whatever still opens as an object or a list is refused (fail closed) rather than stored. The stored rows are repaired by the visible pass (J39), not by a migration: the pass already rewrites a posting's texts one transaction each, under its lock, leaves the postings a run holds, and computes the fit again from the new title; it walks once after each worker start, so the deploy repairs them. A migration would have had to parse JSON in SQL and compute no fit.
 
 Acceptance: the issue's items (`test_j48_json_titles.py`, `test_j48_data_titles.py`, the whole `api/tests/jobs` and `api/tests/browser`). Measure after the deploy: the postings whose title opens with `{"` (none expected), and the pass's log line (`not_repaired_by_reason`, `data_title`).
+
+### J51: list and heading marks kept when a posting's text is saved
+
+Owner, 2026-12-14: "je veux que la description des job soit mieux formaté par job posting" (issue [#1010](https://github.com/GoldLegendW80/jobapp/issues/1010), the follow up of J50, [#1002](https://github.com/GoldLegendW80/jobapp/issues/1002)). J50 shows headings and lists, but the job feeds, the company boards (`feeds.plain_text`) and a website's page read in the browser (`finder._detail`) wrote a list item or a heading as a bare line. Spec: [SPEC-jobs, List and heading marks](../../SPEC-jobs.md#list-and-heading-marks-jobs-j51-1010). Branch `jobs/J51-list-marks-at-save`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J51 | #1010 | "• " before an `li`'s first line and "## " before a heading's, unless a mark of its kind is there already (`app/jobs/text_marks.py`, `feeds._Text`, `plain_text(marks=True)` for the feeds' and boards' texts); the same for a page's `listitem` and `heading` nodes (`finder._detail`); Arbeitnow's word checks, J42's `relined`, the reader's quotes and cut and J47's permit quote across a mark | S | none in code; #1008 (J50) for the rendering | none | 1 |
+
+Owns: `api/app/jobs/text_marks.py`, `api/app/jobs/feeds/__init__.py` (`_Text`, `plain_text`), the description calls of `arbeitnow.py`, `himalayas.py`, `adzuna.py`, `freehire.py` and `boards/ats.py` (`_html`), `arbeitnow.converted` and `converted_whole`, `boards/lines.relined`, `reader.cut`, the end of `finder._detail` (`_marked_lines`), `api/tests/jobs/test_j51_marks.py`. Touches: the exact text tests of the sources (updated on purpose).
+
+Decided by the build: the marks are J50's own (`• `, `## `), so the text reads the same before J50 lands; an `ol` is marked "• " (its numbers are the browser's, not the text's); a one line value (`feeds.line`) and the page a liveness check reads hold no mark; the pass's repair of an Arbeitnow text stored before (`arbeitnow.repair`) writes none, as no stored text is rewritten. Left: an `ol`'s numbers; a one line board text relined against items of which only some wrote their own bullet.
+
+Acceptance: the issue's items (`test_j51_marks.py`, the whole `api/tests/jobs`, `api/tests/ingestion` and `api/tests/browser`).

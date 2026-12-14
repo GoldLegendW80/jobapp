@@ -33,7 +33,8 @@ else the text stays as converted.
 
 Jobs J51 (issue #1010): a posting's text saved now holds the list and heading marks
 (`text_marks`); every check of words compares them marks aside
-(`unmarked`), and the pass's repair of a stored text writes none.
+(`unmarked`). The pass's repair of a stored text of the failed shape writes them as a new save
+does: it repairs the same texts as before, each once.
 """
 
 import html
@@ -154,7 +155,7 @@ def mended(description: object) -> str | None:
     a word."""
     full = plain_text(description, READ_MAX)
     body = CUT_END.sub("", full) if len(full) >= READ_MAX else full
-    repaired = converted_whole(body, READ_MAX, marks=True).text
+    repaired = converted_whole(body, READ_MAX).text
     return repaired[:TEXT_MAX] if repaired is not None else None
 
 
@@ -229,12 +230,12 @@ def repair(text: str) -> Repair:
     return converted_whole(body, TEXT_MAX)
 
 
-def converted_whole(body: str, limit: int, *, marks: bool = False) -> Repair:
-    """`body` converted (with its list and heading marks when `marks`: a new save) when the
-    conversion, cut at `limit` characters, keeps every word a reader sees in it (`kept_words`), in
-    order, marks aside (`unmarked`); else left with why. Equal words, never a prefix: a
+def converted_whole(body: str, limit: int) -> Repair:
+    """`body` converted, with its list and heading marks, when the conversion, cut at `limit`
+    characters, keeps every word a reader sees in it (`kept_words`), in order, marks aside
+    (`unmarked`); else left with why. Equal words, never a prefix: a
     conversion cut at `limit` would drop stored words."""
-    repaired = visible(plain_text(body, limit, marks=marks))
+    repaired = visible(plain_text(body, limit, marks=True))
     if unmarked(repaired.split()) != unmarked(kept_words(body)):
         return Repair(left="loses_words")
     if failed_shape(repaired):  # escaped once more: a second walk would convert it again

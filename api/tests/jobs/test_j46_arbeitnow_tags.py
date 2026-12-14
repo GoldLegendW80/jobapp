@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.jobs import reader, visible_pass
 from app.jobs.feeds import arbeitnow, plain_text
 from app.jobs.models import Job
+from app.jobs.text_marks import unmarked
 from app.jobs.visible_text import visible
 from tests.jobs.test_j39_pass import add, person, row_of, walk  # noqa: F401
 
@@ -71,10 +72,11 @@ def test_an_answer_escaped_once_with_a_real_tag_is_stored_with_no_tag_and_every_
     assert "<" not in text
     assert "&lt;" not in text
     assert text.startswith("Growth at Example Media\nAre you looking")
-    assert "We do not sponsor visas.\n" in text
-    assert "Send us a short note." in text.split("\n")
+    assert "\n• We do not sponsor visas.\n" in text
+    assert {"## Why Example Media", "Send us a short note."} <= set(text.split("\n"))
     expected = WORDS + visible(plain_text(extra)).split()
-    assert text.split() == expected
+    # Jobs J51: every word, and the list and heading marks besides.
+    assert unmarked(text.split()) == expected
 
 
 def test_the_shapes_of_j39_pass_as_before() -> None:
