@@ -1,4 +1,4 @@
-"""Jobs J49 (#1001), on a real Postgres: the stored fits are scored again once per scoring version
+"""On a real Postgres: the stored fits are scored again once per scoring version
 with nobody's click (rescore.py, `ask_version` and `_claimable`), a fit set by hand kept; the
 Jobs list orders "Best fit" by the score it shows first, the blend when the posting is rated and
 the fit otherwise, in SQL as in Python (`service.shown_score`), page after page; Discover's card
@@ -75,7 +75,7 @@ def test_the_stored_fits_are_scored_again_once_per_version_by_hand_kept(
         ],
     )
     seed(factory, bob, [{"slug": "few", "fit": engine, "posting_text": FEW}])
-    # Bob changed his skills before J49: his row is done, with no version in its outcome.
+    # Bob changed his skills before the versions: his row is done, with no version in its outcome.
     with factory() as db, db.begin():
         db.add(JobRescore(user_id=bob, wanted_revision=1, wanted_at=NOW, done_revision=1))
 

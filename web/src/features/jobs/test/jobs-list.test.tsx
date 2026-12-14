@@ -192,7 +192,7 @@ describe("what a row says first, and what it acts on in place", () => {
     await openJobs();
     const [first, second] = items();
     expect(within(first!).getByText("New")).toBeInTheDocument();
-    // Jobs J49: the blend first, the keyword fit after it as a detail.
+    // The blend first, the keyword fit after it as a detail.
     const blend = within(first!).getByLabelText("Blend 74 out of 100");
     const fit = within(first!).getByText(/^Fit \d+/);
     expect(fit).toHaveTextContent(

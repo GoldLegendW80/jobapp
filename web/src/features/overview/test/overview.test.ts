@@ -33,7 +33,7 @@ import {
 const NOW = new Date(2026, 10, 30, 12).getTime();
 
 describe("the Overview's lists", () => {
-  it("opens the open postings, best fit first, and keeps the other filters out", () => {
+  it("opens the open postings, best match first, and keeps the other filters out", () => {
     expect(jobsLink(OPEN_FILTERS)).toBe(
       "/jobs?status=found&status=shortlisted&status=cv_ready&status=staged&application=none&sort=fit",
     );

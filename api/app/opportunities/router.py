@@ -32,7 +32,8 @@ from app.db import get_session
 from app.identity import deps
 from app.identity.models import User
 from app.identity.schemas import ErrorOut
-from app.jobs import match, notices, scoring
+from app.jobs import notices, scoring
+from app.jobs import service as jobs_service
 from app.jobs.models import ContractType, Job, JobStatus, WorkMode
 from app.jobs.schemas import LivenessOut, NoticeOut
 from app.opportunities import deck as decks
@@ -69,8 +70,8 @@ class CardOut(BaseModel):
     source: str | None
     url: str | None
     fit: int | None
-    # Jobs J49: the blend of the fit with the career and culture reading (scoring.blend), shown
-    # first; None until the posting is rated.
+    # The blend of the fit with the career and culture reading (scoring.blend), shown first and
+    # the deck's order; None until the posting is rated.
     blend: int | None = None
     found_on: str
     reason: ReasonOut
@@ -121,9 +122,9 @@ def _uuid_or_404(value: str) -> uuid.UUID:
 
 
 def _blend(posting: Job) -> int | None:
-    """As the Jobs list serves it (jobs router `_item`)."""
-    read = match.reading(posting.match)
-    return None if read is None else scoring.blend(posting.fit, read.career, read.culture)
+    """The score the deck orders by, None for an unrated posting (the card shows its fit)."""
+    scores = jobs_service.reading_scores(posting.match)
+    return None if scores is None else scoring.blend(posting.fit, *scores)
 
 
 def _card(card: decks.Card) -> CardOut:

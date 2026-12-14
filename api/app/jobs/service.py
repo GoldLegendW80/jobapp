@@ -1008,8 +1008,8 @@ def reading_scores(stored: Any) -> tuple[int, int] | None:
 
 
 def shown_score(fit: int | None, stored_match: Any) -> int | None:
-    """Jobs J49: the score a list shows first and orders by, the blend of the fit with the career
-    and culture reading (`scoring.blend`), the fit when the posting has no reading."""
+    """The score a list shows first and orders by, the blend of the fit with the career and
+    culture reading (`scoring.blend`), the fit when the posting has no reading."""
     scores = reading_scores(stored_match)
     if fit is None or scores is None:
         return fit
@@ -2167,9 +2167,10 @@ def override_candidates(
     these fits, so they are the ones the user set by hand (or scored on another text).
 
     The engine computed fits without the bonus of the search section (opportunities O4) and
-    every scoring path since adds it, and jobs J49 shrank the ratio (`scoring.EVIDENCE_PRIOR`),
-    so a fit equal to the score of either ratio, with or without the bonus, is computed: a job is
-    a candidate only when its fit differs from all four. `computed` is the score a rescore would
+    every scoring path since adds it, and the ratio is now shrunk (`scoring.EVIDENCE_PRIOR`),
+    so a fit equal to the score of either ratio, with or without the bonus (added flat to the
+    engine's ratio, as stored before the prior), is computed: a job is a candidate only when its
+    fit differs from all four. `computed` is the score a rescore would
     store now."""
     search = user_search(db, user_id)
     jobs = db.execute(

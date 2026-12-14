@@ -151,7 +151,7 @@ def test_rescore_of_harald_imported_rows_keeps_every_fit_set_by_hand(
     }
     for slug, r in csv_rows.items():
         if slug in from_engine:
-            assert fits[slug] == shrunk[slug], slug  # jobs J49: the engine's fit, shrunk
+            assert fits[slug] == shrunk[slug], slug  # the engine's fit, shrunk
         else:
             assert fits[slug] == (int(r["fit"]) if r["fit"] else None), slug
     assert moved == sum(shrunk[s] != int(csv_rows[s]["fit"]) for s in from_engine)

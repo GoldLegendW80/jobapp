@@ -1,4 +1,4 @@
-"""Jobs J49: the invented postings and the profile the evidence prior is calibrated on
+"""The invented postings and the profile the evidence prior is calibrated on
 (test_j49_score_spread.py). Each posting is written as a job board writes one: a few lines on the
 team, then requirements, then benefits. `kind` is what the posting is to this profile: `few` names
 a few of its have terms, `some` several, `dense` most of them again and again with no gap,

@@ -5,7 +5,7 @@ import { matchBand } from "@/features/jobs/helpers/match-bands";
 
 /**
  * "Why it fits": the figures that say whether the posting is worth the person's time, large and in
- * one row: the blend of the fit with career and culture first (jobs J49), the keyword fit, and the assistant's
+ * one row: the blend of the fit with career and culture first, the keyword fit, and the assistant's
  * career and culture scores with their band. A figure not computed yet says so in words. The
  * strengths and gaps of the reading stay in "Career and culture" further down.
  */

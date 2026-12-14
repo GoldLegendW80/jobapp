@@ -16,13 +16,15 @@ import { useApplyOffer } from "@/features/apply/hooks/use-apply-offer";
 import type { JobListItem } from "@/features/jobs/api/jobs-api";
 import { useJobs } from "@/features/jobs/api/use-jobs";
 import { listQuery } from "@/features/jobs/api/jobs-api";
+import { shownScore } from "@/features/jobs/helpers/score";
 
 import { bestByBlend, jobsLink, OPEN_FILTERS } from "../helpers/overview";
 
 /**
- * The best matches to apply to: of the open postings with the best fit (the hundred the Jobs
- * list's first page holds), those with the best blend of fit, career and culture. Each opens its
- * posting, or applies through the Jobs list's own confirmation (`BulkApplyDialog`).
+ * The best matches to apply to: of the open postings that match best (the hundred the Jobs
+ * list's first page holds, in its "Best match" order), those with the best blend of fit, career
+ * and culture, then the unrated ones by their fit. Each opens its posting, or applies through
+ * the Jobs list's own confirmation (`BulkApplyDialog`).
  */
 export function BestMatchesCard() {
   const jobs = useJobs(listQuery(OPEN_FILTERS));
@@ -31,7 +33,7 @@ export function BestMatchesCard() {
   return (
     <TitledCard
       title="Best matches"
-      description="Ranked by blend of fit, career and culture, among the 100 open postings with the best fit."
+      description="Ranked by blend of fit, career and culture, among your 100 best matched open postings."
       action={
         <Button asChild variant="outline" className="h-11">
           <Link to={jobsLink(OPEN_FILTERS)}>See all</Link>
@@ -67,42 +69,49 @@ export function BestMatchesCard() {
           aria-label="Best matches"
           className="@container flex flex-col gap-5"
         >
-          {best.map((job) => (
-            <li
-              key={job.id}
-              className="flex flex-col gap-2.5 @lg:flex-row @lg:items-end @lg:gap-5"
-            >
-              <ProgressBar
-                className="min-w-0 flex-1"
-                label={job.title}
-                detail={[job.company, job.location, `fit ${String(job.fit)}`]
-                  .filter(Boolean)
-                  .join(", ")}
-                value={job.blend ?? job.fit ?? 0}
-                valueText={
-                  job.blend === null
-                    ? `Fit ${String(job.fit ?? 0)}`
-                    : `Blend ${job.blend}`
-                }
-              />
-              <div className="flex shrink-0 flex-wrap gap-2 @lg:max-w-60">
-                <Button asChild variant="outline" className="h-11">
-                  <Link to={`/jobs/${job.id}`}>
-                    Open{" "}
-                    <span className="sr-only">
-                      {job.title} at {job.company}
-                    </span>
-                  </Link>
-                </Button>
-                <MatchApply
-                  job={job}
-                  onApply={() => {
-                    setApplying({ ids: [job.id], key: Date.now() });
-                  }}
+          {best.map((job) => {
+            const shown = shownScore(job);
+            return (
+              <li
+                key={job.id}
+                className="flex flex-col gap-2.5 @lg:flex-row @lg:items-end @lg:gap-5"
+              >
+                <ProgressBar
+                  className="min-w-0 flex-1"
+                  label={job.title}
+                  detail={[
+                    job.company,
+                    job.location,
+                    job.fit === null ? null : `fit ${String(job.fit)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                  value={shown.value ?? 0}
+                  valueText={
+                    shown.value === null
+                      ? "Not scored yet"
+                      : `${shown.label} ${String(shown.value)}`
+                  }
                 />
-              </div>
-            </li>
-          ))}
+                <div className="flex shrink-0 flex-wrap gap-2 @lg:max-w-60">
+                  <Button asChild variant="outline" className="h-11">
+                    <Link to={`/jobs/${job.id}`}>
+                      Open{" "}
+                      <span className="sr-only">
+                        {job.title} at {job.company}
+                      </span>
+                    </Link>
+                  </Button>
+                  <MatchApply
+                    job={job}
+                    onApply={() => {
+                      setApplying({ ids: [job.id], key: Date.now() });
+                    }}
+                  />
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       <BulkApplyDialog

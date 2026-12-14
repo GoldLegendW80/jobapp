@@ -52,7 +52,7 @@ function hintSeen(): boolean {
 
 /**
  * /discover, the swipe deck (SPEC-opportunities.md, "The swipe deck"), the product's bright
- * moment: one posting at a time on a stack of cards, on a stage in the panel, best fit first. Like and Pass by a drag (the card follows the finger, tilts, shows its stamp, flies off
+ * moment: one posting at a time on a stack of cards, on a stage in the panel, best match first. Like and Pass by a drag (the card follows the finger, tilts, shows its stamp, flies off
  * past the threshold or springs back), by the buttons or by the arrow keys (left Pass, right
  * Like, U undoes the last swipe); Undo last brings the card back the way it left. The mode a Like
  * runs in stays in sight in the header, and what a Like does in it is said under Like. A Rive heart bursts on an accepted Like (an X on a

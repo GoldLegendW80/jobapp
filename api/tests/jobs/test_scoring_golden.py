@@ -4,7 +4,7 @@ For every row of ../data/jobs.csv that has data/jobs/<id>/posting.txt, the engin
 `score_row` (engine/jobs.py, on profile/skills.json) and the port (app/jobs/scoring.py, on the
 skills section the profile importer converts from the same skills.json) must give the same fit,
 the same competencies and the same gaps, in the same order. The port is run with `prior=0`:
-jobs J49 shrinks the ratio by EVIDENCE_PRIOR, a documented difference (scoring.py). The engine
+the port shrinks the ratio by EVIDENCE_PRIOR, a documented difference (scoring.py). The engine
 scores the whole posting.txt (header included) with the row's title, as `jobs.py score` does.
 
 The engine is never imported: jobs.py parses arguments and touches files at module level. Its

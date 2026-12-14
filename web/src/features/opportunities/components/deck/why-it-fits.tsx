@@ -17,7 +17,7 @@ const MAX_POINTS = 3;
 
 /**
  * Beside the deck on a wide screen, under Like on a phone: why the posting on top fits. Its blend
- * first when it is rated (jobs J49), its keyword fit and what it matches, then the career and the
+ * first when it is rated, its keyword fit and what it matches, then the career and the
  * culture of the assistant's reading
  * (read from the posting, as More reads it) with their strengths and gaps, then what to know
  * before applying in full. A posting with no reading says so; a reading that could not be

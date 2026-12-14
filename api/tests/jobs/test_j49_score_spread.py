@@ -1,9 +1,10 @@
-"""Jobs J49 (#1001): the keyword fit needs evidence to reach the top (scoring.EVIDENCE_PRIOR).
+"""The keyword fit needs evidence to reach the top (scoring.EVIDENCE_PRIOR).
 
 On the invented corpus of j49_corpus.py: with the engine's ratio (`prior=0`) every posting that
 names only have terms is 100; with the prior a posting naming a few lands in the 60s to 80s (one
-naming a single term once lower), only the dense ones with no gap reach 95, and none is 100
-without the bonus. The distribution before and after is printed for the pull request."""
+naming a single term once lower), only the dense ones with no gap reach 95, and none is 100,
+with the bonus too: its points are a share of the room left above the fit. The distribution
+before and after is printed for the pull request."""
 
 from collections import Counter
 
@@ -91,9 +92,52 @@ def test_the_bonus_stays_within_the_clamp() -> None:
     plain = scoring.score(text, SKILLS, title="Senior AI Engineer")
     with_bonus = scoring.score(text, SKILLS, title="Senior AI Engineer", search=search)
     assert with_bonus.bonus.points == 7
-    assert with_bonus.fit == min(100, plain.fit + 7) == 100
+    assert plain.fit <= with_bonus.fit == scoring.with_bonus(plain.fit, 7) < 100
     few = scoring.score(CORPUS[0][2], SKILLS, title="Senior Backend Developer", search=search)
-    assert few.fit == scoring.score(CORPUS[0][2], SKILLS).fit + 3
+    few_plain = scoring.score(CORPUS[0][2], SKILLS).fit
+    assert few_plain < few.fit == scoring.with_bonus(few_plain, 3)
+    # The engine's formula (`prior=0`) added the points flat.
+    flat = scoring.score(text, SKILLS, title="Senior AI Engineer", search=search, prior=0)
+    assert flat.fit == min(100, scoring.score(text, SKILLS, prior=0).fit + 7)
+
+
+@pytest.mark.parametrize(
+    ("fit", "points", "raised"),
+    [
+        (60, 10, 64),  # 10 % of the 40 left
+        (90, 10, 91),
+        (90, 7, 91),  # 0.7 rounds to 1
+        (95, 10, 95),  # 0.5 rounds to the even 0
+        (99, 10, 99),
+        (100, 10, 100),
+        (0, 3, 3),
+        (-20, 10, -10),  # below 0 the room is 100: the clamp after it gives 0
+        (70, 0, 70),
+    ],
+)
+def test_the_bonus_is_a_share_of_the_room_left(fit: int, points: int, raised: int) -> None:
+    assert scoring.with_bonus(fit, points) == raised
+
+
+def test_no_fit_under_100_reaches_100_with_the_full_bonus() -> None:
+    assert all(scoring.with_bonus(fit, scoring.BONUS_CAP) < 100 for fit in range(-100, 100))
+
+
+def test_the_corpus_with_the_full_bonus_has_no_100(capsys: pytest.CaptureFixture[str]) -> None:
+    """The worst case of the bonus: every posting of the corpus earning all three parts."""
+    plain = fits(scoring.EVIDENCE_PRIOR)
+    raised = [(kind, scoring.with_bonus(fit, scoring.BONUS_CAP)) for kind, fit in plain]
+    flat = [(kind, min(100, fit + scoring.BONUS_CAP)) for kind, fit in plain]
+    assert sum(fit == 100 for _, fit in raised) == 0
+    assert sum(fit == 100 for _, fit in flat) == 4  # had the points stayed flat
+    with capsys.disabled():
+        for name, scored in (("flat", flat), ("share of the room", raised)):
+            at_100 = sum(f == 100 for _, f in scored)
+            at_95 = sum(f >= 95 for _, f in scored)
+            print(
+                f"\n  j49 bonus 10 {name}: {at_100} at 100, {at_95} at 95 or more, {bands(scored)}"
+            )
+            print(f"  j49 bonus 10 {name}: {sorted(f for _, f in scored)}")
 
 
 def test_the_version_names_the_formula() -> None:

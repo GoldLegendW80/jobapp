@@ -13,7 +13,7 @@ from app.profile.schemas import Category, Gate, SkillsSection
 
 
 def score(*args: Any, **kwargs: Any) -> ScoreResult:
-    """The engine's rules, its ratio unshrunk (`prior=0`); jobs J49's prior is
+    """The engine's rules, its ratio unshrunk (`prior=0`); the prior is in
     test_j49_score_spread.py."""
     return scoring.score(*args, **{"prior": 0, **kwargs})
 

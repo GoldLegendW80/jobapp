@@ -66,8 +66,7 @@ def posting_file(slug: str) -> str:
 
 def engine_fit(slug: str, prior: float = 0) -> int:
     """The fit the engine computes on the whole posting.txt (the port with `prior=0` equals the
-    engine: see test_scoring_golden.py); with `scoring.EVIDENCE_PRIOR`, the fit a rescore stores
-    (jobs J49)."""
+    engine: see test_scoring_golden.py); with `scoring.EVIDENCE_PRIOR`, the fit a rescore stores."""
     return scoring.score(posting_file(slug), SKILLS, title=BODIES[slug][1], prior=prior).fit
 
 
@@ -164,7 +163,7 @@ def test_import_marks_hand_set_fits_and_rescore_reproduces_the_others(
         assert {s for s, j in jobs.items() if j.fit_overridden} == {"beta-ml-researcher"}
         assert jobs["no-posting"].fit_overridden is False  # no text: nothing to compare
 
-    # A rescore of every row: the engine-scored fits come back shrunk (jobs J49), the hand one
+    # A rescore of every row: the engine-scored fits come back shrunk, the hand one
     # stays.
     with factory() as db:
         outcome = service.RescoreOutcome()

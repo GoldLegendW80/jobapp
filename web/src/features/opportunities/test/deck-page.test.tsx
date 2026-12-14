@@ -281,7 +281,7 @@ describe("why it fits", () => {
     });
     const panel = await why();
     const bars = await within(panel).findAllByRole("progressbar");
-    // Jobs J49: the blend first, then the keyword fit.
+    // The blend first, then the keyword fit.
     expect(bars.map((bar) => bar.getAttribute("aria-valuetext"))).toEqual([
       "83",
       "89",

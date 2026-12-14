@@ -158,7 +158,7 @@ export function PostingItem({
   );
 }
 
-/** Under the blend, the keyword fit it weighs (jobs J49): a secondary detail, when there is a blend. */
+/** Under the blend, the keyword fit it weighs: a secondary detail, when there is a blend. */
 function SecondaryFit({ job }: { job: JobListItem }) {
   if (job.blend === null || job.fit === null) return null;
   return (

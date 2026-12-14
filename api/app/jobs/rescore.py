@@ -25,7 +25,7 @@ asked, one person after the other, and never two rescores of one person at once:
    saved during the run asked for a later revision: the next tick claims it, so it runs once more
    after it, and the changes saved meanwhile make that one run.
 
-A change of the formula (jobs J49, `scoring.SCORING_VERSION`) asks the same rescore of every person,
+A change of the formula (`scoring.SCORING_VERSION`) asks the same rescore of every person,
 with no click: `finish` writes the version it scored with in the outcome, a row whose outcome holds
 an older one (or none) is claimable as a row asked for is, and once after each worker start
 `ask_version` gives a row to every person with postings and none. So the stored fits are scored

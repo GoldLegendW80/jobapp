@@ -23,7 +23,7 @@ const LENGTH = 2 * Math.PI * R;
 /**
  * The score of a deck card as its hero figure: the number large, inside a ring filled to it, in the
  * colour of the fit scale (the colour is never the only clue: the number says it). The score is
- * the blend when the posting is rated, else the keyword fit (jobs J49), and `label` names it.
+ * the blend when the posting is rated, else the keyword fit, and `label` names it.
  */
 export function FitDial({
   fit,

@@ -27,7 +27,7 @@ export const OPEN_STATUSES: JobStatus[] = [
   "staged",
 ];
 
-/** Open to apply: an open status and no application; the best fit first. */
+/** Open to apply: an open status and no application; the best match first. */
 export const OPEN_FILTERS: JobFilters = {
   ...EMPTY_FILTERS,
   statuses: OPEN_STATUSES,
