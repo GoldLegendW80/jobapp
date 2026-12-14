@@ -241,7 +241,7 @@ def _text(value: Any) -> str:
 
 def _html(value: Any) -> str:
     """A posting's HTML as text, as the job feeds read theirs (module docstring)."""
-    return storable(plain_text(_text(value), TEXT_MAX))
+    return storable(plain_text(_text(value), TEXT_MAX, marks=True))
 
 
 def _required(job: Any, name: str) -> str | None:

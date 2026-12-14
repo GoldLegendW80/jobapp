@@ -18,11 +18,12 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.jobs import match, reader, scoring, signals, sweep
+from app.jobs import match, reader, scoring, signals, sweep, text_marks
 from app.jobs.boards import ats, lines
 from app.jobs.boards import run as boards
 from app.jobs.feeds import _Text, arbeitnow, himalayas, plain_text
 from app.jobs.models import Job, JobStatus
+from app.jobs.text_marks import unmarked
 from app.profile.schemas import SearchSection, SkillsSection
 from tests.jobs.conftest import new_user
 from tests.jobs.sweep_helpers import SKILLS, jobs_of, new_sweep, read_sweep, search, set_profile
@@ -95,7 +96,10 @@ def test_each_reader_gives_a_paragraph_a_heading_and_a_list_item_their_own_line(
     name: str, heading: str, paragraph: str, item: str, nested: str
 ) -> None:
     text = first(name).text
-    assert {heading, paragraph, item, nested} <= set(text.split("\n"))
+    # Jobs J51: a heading and a list item keep their marks ("## ", "• "); Workable's
+    # "Requirements" is a paragraph of its page, not a heading.
+    shown = heading if name == "workable" else f"## {heading}"
+    assert {shown, paragraph, f"• {item}", f"• {nested}"} <= set(text.split("\n"))
     assert "<" not in text.replace("<canvas>", "")  # every real tag read, none left as words
 
 
@@ -234,11 +238,11 @@ def test_an_escaped_answer_is_unescaped_once_and_converted_once(prose: str, read
     """A tag or an entity the posting's prose writes as words is still a reader's words: one
     unescape and one conversion, never two of either."""
     text = first("greenhouse", escaped_once(f"<h2>About</h2><p>Use {prose} daily.</p>")).text
-    assert text == f"About\nUse {read} daily."
+    assert text == f"## About\nUse {read} daily."
 
 
 def test_greenhouses_fixture_keeps_the_words_its_prose_writes_as_tags() -> None:
-    assert "Draw charts with the <canvas> element and its &nbsp; entity" in NEW.split("\n")
+    assert "• Draw charts with the <canvas> element and its &nbsp; entity" in NEW.split("\n")
 
 
 @pytest.mark.parametrize("name", ["greenhouse", "workable", "recruitee"])
@@ -296,8 +300,8 @@ CUT_START, CUT_END = OLD.index("About the role"), OLD.index("for this role") + l
 
 def _new_cut() -> str:
     lines_ = NEW.split("\n")
-    start = lines_.index("About the role")
-    end = lines_.index("Visa sponsorship is not available for this role")
+    start = lines_.index("## About the role")
+    end = lines_.index("• Visa sponsorship is not available for this role")
     return "\n".join(lines_[start : end + 1])
 
 
@@ -417,7 +421,8 @@ def test_the_same_characters_get_the_boards_lines(
 ) -> None:
     new = lines.relined(stored, board, title)
     assert new == expected
-    assert "".join(new.split()) == "".join(stored.split())  # only spaces and line breaks moved
+    # Only spaces, line breaks and the list and heading marks (jobs J51) moved.
+    assert "".join(unmarked(new.split())) == "".join(unmarked(stored.split()))
     assert lines.relined(new, board, title) is None  # done once
 
 
@@ -624,7 +629,8 @@ def test_a_posting_stored_on_one_line_gets_its_lines_and_nothing_else_moves(
     entry = search_at(factory, person, CLOCK + timedelta(days=1))
     after = row_of(factory, job_id)
     assert after["posting_text"] == NEW
-    assert after["description"] == NEW[:300]
+    assert after["description"] == text_marks.head(NEW, 300)
+    assert not after["description"].startswith(text_marks.MARKS)
     # Still one row, found again as before J42: not a new posting, a duplicate as it was.
     assert len(jobs_of(factory, person)) == 2
     assert (entry["found"], entry["postings"], entry["duplicates"]) == (2, 0, 2)

@@ -39,7 +39,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker, undefer
 
-from app.jobs import data_title, posting_titles, scoring, service, signals
+from app.jobs import data_title, posting_titles, scoring, service, signals, text_marks
 from app.jobs.feeds import arbeitnow
 from app.jobs.models import VISIBLE_COLUMNS, Job, Sweep, SweepStatus, as_stored
 from app.profile.schemas import SearchSection, SkillsSection
@@ -87,7 +87,7 @@ def texts_of(row: Any, left: dict[uuid.UUID, str] | None = None) -> dict[str, An
         if repair.text is not None:
             # As the feed stores a posting: its description is the head of its text.
             new["posting_text"] = repair.text or None
-            new["description"] = repair.text[: service.DESCRIPTION_CHARS] or None
+            new["description"] = text_marks.head(repair.text, service.DESCRIPTION_CHARS) or None
         elif repair.left is not None and left is not None:
             left[row.id] = repair.left
     return {name: value for name, value in new.items() if value != getattr(row, name)}

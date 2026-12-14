@@ -609,3 +609,17 @@ Owns: `web/src/features/jobs/helpers/posting-blocks.ts`, `web/src/features/jobs/
 Decided by the build: no save flattens the lines (each source's text, measured on the code and its fixtures, is in the spec section), so the api is not changed; the lines a page's accessibility snapshot folds inside one paragraph are browserd's, not a save's. The deck's posting sheet (opportunities) shows the same blocks (owner, review round 1: better formatting where postings are read), and `paragraphs()` of `helpers/text.ts`, left without a reader, is removed.
 
 Acceptance: the issue's items (`posting-blocks.test.ts`, `job-detail-page.test.tsx`, the stories).
+
+### J51: list and heading marks kept when a posting's text is saved
+
+Owner, 2026-12-14: "je veux que la description des job soit mieux formaté par job posting" (issue [#1010](https://github.com/GoldLegendW80/jobapp/issues/1010), the follow up of J50, [#1002](https://github.com/GoldLegendW80/jobapp/issues/1002)). J50 shows headings and lists, but the job feeds, the company boards (`feeds.plain_text`) and a website's page read in the browser (`finder._detail`) wrote a list item or a heading as a bare line. Spec: [SPEC-jobs, List and heading marks](../../SPEC-jobs.md#list-and-heading-marks-jobs-j51-1010). Branch `jobs/J51-list-marks-at-save`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J51 | #1010 | "• " before an `li`'s first line and "## " before a heading's, unless a mark of its kind is there already (`app/jobs/text_marks.py`, `feeds._Text`, `plain_text(marks=True)` for the feeds' and boards' texts); the same for a page's `listitem` and `heading` nodes (`finder._detail`); Arbeitnow's word checks, J42's `relined`, the reader's quotes and cut and J47's permit quote across a mark | S | none in code; #1008 (J50) for the rendering | none | 1 |
+
+Owns: `api/app/jobs/text_marks.py`, `api/app/jobs/feeds/__init__.py` (`_Text`, `plain_text`), the description calls of `arbeitnow.py`, `himalayas.py`, `adzuna.py`, `freehire.py` and `boards/ats.py` (`_html`), `arbeitnow.converted` and `converted_whole`, `boards/lines.relined`, `reader.cut`, the end of `finder._detail` (`_marked_lines`), `api/tests/jobs/test_j51_marks.py`. Touches: the exact text tests of the sources (updated on purpose).
+
+Decided by the build: the marks are J50's own (`• `, `## `), so the text reads the same before J50 lands; an `ol` is marked "• " (its numbers are the browser's, not the text's); a one line value (`feeds.line`) and the page a liveness check reads hold no mark; the pass's repair of an Arbeitnow text stored as the failed shape (`arbeitnow.repair`) writes the marks as a new save does (J39's tests hold the repair equal to the answer read today), and repairs no text it did not repair before; no other stored text is rewritten; the 300 character short description (`Job.description`) stays plain: every save writes `text_marks.head(text, 300)` (the marks of the lines left out), and `boards/lines._derived` still treats a description equal to the stored text's head, marked or plain, as unedited. Left: an `ol`'s numbers; a one line board text relined against items of which only some wrote their own bullet.
+
+Acceptance: the issue's items (`test_j51_marks.py`, the whole `api/tests/jobs`, `api/tests/ingestion` and `api/tests/browser`).
