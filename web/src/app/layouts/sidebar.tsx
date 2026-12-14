@@ -17,7 +17,7 @@ import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { TabCounts } from "./bottom-nav";
-import { ADMIN, isCurrent, NAV_GROUPS, type NavItem } from "./main-tabs";
+import { isCurrent, NAV_GROUPS, type NavItem } from "./main-tabs";
 
 /** Focus on the dark: a yellow ring, with a dark gap so it shows on the yellow pill too. */
 const FOCUS =
@@ -25,10 +25,10 @@ const FOCUS =
 
 /**
  * The dark sidebar of a wide screen: the app's mark, the search of postings, the navigation in
- * its groups (the current page a yellow pill, the counts after their label), Admin for an admin,
- * and at its foot the search that runs next.
+ * its groups (the current page a yellow pill, the counts after their label), Settings (Admin is
+ * one of its tabs), and at its foot the search that runs next.
  */
-export function Sidebar({ admin }: { admin: boolean }) {
+export function Sidebar() {
   const { pathname } = useLocation();
   return (
     <div className="flex h-full flex-col gap-5 px-3 py-4 text-sidebar-foreground">
@@ -45,7 +45,7 @@ export function Sidebar({ admin }: { admin: boolean }) {
           <NavGroup
             key={group.label}
             label={group.label}
-            items={admin ? withAdmin(group.label, group.items) : group.items}
+            items={group.items}
             pathname={pathname}
           />
         ))}
@@ -53,10 +53,6 @@ export function Sidebar({ admin }: { admin: boolean }) {
       <NextSearchCard />
     </div>
   );
-}
-
-function withAdmin(label: string, items: readonly NavItem[]) {
-  return label === "Settings" ? [...items, ADMIN] : items;
 }
 
 function NavGroup({

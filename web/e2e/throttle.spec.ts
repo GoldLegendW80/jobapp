@@ -163,7 +163,7 @@ test("the password card waits out a 429 too", async () => {
   // Still signed in: a throttled change ends no session.
   await page.reload();
   await expect(
-    page.getByRole("heading", { level: 1, name: "Account" }),
+    page.getByRole("tab", { name: "Account", selected: true }),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });

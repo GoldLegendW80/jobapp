@@ -173,7 +173,7 @@ describe("the Gmail card, not connected", () => {
     renderApp("/account");
     // The page is there (its other cards load), the Gmail card is not.
     expect(
-      await screen.findByRole("heading", { name: "Account", level: 1 }),
+      await screen.findByRole("tab", { name: "Account", selected: true }),
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByRole("heading", { name: "Gmail" })).toBeNull();
@@ -189,7 +189,7 @@ describe("the Gmail card, back from Google", () => {
     ["scope", OUTCOME_TEXT.scope, "alert"],
     ["error", OUTCOME_TEXT.error, "alert"],
   ] as const)(
-    "shows a plain sentence for %s and cleans the address",
+    "shows a plain sentence for %s and cleans the address, the callback's /account leading to Settings, Account",
     async (word, text, role) => {
       const calls = gmail(none);
       const { location } = renderApp(`/account?gmail=${word}`);
@@ -197,7 +197,7 @@ describe("the Gmail card, back from Google", () => {
       const notice = await found.findByRole(role);
       expect(notice).toHaveTextContent(text);
       await waitFor(() => {
-        expect(location()).toBe("/account");
+        expect(location()).toBe("/settings/account");
       });
       expect(calls.consent).toEqual([]);
     },
@@ -210,7 +210,7 @@ describe("the Gmail card, back from Google", () => {
     );
     const found = await card();
     await waitFor(() => {
-      expect(location()).toBe("/account?keep=1");
+      expect(location()).toBe("/settings/account?keep=1");
     });
     expect(found.queryByText(/hello/)).not.toBeInTheDocument();
     expect(found.queryByRole("alert")).not.toBeInTheDocument();
