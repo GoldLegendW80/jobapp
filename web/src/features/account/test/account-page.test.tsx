@@ -50,9 +50,10 @@ const passwordForm = () =>
   screen.getByRole("form", { name: "Change password" });
 const nameForm = () => screen.getByRole("form", { name: "Profile name" });
 
-async function openAccount(path = "/account") {
+async function openAccount(path = "/settings/account") {
   const utils = renderApp(path);
-  await screen.findByRole("heading", { level: 1, name: "Account" });
+  await screen.findByRole("heading", { level: 1, name: "Settings" });
+  await screen.findByRole("tab", { name: "Account", selected: true });
   return { ...utils, user: userEvent.setup() };
 }
 
@@ -78,7 +79,7 @@ const submitPassword = (user: ReturnType<typeof userEvent.setup>) =>
   );
 
 describe("account page", () => {
-  it("opens from the user menu and shows the model key first, then the other cards", async () => {
+  it("opens from Settings in the user menu, its Account tab, and shows the model key first, then the other cards", async () => {
     account();
     const { location, user } = await (async () => {
       const utils = renderApp("/");
@@ -91,11 +92,13 @@ describe("account page", () => {
     await user.click(
       screen.getByRole("button", { name: /Account menu, Harald Example/ }),
     );
-    await user.click(await screen.findByRole("menuitem", { name: "Account" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Settings" }));
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Account" }),
+      await screen.findByRole("heading", { level: 1, name: "Settings" }),
     ).toBeInTheDocument();
-    expect(location()).toBe("/account");
+    await user.click(screen.getByRole("tab", { name: "Account" }));
+    await screen.findByRole("tab", { name: "Account", selected: true });
+    expect(location()).toBe("/settings/account");
     expect(document.title).toBe("Account · jobapp");
     // Gmail shows once the server says it can connect it.
     await screen.findByRole("heading", { level: 2, name: "Gmail" });
@@ -313,7 +316,7 @@ describe("change password card", () => {
     expect(form.getByLabelText("Current password")).toHaveValue("");
     expect(form.getByLabelText("New password")).toHaveValue("");
     expect(form.getByLabelText("Confirm new password")).toHaveValue("");
-    expect(location()).toBe("/account");
+    expect(location()).toBe("/settings/account");
     expect(form.getByRole("button", { name: "Change password" })).toBeEnabled();
   });
 
@@ -335,7 +338,7 @@ describe("change password card", () => {
     await waitFor(() => {
       expect(form.getByLabelText("Current password")).toHaveFocus();
     });
-    expect(location()).toBe("/account"); // still signed in
+    expect(location()).toBe("/settings/account"); // still signed in
     expect(form.getByLabelText("New password")).toHaveValue(NEXT);
   });
 

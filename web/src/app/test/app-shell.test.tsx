@@ -18,8 +18,7 @@ const SIDEBAR = [
   "Applications",
   "Activity",
   "Profile",
-  "Search settings",
-  "Applying",
+  "Settings",
 ];
 
 const mainNav = () => screen.getByRole("navigation", { name: "Main" });
@@ -55,9 +54,9 @@ describe("the shell on a wide screen", () => {
     ).toHaveLength(5);
     expect(
       within(
-        within(mainNav()).getByRole("group", { name: "Settings" }),
+        within(mainNav()).getByRole("group", { name: "You" }),
       ).getAllByRole("link"),
-    ).toHaveLength(3);
+    ).toHaveLength(2);
     expect(
       screen
         .getByRole("main")
@@ -65,13 +64,14 @@ describe("the shell on a wide screen", () => {
     ).toBe("");
   });
 
-  it("has Activity in the main navigation, not in the account menu, and Admin in the sidebar", async () => {
+  it("has Activity in the main navigation, not in the account menu, and one Settings entry, Admin in its tabs", async () => {
     fakeSession(admin);
     const user = userEvent.setup();
     await openJobs();
+    expect(tabs()).toEqual(SIDEBAR);
     expect(
-      within(mainNav()).getByRole("link", { name: "Admin" }),
-    ).toHaveAttribute("href", "/admin/users");
+      within(mainNav()).getByRole("link", { name: "Settings" }),
+    ).toHaveAttribute("href", "/settings");
     expect(
       within(mainNav()).getByRole("link", { name: "Activity" }),
     ).toHaveAttribute("href", "/activity");
@@ -82,6 +82,12 @@ describe("the shell on a wide screen", () => {
     expect(
       within(menu).queryByRole("menuitem", { name: "Admin" }),
     ).not.toBeInTheDocument();
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Account" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Settings" }),
+    ).toHaveAttribute("href", "/settings");
   });
 
   it("opens the workflow runs from Activity", async () => {
@@ -152,21 +158,27 @@ describe("the shell on a wide screen", () => {
     expect(activity).toHaveFocus();
   });
 
-  it("keeps Admin current on every admin page, not only the one it opens", async () => {
-    fakeSession(admin);
-    server.use(
-      http.get("*/api/admin/agents", () => HttpResponse.json({ items: [] })),
-    );
-    renderApp("/admin/agents");
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    const link = within(nav).getByRole("link", { name: "Admin" });
-    await waitFor(() => {
-      expect(link).toHaveAttribute("aria-current", "page");
-    });
-    expect(within(nav).getByRole("link", { name: "Jobs" })).not.toHaveAttribute(
-      "aria-current",
-    );
-  });
+  it.each(["/settings/search", "/settings/account", "/admin/agents"])(
+    "keeps Settings current on %s, one of its tabs",
+    async (path) => {
+      fakeSession(admin);
+      server.use(
+        http.get("*/api/admin/agents", () =>
+          HttpResponse.json({ items: [], categories: [] }),
+        ),
+      );
+      renderApp(path);
+      const nav = await screen.findByRole("navigation", { name: "Main" });
+      const link = within(nav).getByRole("link", { name: "Settings" });
+      await waitFor(() => {
+        expect(link).toHaveAttribute("aria-current", "page");
+      });
+      for (const name of ["Jobs", "Profile"])
+        expect(within(nav).getByRole("link", { name })).not.toHaveAttribute(
+          "aria-current",
+        );
+    },
+  );
 });
 
 describe("the shell on a phone", () => {
@@ -182,7 +194,7 @@ describe("the shell on a phone", () => {
     ).toBeVisible();
     expect(screen.getAllByRole("navigation", { name: "Main" })).toHaveLength(1);
     expect(banner).not.toContainElement(mainNav());
-    // Admin is in the account menu on a phone, never in the bar; no sidebar.
+    // Settings (with Admin in its tabs) is in the account menu on a phone, never in the bar; no sidebar.
     expect(tabs()).toEqual(TABS);
     expect(
       screen.queryByRole("searchbox", { name: "Search jobs" }),
@@ -245,7 +257,7 @@ describe("the shell on a phone", () => {
     expect(within(activity).getByText("1")).toBeVisible();
   });
 
-  it("puts Activity in the bar and, for an admin, Admin in the account menu", async () => {
+  it("puts Activity in the bar and, for an admin too, only Settings in the account menu", async () => {
     phoneScreen();
     fakeSession(admin);
     const user = userEvent.setup();
@@ -258,8 +270,11 @@ describe("the shell on a phone", () => {
       within(menu).queryByRole("menuitem", { name: "Activity" }),
     ).not.toBeInTheDocument();
     expect(
-      within(menu).getByRole("menuitem", { name: "Admin" }),
-    ).toHaveAttribute("href", "/admin/users");
+      within(menu).queryByRole("menuitem", { name: "Admin" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Settings" }),
+    ).toHaveAttribute("href", "/settings");
   });
 
   it("shows no Admin to a member", async () => {
@@ -269,8 +284,8 @@ describe("the shell on a phone", () => {
     await openJobs();
     const menu = await openAccountMenu(user);
     expect(
-      within(menu).getByRole("menuitem", { name: "Account" }),
-    ).toBeInTheDocument();
+      within(menu).getByRole("menuitem", { name: "Settings" }),
+    ).toHaveAttribute("href", "/settings");
     // Profile left the bar for the Overview: the account menu holds it on a phone.
     expect(
       within(menu).getByRole("menuitem", { name: "Profile" }),

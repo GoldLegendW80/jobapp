@@ -38,6 +38,27 @@ export const ReadThePosting: Story = {
   },
 };
 
+/** A posting written in sections: its headings, lists and paragraphs read as on the job's page. */
+export const ReadAPostingInSections: Story = {
+  beforeEach: () => {
+    fakeJobDetail({
+      ...POSTING_DETAIL,
+      posting_text: [
+        "## About the role",
+        "Example Robotics builds robots that paint the walls of example cities.",
+        "",
+        "Responsibilities:",
+        "- Own the robots' path planning",
+        "- Ship a release every two weeks with the **field team**",
+        "",
+        "What we offer",
+        "• A team of eight, remote two days a week",
+        "• A budget for books and conferences",
+      ].join("\n"),
+    });
+  },
+};
+
 /** No text was saved for this posting. */
 export const NoTextSaved: Story = {
   beforeEach: () => {

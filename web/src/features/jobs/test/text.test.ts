@@ -6,12 +6,7 @@ import {
   STATUS_LABELS,
   STATUSES,
 } from "../helpers/labels";
-import {
-  describeEvent,
-  paragraphs,
-  prettyJson,
-  safeHttpUrl,
-} from "../helpers/text";
+import { describeEvent, prettyJson, safeHttpUrl } from "../helpers/text";
 
 describe("safeHttpUrl", () => {
   it.each([
@@ -31,28 +26,6 @@ describe("safeHttpUrl", () => {
     [null, null],
   ])("%s gives %s", (raw, expected) => {
     expect(safeHttpUrl(raw)).toBe(expected);
-  });
-});
-
-describe("paragraphs", () => {
-  it("splits on blank lines and keeps single newlines inside", () => {
-    expect(paragraphs("One\nstill one\n\nTwo\r\n\r\n\r\nThree")).toEqual([
-      "One\nstill one",
-      "Two",
-      "Three",
-    ]);
-  });
-
-  it("treats lines of spaces as blank and drops empty parts", () => {
-    expect(paragraphs("\n\nA\n   \nB\n\n\n")).toEqual(["A", "B"]);
-    expect(paragraphs("   ")).toEqual([]);
-  });
-
-  it("keeps markup as plain text", () => {
-    expect(paragraphs("<script>x</script>\n\n&amp;")).toEqual([
-      "<script>x</script>",
-      "&amp;",
-    ]);
   });
 });
 

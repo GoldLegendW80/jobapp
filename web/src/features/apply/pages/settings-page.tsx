@@ -37,7 +37,7 @@ import {
 } from "../api/use-apply-settings";
 
 /**
- * /settings/applications, Settings, Applications (SPEC-apply.md, "Frontend", Settings): the
+ * /settings/applications, Settings, Applying (SPEC-apply.md, "Frontend", Settings): the
  * settings at a glance, what Apply does (the review box, issue #738), the mode after a Like
  * (Review first or Full auto, with its Advanced safety ceiling, full-auto-settings.tsx), the pause
  * switch, the three fit thresholds

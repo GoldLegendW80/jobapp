@@ -11,13 +11,15 @@ import {
 } from "@/lib/wording";
 
 import type { JobDetail } from "@/features/jobs/api/jobs-api";
-import { hostOf, paragraphs } from "@/features/jobs/helpers/text";
+import { hostOf } from "@/features/jobs/helpers/text";
 import { BadgeHint, FitBadge, StatusBadge } from "../badges";
+import { PostingBlocks } from "./posting-blocks";
 import { PostingTerms } from "./posting-terms";
 
 /**
- * The posting itself: its status, fit, contract and work mode, its text in short lines, the
- * competencies and gaps behind the fit, and the link to the original.
+ * The posting itself: its status, fit, contract and work mode, its text with the headings, lists
+ * and paragraphs of the page it came from, the competencies and gaps behind the fit, and the link
+ * to the original.
  */
 export function PostingContent({
   job,
@@ -48,16 +50,7 @@ export function PostingContent({
             ) : null}
           </div>
           {job.posting_text?.trim() ? (
-            <div
-              data-testid="posting-text"
-              className="flex max-w-prose flex-col gap-3 text-sm leading-relaxed"
-            >
-              {paragraphs(job.posting_text).map((paragraph, index) => (
-                <p key={index} className="break-words whitespace-pre-line">
-                  {paragraph}
-                </p>
-              ))}
-            </div>
+            <PostingText text={job.posting_text} />
           ) : (
             <p className="max-w-prose text-sm text-muted-foreground">
               No posting text was saved for this job.
@@ -92,5 +85,16 @@ export function PostingContent({
         </CardContent>
       </Card>
     </Section>
+  );
+}
+
+/** The posting's text on its page: a measure of about 70 characters. */
+function PostingText({ text }: { text: string }) {
+  return (
+    <PostingBlocks
+      text={text}
+      testId="posting-text"
+      className="max-w-[70ch] text-sm leading-relaxed text-foreground/90"
+    />
   );
 }

@@ -9,18 +9,18 @@ import {
 import { fakeSession, member } from "@/test/auth";
 
 const meta = {
-  title: "Pages/Account/Account",
+  title: "Pages/Settings/Account",
   parameters: {
     layout: "fullscreen",
     page: true,
     docs: {
       description: {
         component:
-          "The person's own settings in three groups: Your assistants (the model key the assistant runs on, first), Signing in (their name, their password), Connected services (Gmail, the websites their browser is signed in to, their other keys). Route /account, from the account menu.",
+          "The person's own settings in three groups: Your assistants (the model key the assistant runs on, first), Signing in (their name, their password), Connected services (Gmail, the websites their browser is signed in to, their other keys). The Account tab of Settings, route /settings/account, reached from Settings in the sidebar and the account menu; the former /account leads here with its query and hash.",
       },
     },
   },
-  render: () => <AppAt path="/account" />,
+  render: () => <AppAt path="/settings/account" />,
 } satisfies Meta;
 
 export default meta;
@@ -85,6 +85,15 @@ export const PasswordsDoNotMatch: Story = {
     await expect(
       await form.findByText("The passwords do not match."),
     ).toBeVisible();
+  },
+};
+
+/** As a job seeker following an old link or a mail to /account, I want to land on Settings, Account, so that the link still works. */
+export const FromAnOldLink: Story = {
+  render: () => <AppAt path="/account" />,
+  beforeEach: () => {
+    fakeSession(member);
+    fakeConnectedAccount();
   },
 };
 

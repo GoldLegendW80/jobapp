@@ -300,7 +300,7 @@ describe("the list", () => {
       "true",
     );
     expect(
-      screen.getByRole("heading", { name: "Admin", level: 1 }),
+      screen.getByRole("heading", { name: "Settings", level: 1 }),
     ).toBeInTheDocument();
     expect(document.title).toBe("Agents · jobapp");
     // Phone width: each cell carries its label for the stacked layout.
