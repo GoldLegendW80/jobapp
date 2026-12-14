@@ -1,7 +1,7 @@
 /**
- * /activity and /activity/:workflow, "Activity": the person's workflow runs, what needs a look
- * first (failed, done with a problem), then what runs, then what ended, each run opening its run
- * page. The workflows sit in the side rail as a filter. Outside production a "Test run" section
+ * /activity and /activity/:workflow, "Activity": the person's workflow runs, what runs now at the
+ * top (the Activity tab's count names them, so the two agree), then what needs a look (failed,
+ * done with a problem), then what ended, each run opening its run page. The workflows sit in the side rail as a filter. Outside production a "Test run" section
  * starts a test agent, as before.
  */
 import { Bot, Info } from "lucide-react";
@@ -15,9 +15,14 @@ import { useTitle } from "@/hooks/use-title";
 import { WORDING } from "@/lib/wording";
 
 import { ACTIVE_FLOW_STATUSES } from "../api/activity-api";
-import { useWorkflowRuns, useWorkflows } from "../api/use-activity";
+import {
+  useActivityCount,
+  useWorkflowRuns,
+  useWorkflows,
+} from "../api/use-activity";
 import { useAgents } from "../api/use-runs";
 import { RunFigures, RunGroups } from "../components/run-groups";
+import { RunningNow } from "../components/running-now";
 import { TestRunCard } from "../components/test-run-card";
 import { WorkflowNav } from "../components/workflow-nav";
 import { WorkflowRunListLoading } from "../components/workflow-run-list";
@@ -27,15 +32,23 @@ export function ActivityPage() {
   const { workflow: key = null } = useParams();
   const workflows = useWorkflows();
   const runs = useWorkflowRuns(key);
+  const count = useActivityCount();
   const agents = useAgents();
   const testAgents = (agents.data ?? []).filter((a) => a.test_only);
+  const running = count.data
+    ? (count.data.runs ?? []).filter((run) => !key || run.workflow === key)
+    : null;
   const now = useNow(
-    runs.data?.some((run) => ACTIVE_FLOW_STATUSES.has(run.status)) ?? false,
+    Boolean(running?.length) ||
+      (runs.data?.some((run) => ACTIVE_FLOW_STATUSES.has(run.status)) ?? false),
   );
   const workflow = workflows.data?.find((one) => one.key === key);
   const title = workflow?.title ?? WORDING.allWorkflows;
   useTitle(key ? `${title}, ${WORDING.activity}` : WORDING.activity);
-  const listed = runs.data?.length ? runs.data : null;
+  const shown = new Set(running?.map((run) => run.id));
+  // A run Running now shows is not listed again below it.
+  const rest = runs.data?.filter((run) => !shown.has(run.id)) ?? [];
+  const listed = rest.length ? rest : null;
   return (
     <Page>
       <PageHeader
@@ -43,10 +56,12 @@ export function ActivityPage() {
         description={
           key
             ? `${title}${workflow?.sentence ? `: ${workflow.sentence}` : ""}`
-            : "What the assistant and the app did for you: what needs a look first, then what runs, then what ended."
+            : "What the assistant and the app do for you: what runs now first, then what needs a look, then what ended."
         }
       />
-      {listed ? <RunFigures runs={listed} /> : null}
+      {runs.data?.length ? (
+        <RunFigures runs={runs.data} underWay={running?.length} />
+      ) : null}
       <PageBody
         lead={
           <WorkflowNav
@@ -56,7 +71,7 @@ export function ActivityPage() {
         }
         aside={
           <>
-            {listed ? (
+            {runs.data?.length ? (
               <p className="flex max-w-prose gap-2 text-xs text-muted-foreground">
                 <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
                 <span>
@@ -73,19 +88,24 @@ export function ActivityPage() {
           </>
         }
       >
-        {runs.isPending ? (
-          <WorkflowRunListLoading />
-        ) : runs.isError ? (
-          <LoadError query={runs}>The activity could not be loaded.</LoadError>
-        ) : listed ? (
-          <RunGroups runs={listed} now={now} showWorkflow={!key} />
-        ) : (
-          <EmptyState
-            icon={Bot}
-            title={key ? "No run of this workflow yet" : "No activity yet"}
-            description="What the assistant and the app do for you appears here, run by run."
-          />
-        )}
+        <div className="flex min-w-0 flex-col gap-8">
+          <RunningNow runs={running ?? []} now={now} />
+          {runs.isPending ? (
+            <WorkflowRunListLoading />
+          ) : runs.isError ? (
+            <LoadError query={runs}>
+              The activity could not be loaded.
+            </LoadError>
+          ) : listed ? (
+            <RunGroups runs={listed} now={now} showWorkflow={!key} />
+          ) : running?.length ? null : (
+            <EmptyState
+              icon={Bot}
+              title={key ? "No run of this workflow yet" : "No activity yet"}
+              description="What the assistant and the app do for you appears here, run by run."
+            />
+          )}
+        </div>
       </PageBody>
     </Page>
   );

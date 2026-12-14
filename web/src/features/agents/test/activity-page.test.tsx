@@ -54,15 +54,19 @@ async function stream(steps: RunStep[], open = false) {
 }
 
 describe("Activity, the workflow runs", () => {
-  it("lists what needs a look first, then what runs, then what ended, each group newest first", async () => {
+  it("shows what runs now at the top, then what needs a look, then what ended, each newest first", async () => {
     fakeSession(member);
     fakeActivityApi();
     renderApp("/activity");
+    const top = await screen.findByRole("list", { name: "Runs running now" });
     const region = await runs();
+    expect(
+      top.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     const lists = within(region).getAllByRole("list");
+    // A run Running now shows is not listed again below it.
     expect(lists.map((list) => list.getAttribute("aria-label"))).toEqual([
       "Runs that need a look",
-      "Runs under way",
       "Ended runs",
     ]);
     const statuses = (list: HTMLElement | undefined) =>
@@ -70,7 +74,10 @@ describe("Activity, the workflow runs", () => {
         row.getAttribute("data-status"),
       );
     expect(statuses(lists[0])).toEqual(["failure", "partial"]);
-    expect(statuses(lists[2]).every((s) => s === "success")).toBe(true);
+    expect(statuses(lists[1]).every((s) => s === "success")).toBe(true);
+    expect(statuses(top).every((s) => s === "running" || s === "waiting")).toBe(
+      true,
+    );
     expect(
       screen.getByRole("heading", { level: 2, name: "Needs a look 2" }),
     ).toBeInTheDocument();
@@ -80,9 +87,8 @@ describe("Activity, the workflow runs", () => {
     fakeSession(member);
     fakeActivityApi();
     renderApp("/activity");
-    await runs();
     const rows = within(
-      screen.getByRole("list", { name: "Runs under way" }),
+      await screen.findByRole("list", { name: "Runs running now" }),
     ).getAllByRole("link");
     expect(rows[0]).toHaveTextContent("Analytics engineer at Kestrel Health");
     expect(rows[0]).toHaveTextContent("Your click on Write now");
@@ -111,7 +117,7 @@ describe("Activity, the workflow runs", () => {
     expect(row).toHaveTextContent("Your click on Apply");
   });
 
-  it("reads a run waiting for its next step again every 2 s, and a finished one no more", async () => {
+  it("reads a run waiting for its next step again every 2 s, and a finished one only every 10 s", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
     });
@@ -141,10 +147,15 @@ describe("Activity, the workflow runs", () => {
       await waitForOnFakeClock(() => {
         expect(reads).toBe(3);
       });
+      // Then only the slow read of a list with no run under way.
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000);
+        await vi.advanceTimersByTimeAsync(9_000);
       });
       expect(reads).toBe(3);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_500);
+      });
+      expect(reads).toBe(4);
     } finally {
       vi.useRealTimers();
     }

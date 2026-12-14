@@ -209,7 +209,7 @@ export const handlers = [
     HttpResponse.json({ detail: "Not found" }, { status: 404 }),
   ),
   http.get("*/api/activity/count", () =>
-    HttpResponse.json({ under_way: 0, ended: [] }),
+    HttpResponse.json({ under_way: 0, ended: [], runs: [] }),
   ),
   http.get("*/api/proposals", () => HttpResponse.json({ items: [] })),
   // No chat thread yet (job detail's Chat panel).
