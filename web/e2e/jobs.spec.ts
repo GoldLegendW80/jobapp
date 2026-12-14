@@ -490,7 +490,7 @@ test("a detail with its posting, files, PDF preview and history; back keeps the 
     page.getByText("Applied", { exact: true }).first(),
   ).toBeVisible();
   await expect(
-    page.getByTestId("posting-text").locator("p").first(),
+    page.getByTestId("posting-text").locator(":scope > *").first(),
   ).toBeVisible();
   const files = page.getByRole("list", { name: "Files" });
   await expect(files).toContainText("cv.pdf");

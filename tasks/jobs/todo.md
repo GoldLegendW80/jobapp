@@ -596,6 +596,20 @@ Decided by the build: the family is "a data text becomes a title", not the one q
 
 Acceptance: the issue's items (`test_j48_json_titles.py`, `test_j48_data_titles.py`, the whole `api/tests/jobs` and `api/tests/browser`). Measure after the deploy: the postings whose title opens with `{"` (none expected), and the pass's log line (`not_repaired_by_reason`, `data_title`).
 
+### J50: a posting's description reads as the page it came from
+
+Owner, 2026-12-14 (issue [#1002](https://github.com/GoldLegendW80/jobapp/issues/1002)): "je veux que la description des job soit mieux formaté par job posting". The posting's page split its text into paragraphs only (`whitespace-pre-line`), so headings and lists read as one grey wall. Spec: [SPEC-jobs, The posting text on its page](../../SPEC-jobs.md#the-posting-text-on-its-page-jobs-j50-1002). Branch `jobs/J50-description-format`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J50 | #1002 | A pure reader of a text's structure (`features/jobs/helpers/posting-blocks.ts`: headings, lists, paragraphs, rules, bold, links as text) and its rendering by `PostingBlocks` (`components/shared/jobs/posting/posting-blocks.tsx`) in `PostingContent` and the deck's posting sheet (React text only, a measure of about 70 characters, spacing between sections), its vitest and three stories (headings and lists, one flat paragraph, French) | S | none | none | 1 |
+
+Owns: `web/src/features/jobs/helpers/posting-blocks.ts`, `web/src/features/jobs/test/posting-blocks.test.ts`, `web/src/components/shared/jobs/posting/posting-blocks.tsx`, `web/src/components/shared/jobs/posting/posting-content.tsx`, its stories, the PostingText of `web/src/features/opportunities/components/deck/posting-sheet.tsx`, the SPEC-jobs section above.
+
+Decided by the build: no save flattens the lines (each source's text, measured on the code and its fixtures, is in the spec section), so the api is not changed; the lines a page's accessibility snapshot folds inside one paragraph are browserd's, not a save's. The deck's posting sheet (opportunities) shows the same blocks (owner, review round 1: better formatting where postings are read), and `paragraphs()` of `helpers/text.ts`, left without a reader, is removed.
+
+Acceptance: the issue's items (`posting-blocks.test.ts`, `job-detail-page.test.tsx`, the stories).
+
 ### J51: list and heading marks kept when a posting's text is saved
 
 Owner, 2026-12-14: "je veux que la description des job soit mieux formaté par job posting" (issue [#1010](https://github.com/GoldLegendW80/jobapp/issues/1010), the follow up of J50, [#1002](https://github.com/GoldLegendW80/jobapp/issues/1002)). J50 shows headings and lists, but the job feeds, the company boards (`feeds.plain_text`) and a website's page read in the browser (`finder._detail`) wrote a list item or a heading as a bare line. Spec: [SPEC-jobs, List and heading marks](../../SPEC-jobs.md#list-and-heading-marks-jobs-j51-1010). Branch `jobs/J51-list-marks-at-save`.

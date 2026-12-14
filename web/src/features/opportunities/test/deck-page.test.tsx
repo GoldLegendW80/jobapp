@@ -232,6 +232,30 @@ describe("the card", () => {
       "We build example robots.",
     );
   });
+
+  it("reads the posting's headings and lists under More, as on its page", async () => {
+    await open(undefined, {
+      postings: {
+        [makeCard(1).id]: {
+          posting_text:
+            "Requirements:\n- Five years of Python\n- Some C++\n\nWe build example robots.",
+        },
+      },
+    });
+    await userEvent.click(
+      within(await card()).getByRole("button", { name: "More" }),
+    );
+    const text = await screen.findByTestId("deck-posting-text");
+    expect(
+      within(text).getByRole("heading", { name: "Requirements:" }),
+    ).toBeVisible();
+    expect(
+      within(within(text).getByRole("list")).getAllByRole("listitem"),
+    ).toHaveLength(2);
+    expect(within(text).getByText("We build example robots.").tagName).toBe(
+      "SPAN",
+    );
+  });
 });
 
 describe("why it fits", () => {
