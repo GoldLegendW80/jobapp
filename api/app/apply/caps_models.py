@@ -9,6 +9,11 @@
   settings (`caps.settings_of`), so a person who never chose one follows a changed default.
   `rehearsals_done` and `hold_s` are no longer read or written: Full auto has had no rehearsal and
   no hold since the owner's answers of 2026-11-30; a later contract migration may drop them.
+  "Apply by itself from a combined score" (apply A48, migration 0058, `score_start.py`):
+  `score_apply_since` is set while it is on, `score_apply_from` is its threshold, and
+  `score_due_at` asks the next apply tick to look at the person's postings.
+- `apply_score_starts`: one row per posting this path looked at, with the combined score and the
+  threshold it saw and what came of it, so a posting starts at most once by it.
 """
 
 import enum
@@ -93,6 +98,10 @@ class ApplySettings(Base):
             name="safety_ceiling_range",
         ),
         sa.CheckConstraint("hold_s IS NULL OR hold_s BETWEEN 60 AND 86400", name="hold_s_range"),
+        sa.CheckConstraint(
+            "score_apply_from IS NULL OR score_apply_from BETWEEN 0 AND 100",
+            name="score_apply_from_range",
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = _user_fk(primary_key=True)
@@ -122,4 +131,31 @@ class ApplySettings(Base):
     follow_ups: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, default=True, server_default=sa.true()
     )
+    score_apply_from: Mapped[int | None] = mapped_column(sa.SmallInteger)
+    score_apply_since: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    score_due_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    updated_at: Mapped[datetime] = _now()
+
+
+class ScoreStart(Base):
+    __tablename__ = "apply_score_starts"
+    __table_args__ = (
+        sa.CheckConstraint("score BETWEEN 0 AND 100", name="score_range"),
+        sa.CheckConstraint("threshold BETWEEN 0 AND 100", name="threshold_range"),
+        sa.CheckConstraint("outcome <> ''", name="outcome_not_empty"),
+        sa.Index("ix_apply_score_starts_application_id", "application_id"),
+    )
+
+    user_id: Mapped[uuid.UUID] = _user_fk(primary_key=True)
+    posting_id: Mapped[uuid.UUID] = mapped_column(
+        pg.UUID(as_uuid=True),
+        sa.ForeignKey("jobs.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    score: Mapped[int] = mapped_column(sa.SmallInteger, nullable=False)
+    threshold: Mapped[int] = mapped_column(sa.SmallInteger, nullable=False)
+    # `started`, or the code of the guard that let it pass by.
+    outcome: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    application_id: Mapped[uuid.UUID | None] = mapped_column(pg.UUID(as_uuid=True))
+    created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()

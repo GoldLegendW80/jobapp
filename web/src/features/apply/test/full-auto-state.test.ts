@@ -24,6 +24,8 @@ const applySettings = (values: Partial<ApplySettings>): ApplySettings => ({
   write_documents_from: null,
   full_auto_since: null,
   review_before_send: false,
+  score_apply: false,
+  score_apply_from: 85,
   ...values,
 });
 

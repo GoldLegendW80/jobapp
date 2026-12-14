@@ -30,6 +30,9 @@ export const defaultApplySettings = {
   write_documents_from: null,
   full_auto_since: null,
   review_before_send: false,
+  score_apply: false,
+  score_apply_from: 85,
+  score_apply_since: null,
 };
 
 /** No sweep yet, the automatic search off: what GET /api/jobs/sweeps answers a new account. */

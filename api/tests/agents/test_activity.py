@@ -201,6 +201,7 @@ RECORDING = {
         ("application", "apply"),
         ("application", "like"),
         ("application", "like_review"),
+        ("application", "score"),
     },
     "app/apply/followup_service.py": {("follow_up", "draft")},
     "app/apply/site_profile.py": {("site_profile", "site")},

@@ -118,6 +118,8 @@ const detailSchema = applicationSchema.extend({
   // The end of a Full auto hold and the server's time, for the countdown.
   hold_until: z.string().nullable().optional(),
   now: z.string().optional(),
+  // Why it started by itself: "Applied by itself: combined score 92, your threshold 90."
+  started_by: z.string().nullable().optional(),
 });
 export type ApplicationDetail = z.infer<typeof detailSchema>;
 

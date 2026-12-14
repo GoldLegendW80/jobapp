@@ -71,6 +71,7 @@ from sqlalchemy.orm import Session
 from app.apply import caps, fallback, guardrails, model_check, service, states
 from app.apply.caps_models import ApplySettings, LikeMode
 from app.apply.models import (
+    FULL_AUTO_KINDS,
     AnswerSource,
     Application,
     ApplicationAnswer,
@@ -85,6 +86,7 @@ from app.jobs.models import Job
 FULL_AUTO_SOURCES = frozenset({"ashby", "greenhouse", "lever", "email", "linkedin"})
 LIKE_VALID = timedelta(days=7)
 DESIGNATED = "designated"
+SCORE_EVENT = "score_started"  # written by `score_start.start_one`, never rewritten
 
 SENTENCES = {
     "linkedin_daily": (
@@ -115,6 +117,17 @@ SENTENCES = {
         "The posting's text mentions a term your rules exclude, so it waits for you."
     ),
     "full_auto_off": "Full auto was turned off after this Like, so it waits for you.",
+    "score_apply_off": (
+        "Apply by itself from a combined score was turned off after this application started,"
+        " so it waits for you."
+    ),
+    "score_below": (
+        "This posting's combined score is now below your threshold to apply by itself, so it"
+        " waits for you."
+    ),
+    "score_email": (
+        "This application goes by e-mail, and an e-mail is sent only by you, so it waits for you."
+    ),
     "not_rehearsal": "This application is not a rehearsal waiting for your answer.",
     "rehearsal_taken": (
         "Another application to this posting or this form started since the rehearsal."
@@ -137,6 +150,70 @@ def is_on(values: caps.Values, liked_at: datetime) -> bool:
         and values.full_auto_since is not None
         and values.full_auto_since <= liked_at
     )
+
+
+def by_score(db: Session, application: Application) -> bool:
+    """This application was started by "Apply by itself from a combined score" (A48), False for
+    a Like's: read from its own `score_started` event, written in the start's transaction and
+    never rewritten (a later tick's `apply_score_starts` upsert cannot change the kind)."""
+    found = db.scalar(
+        sa.select(ApplicationEvent.id)
+        .where(
+            ApplicationEvent.application_id == application.id,
+            ApplicationEvent.user_id == application.user_id,
+            ApplicationEvent.kind == SCORE_EVENT,
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
+def kind_of(db: Session, application: Application) -> AuthorisationKind:
+    """The authorisation a Full auto item's decision writes: its score's or its Like's."""
+    if by_score(db, application):
+        return AuthorisationKind.full_auto_score
+    return AuthorisationKind.full_auto_like
+
+
+def score_on(values: caps.Values, started_at: datetime) -> bool:
+    """ "Apply by itself from a combined score" is on and was already on at the start."""
+    return values.score_apply_since is not None and values.score_apply_since <= started_at
+
+
+def shown_score(posting: Job) -> int | None:
+    """The combined score as the lists show it, None while the posting has no reading: a
+    posting never qualifies on its keyword fit alone (A48)."""
+    from app.jobs import service as jobs_service
+
+    if jobs_service.reading_scores(posting.match) is None:
+        return None
+    return jobs_service.shown_score(posting.fit, posting.match)
+
+
+def approval_code(db: Session, application: Application, posting: Job | None = None) -> str | None:
+    """Why the approval of a Full auto item no longer holds, or None: for a Like, Full auto on
+    since before it; for a score (A48), the setting on since before the start and the posting's
+    combined score still at or above the person's threshold now."""
+    values = caps.settings_of(db, application.user_id)
+    if not by_score(db, application):
+        return None if is_on(values, application.created_at) else "full_auto_off"
+    if not score_on(values, application.created_at):
+        return "score_apply_off"
+    posting = posting or db.get(Job, application.posting_id)
+    score = shown_score(posting) if posting is not None else None
+    return None if score is not None and score >= values.score_apply_from else "score_below"
+
+
+def threshold_code(
+    db: Session, application: Application, posting: Job, values: caps.Values
+) -> str | None:
+    """The threshold of Full auto: the fit at `min_fit` for a Like, the combined score at the
+    person's threshold for a score (A48, which replaces `min_fit` for it)."""
+    if by_score(db, application):
+        return approval_code(db, application, posting)
+    if posting.fit is None or posting.fit < values.min_fit:
+        return "below_min_fit"
+    return None
 
 
 def mode_of_like(
@@ -244,6 +321,8 @@ def checks(
 ) -> str | None:
     """Full auto's own checks (SPEC-apply, "Guardrails" 6 and 7), the code of the first that
     fails, or None. A document's fit or corrections stop nothing (owner, 2026-11-09)."""
+    if application.ats == "email" and by_score(db, application):
+        return "score_email"  # hard rule 3: a score is no click on Send
     if application.ats == "email":
         from app.apply.email import addresses, own_company
 
@@ -268,8 +347,8 @@ def checks(
     if caps.linkedin_daily(db, application, now or application.updated_at):
         return "linkedin_daily"
     values = caps.settings_of(db, application.user_id)
-    if posting.fit is None or posting.fit < values.min_fit:
-        return "below_min_fit"
+    if code := threshold_code(db, application, posting, values):
+        return code
     if posting.outside_criteria:  # jobs J30: a posting kept with a badge
         return "outside_criteria"
     if lacks_permit(db, application.user_id, posting):
@@ -302,8 +381,8 @@ def recheck(db: Session, application: Application, posting: Job, now: datetime) 
     since before the Like, the documents still the ones filled, and `checks` again."""
     from app.apply import gate  # gate imports this module
 
-    if not is_on(caps.settings_of(db, application.user_id), application.created_at):
-        return "full_auto_off"
+    if code := approval_code(db, application, posting):
+        return code
     return gate.documents_code(db, application) or checks(db, application, posting, now)
 
 
@@ -312,7 +391,7 @@ def expired(application: Application, spent: Authorisation, now: datetime) -> bo
     first approval that only the pace per host holds back (`needs` is `host_pace`) stays valid
     past its own expiry, at most `LIKE_VALID` after it was given (planner default, 2026-10-19);
     a Full auto Like's row already expires `LIKE_VALID` after the Like."""
-    if spent.kind is not gate_kind(application.mode):
+    if spent.kind not in gate_kinds(application.mode):
         return True
     return now >= deadline(application, spent)
 
@@ -323,12 +402,8 @@ def deadline(application: Application, spent: Authorisation) -> datetime:
     return spent.created_at + LIKE_VALID if paced else spent.expires_at
 
 
-def gate_kind(mode: Mode) -> AuthorisationKind | None:
-    return {
-        Mode.review: AuthorisationKind.person_approval,
-        Mode.full_auto: AuthorisationKind.full_auto_like,
-        Mode.direct: AuthorisationKind.apply_click,
-    }.get(mode)
+def gate_kinds(mode: Mode) -> frozenset[AuthorisationKind]:
+    return caps.KINDS_OF_MODE.get(mode, frozenset())
 
 
 # --- the decision and the hold -------------------------------------------------------------------
@@ -350,7 +425,7 @@ def _decided(db: Session, application: Application) -> bool:
         .where(
             Authorisation.application_id == application.id,
             Authorisation.user_id == application.user_id,
-            Authorisation.kind == AuthorisationKind.full_auto_like,
+            Authorisation.kind.in_(FULL_AUTO_KINDS),
         )
         .limit(1)
     )
@@ -362,7 +437,7 @@ def _moved_back(db: Session, application: Application) -> Authorisation | None:
     the item back: decided once more with it, never a new one."""
     from app.apply import resend
 
-    return resend.reusable(db, application, AuthorisationKind.full_auto_like)
+    return resend.reusable(db, application, kind_of(db, application))
 
 
 def before_gate(db: Session, application: Application, now: datetime) -> str | None:
@@ -380,9 +455,7 @@ def before_gate(db: Session, application: Application, now: datetime) -> str | N
         return "authorisation_used"
     if now >= application.created_at + LIKE_VALID:
         return "authorisation_expired"
-    if not is_on(caps.settings_of(db, application.user_id), application.created_at):
-        return "full_auto_off"
-    return None
+    return approval_code(db, application)
 
 
 def decide(db: Session, application_id: uuid.UUID, now: datetime, switches: Any) -> str:
@@ -412,7 +485,7 @@ def decide(db: Session, application_id: uuid.UUID, now: datetime, switches: Any)
         id=uuid.uuid4(),
         user_id=user_id,
         application_id=application.id,
-        kind=AuthorisationKind.full_auto_like,
+        kind=kind_of(db, application),
         answers_hash=gate.current_hash(db, application),
         created_at=now,
         expires_at=expires,

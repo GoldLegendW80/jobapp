@@ -30,7 +30,7 @@ the lease of the fill is A5's.
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -213,6 +213,7 @@ def start(
     agent_review: bool = False,
     say_same_company: bool = False,
     warn_same_job: bool = False,
+    before_commit: Callable[[Application], None] | None = None,
 ) -> Started:
     """Create the application, or raise RefusedError or PostingNotFoundError. Commits on success;
     the caller rolls back on an error. Raises ValueError for a rehearsal in Apply myself.
@@ -286,6 +287,8 @@ def start(
         from app.apply import confirm
 
         _event(db, application, confirm.EVENT, now)
+    if before_commit is not None:
+        before_commit(application)
     db.commit()
     logger.info(
         "apply.started",

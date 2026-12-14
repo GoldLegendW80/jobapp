@@ -71,7 +71,11 @@ def stopped_by_the_old_rule(
     refusal naming it, and the hand over to Review first (`full_auto.to_review`)."""
     letter_corrected(db, app_id)
     found = application(db, app_id)
-    kind = gate.KIND_OF_MODE[found.mode]
+    kind = (
+        full_auto.kind_of(db, found)
+        if found.mode is Mode.full_auto
+        else AuthorisationKind.apply_click
+    )
     row = Authorisation(
         id=uuid.uuid4(),
         user_id=found.user_id,

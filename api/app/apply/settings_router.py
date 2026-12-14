@@ -7,11 +7,14 @@
   card (A13b): `full_auto_since`; Full auto has no hold and no rehearsal (owner, 2026-11-30).
   `review_before_send` is "Let me review each filled form before it is sent" (issue #738, off by
   default): unticked, the job page's Apply button fills and sends (`direct`); ticked, it starts
-  Review first. Likes keep `mode_after_like`.
-  PUT changes `mode_after_like`, `paused`, `min_fit` and `review_before_send`; anything else is a
-  422. Turning Full auto on records the time (`full_auto_since`); turning it off sends the person's
-  `held` items to the review queue (`full_auto.release`, each under the gate's locks after the
-  switch is committed).
+  Review first. Likes keep `mode_after_like`. `score_apply` and `score_apply_from` are "Apply by
+  itself from a combined score of" (apply A48, owner 2026-12-14: off for every account, 85 until
+  the person picks a number; `score_start.py`): a PUT that turns it on or sets its threshold
+  wakes `score_start`, so the postings already at or above the threshold start at the next tick.
+  PUT changes `mode_after_like`, `paused`, `min_fit`, `review_before_send`, `score_apply` and
+  `score_apply_from`; anything else is a 422. Turning Full auto on records the time
+  (`full_auto_since`); turning it off sends the person's `held` items to the review queue
+  (`full_auto.release`, each under the gate's locks after the switch is committed).
 - GET /api/apply/caps: the person's company caps with what each counts now, and `revision`, the
   hash of the list shown. PUT replaces the whole list if `revision` is still the stored one (else
   409 `stale`); 422 `no_company` or `same_company` for a list that cannot be saved.
@@ -36,7 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.apply import bank, caps, full_auto
+from app.apply import bank, caps, full_auto, score_start
 from app.apply.caps_models import COUNT_MAX, DAYS_MAX, LABEL_MAX
 from app.apply.models import AnswerBankEntry
 from app.db import get_session
@@ -79,6 +82,9 @@ class SettingsOut(BaseModel):
     write_documents_from: int | None
     full_auto_since: datetime | None
     review_before_send: bool
+    score_apply: bool
+    score_apply_from: int
+    score_apply_since: datetime | None
 
 
 class SettingsIn(BaseModel):
@@ -88,6 +94,8 @@ class SettingsIn(BaseModel):
     paused: Annotated[bool, Field(strict=True)] | None = None
     min_fit: Annotated[int, Field(strict=True, ge=0, le=100)] | None = None
     review_before_send: Annotated[bool, Field(strict=True)] | None = None
+    score_apply: Annotated[bool, Field(strict=True)] | None = None
+    score_apply_from: Annotated[int, Field(strict=True, ge=0, le=100)] | None = None
 
 
 class CapIn(BaseModel):
@@ -170,6 +178,9 @@ def _settings_out(db: Session, user: User) -> SettingsOut:
         write_documents_from=values.write_documents_from,
         full_auto_since=values.full_auto_since,
         review_before_send=values.review_before_send,
+        score_apply=values.score_apply_since is not None,
+        score_apply_from=values.score_apply_from,
+        score_apply_since=values.score_apply_since,
     )
 
 
@@ -218,7 +229,12 @@ def change_settings(
         paused=body.paused,
         min_fit=body.min_fit,
         review_before_send=body.review_before_send,
+        score_apply=body.score_apply,
+        score_apply_from=body.score_apply_from,
     )
+    if body.score_apply is True or body.score_apply_from is not None:
+        # The postings already at or above the threshold start at the next apply tick.
+        score_start.wake(db, user.id, now)
     held: list[Any] = []
     if body.mode_after_like is not None:
         held = full_auto.turn(db, user.id, body.mode_after_like == "full_auto", now)

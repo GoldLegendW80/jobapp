@@ -32,6 +32,11 @@ const settingsSchema = z.object({
   // "Let me review each filled form before it is sent" (issue #738): off, the job page's Apply
   // fills the form and sends it; on, it stops for the person's Approve. Off by default.
   review_before_send: z.boolean().default(false),
+  // "Apply by itself from a combined score of" (apply A48): off for every account, 85 until the
+  // person picks a number; while on, a combined score at or above it is the approval.
+  score_apply: z.boolean().default(false),
+  score_apply_from: z.number().int().default(85),
+  score_apply_since: z.string().nullable().optional(),
 });
 export type ApplySettings = z.infer<typeof settingsSchema>;
 
@@ -94,6 +99,8 @@ export const saveApplySettings = (change: {
   mode_after_like?: "review" | "full_auto";
   paused?: boolean;
   min_fit?: number;
+  score_apply?: boolean;
+  score_apply_from?: number;
 }): Promise<ApplySettings> =>
   request("/apply/settings", {
     method: "PUT",

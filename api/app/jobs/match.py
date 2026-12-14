@@ -529,6 +529,9 @@ def _store(
             .values(match=held, updated_at=Job.updated_at)
             .execution_options(synchronize_session=False)
         )
+        from app.apply import score_start  # apply imports the jobs module
+
+        score_start.wake(db, user_id, now)
         db.commit()
     return None
 

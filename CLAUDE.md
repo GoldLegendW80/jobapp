@@ -43,7 +43,9 @@ whole file.
 4. **Nothing is submitted without the person's approval.** In One click Apply, the person's
    click on Apply is that approval and the apply agent clicks Submit itself (owner, 2026-11-05);
    in Full auto, the Like the person gives while Full auto is on is that approval (owner,
-   2026-10-10); in Review first and Full auto no model clicks Submit, the apply gate does.
+   2026-10-10); while "Apply by itself from a combined score" is on, a combined score at or
+   above the person's threshold is that approval (owner, 2026-12-14); in Review first and Full
+   auto no model clicks Submit, the apply gate does.
 5. **Tests use only `e2e-*@example.org` accounts**, never real user data, never a real Google
    host, never a real job site (fakes: `tests/gmail-stub.compose.yml`,
    `tests/ats-forms-stub.compose.yml`).

@@ -902,7 +902,7 @@ async def _after_arm(
         if code is None and (
             spent is None
             or spent.id != plan.authorisation_id
-            or spent.kind is not full_auto.gate_kind(application.mode)
+            or spent.kind not in full_auto.gate_kinds(application.mode)
             or plan.authorisation_deadline is None
             or now >= plan.authorisation_deadline
         ):

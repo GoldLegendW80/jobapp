@@ -276,6 +276,9 @@ class Values:
     show_postings_from: int | None
     write_documents_from: int | None
     review_before_send: bool = False
+    # Apply A48: "Apply by itself from a combined score of", on while `score_apply_since` is set.
+    score_apply_from: int = 85
+    score_apply_since: datetime | None = None
 
 
 def _saved_documents_min_fit(search: SearchSection | None) -> int | None:
@@ -285,6 +288,9 @@ def _saved_documents_min_fit(search: SearchSection | None) -> int | None:
     if search is None or "min_fit" not in search.documents.model_fields_set:
         return None
     return search.documents.min_fit
+
+
+SCORE_APPLY_DEFAULT = 85  # the owner, 2026-12-14: "mets le seuil par défaut à 85"
 
 
 def settings_of(db: Session, user_id: uuid.UUID) -> Values:
@@ -314,6 +320,12 @@ def settings_of(db: Session, user_id: uuid.UUID) -> Values:
         show_postings_from=search.min_fit if search is not None else None,
         write_documents_from=None,  # documents are written on a click only (D29)
         review_before_send=bool(row and row.review_before_send),
+        score_apply_from=(
+            row.score_apply_from
+            if row and row.score_apply_from is not None
+            else SCORE_APPLY_DEFAULT
+        ),
+        score_apply_since=row.score_apply_since if row else None,
     )
 
 
@@ -325,9 +337,24 @@ def save_settings(
     paused: bool | None,
     min_fit: int | None,
     review_before_send: bool | None = None,
+    score_apply: bool | None = None,
+    score_apply_from: int | None = None,
 ) -> None:
-    """The person's changes (None leaves a value as it is), in the caller's transaction."""
+    """The person's changes (None leaves a value as it is), in the caller's transaction. Turning
+    "Apply by itself from a combined score" on records the time; turning it off clears it."""
     values: dict[str, Any] = {"updated_at": now}
+    if score_apply_from is not None:
+        values["score_apply_from"] = score_apply_from
+    if score_apply is not None:
+        was = db.scalar(
+            sa.select(ApplySettings.score_apply_since)
+            .where(ApplySettings.user_id == user_id)
+            .with_for_update()
+        )
+        if not score_apply:
+            values["score_apply_since"] = None
+        elif was is None:
+            values["score_apply_since"] = now
     if paused is not None:
         values["paused"] = paused
     if min_fit is not None:
@@ -409,16 +436,22 @@ def caps_of(db: Session, user_id: uuid.UUID) -> list[CompanyCap]:
     )
 
 
+# The authorisations each mode's decision may spend; Full auto's Like and its score (A48).
+KINDS_OF_MODE = {
+    Mode.review: frozenset({AuthorisationKind.person_approval}),
+    Mode.full_auto: frozenset(
+        {AuthorisationKind.full_auto_like, AuthorisationKind.full_auto_score}
+    ),
+    Mode.direct: frozenset({AuthorisationKind.apply_click}),
+}
+
+
 def _admitted_click(db: Session, application: Application) -> int | None:
     """The current submitting decision's last click, backed by a spent matching approval."""
     if application.state is not S.submitting or application.answers_hash is None:
         return None
-    kind = {
-        Mode.review: AuthorisationKind.person_approval,
-        Mode.full_auto: AuthorisationKind.full_auto_like,
-        Mode.direct: AuthorisationKind.apply_click,
-    }.get(application.mode)
-    if kind is None:
+    kinds = KINDS_OF_MODE.get(application.mode)
+    if kinds is None:
         return None
     return db.scalar(
         sa.select(ApplicationEvent.id)
@@ -434,7 +467,7 @@ def _admitted_click(db: Session, application: Application) -> int | None:
             ApplicationEvent.user_id == application.user_id,
             ApplicationEvent.kind == "click",
             ApplicationEvent.at == application.updated_at,
-            Authorisation.kind == kind,
+            Authorisation.kind.in_(kinds),
             Authorisation.answers_hash == application.answers_hash,
             Authorisation.used_at.is_not(None),
             Authorisation.used_at <= ApplicationEvent.at,

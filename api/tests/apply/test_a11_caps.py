@@ -812,6 +812,9 @@ def test_the_settings_routes(api: Api, db: Session, person_a: Person, person_b: 
         "write_documents_from": None,
         "full_auto_since": None,
         "review_before_send": False,
+        "score_apply": False,
+        "score_apply_from": 85,
+        "score_apply_since": None,
     }
     a11.search(db, person_a.user_id, {"min_fit": 60, "documents": {"min_fit": 65}})
     db.commit()

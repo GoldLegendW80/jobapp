@@ -29,6 +29,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from app.apply.models import (
+    FULL_AUTO_KINDS,
     Application,
     ApplicationEvent,
     Authorisation,
@@ -45,6 +46,7 @@ MOVED = "back_to_auto"
 KEPT = "kept_for_approval"
 MODE_OF_KIND = {
     AuthorisationKind.full_auto_like: Mode.full_auto,
+    AuthorisationKind.full_auto_score: Mode.full_auto,
     AuthorisationKind.apply_click: Mode.direct,
 }
 
@@ -121,7 +123,7 @@ def _why_not(
     db: Session, application: Application, authorisation: Authorisation, now: datetime
 ) -> str | None:
     """Why the authorisation can no longer send the item by itself, or None."""
-    from app.apply import caps, full_auto, gate  # gate imports this module
+    from app.apply import full_auto, gate  # gate imports this module
 
     if authorisation.used_at is not None:
         return "resend_used"
@@ -131,9 +133,7 @@ def _why_not(
         return "resend_changed"
     if gate.documents_code(db, application) is not None:
         return "resend_changed"
-    if authorisation.kind is AuthorisationKind.full_auto_like and not full_auto.is_on(
-        caps.settings_of(db, application.user_id), application.created_at
-    ):
+    if authorisation.kind in FULL_AUTO_KINDS and full_auto.approval_code(db, application):
         return "resend_full_auto_off"
     return None
 

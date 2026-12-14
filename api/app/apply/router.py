@@ -54,6 +54,7 @@ from app.apply import (
     guardrails,
     likes,
     same_company,
+    score_start,
     send_doubt,
     service,
 )
@@ -228,6 +229,7 @@ class ApplicationDetail(ApplicationOut):
     send_case: str | None = None  # A30: a `submit_unknown`'s case (send_doubt)
     send_case_arm: int | None = None  # the run it reads, which the one click sends back
     offers_assistant: bool = False  # A37: "Let the assistant apply" (assistant.offers_agent)
+    started_by: str | None = None  # A48: why it started by itself (score_start.reason_of)
 
 
 class ApplicationList(BaseModel):
@@ -359,6 +361,7 @@ def read_application(
         send_case=doubt.case,
         send_case_arm=doubt.arm,
         offers_assistant=assistant.offers_agent(db, application),
+        started_by=score_start.reason_of(db, application),
         hold_until=full_auto.hold_until(db, application) if held else None,
         now=deps.clock(request),
         **_filled(db, application, deps.clock(request)),

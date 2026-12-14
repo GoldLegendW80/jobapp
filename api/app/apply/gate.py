@@ -175,12 +175,8 @@ KEEP = frozenset(
         "manual",
     }
 ).union(caps.KEEP, full_auto.SENTENCES, direct.SENTENCES)
-# The authorisation each mode needs.
-KIND_OF_MODE = {
-    Mode.review: AuthorisationKind.person_approval,
-    Mode.full_auto: AuthorisationKind.full_auto_like,
-    Mode.direct: AuthorisationKind.apply_click,
-}
+# The authorisations each mode accepts (a Full auto item: its Like's, or its score's, A48).
+KINDS_OF_MODE = caps.KINDS_OF_MODE
 
 
 @dataclass(frozen=True)
@@ -422,7 +418,7 @@ def _authorisation_code(
     if (
         authorisation.user_id != application.user_id
         or authorisation.application_id != application.id
-        or authorisation.kind is not KIND_OF_MODE.get(application.mode)
+        or authorisation.kind not in KINDS_OF_MODE.get(application.mode, ())
     ):
         return "authorisation_invalid"
     if authorisation.used_at is not None:
@@ -507,7 +503,7 @@ def decide(
             states.move(application, to, now)
             application.error_code = code
         elif (
-            authorisation.kind is KIND_OF_MODE.get(application.mode)
+            authorisation.kind in KINDS_OF_MODE.get(application.mode, ())
             and application.mode in (Mode.full_auto, Mode.direct)
             and application.state is State.ready
         ):

@@ -1022,6 +1022,9 @@ def finish_done(
         _finish(sweep, SweepStatus.done, now)
         if not any_source_worked(sweep.stats):
             sweep.status, sweep.error = SweepStatus.failed, NO_SOURCE_WORKED
+        from app.apply import score_start  # apply imports this module
+
+        score_start.wake(db, sweep.user_id, now)
         db.commit()
 
 

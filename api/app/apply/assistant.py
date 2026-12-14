@@ -199,7 +199,7 @@ def parked() -> sa.Select[tuple[uuid.UUID, uuid.UUID]]:
 def why_not(db: Session, application: Application, now: datetime) -> str | None:
     """Why the Like can no longer send this parked item by itself, or None. The caller holds the
     gate's locks."""
-    from app.apply import caps, full_auto
+    from app.apply import full_auto
 
     if _created(db, application).get("mode") != Mode.full_auto.value:
         return "not_full_auto"
@@ -209,9 +209,7 @@ def why_not(db: Session, application: Application, now: datetime) -> str | None:
         return "authorisation_used"
     if now >= application.created_at + full_auto.LIKE_VALID:
         return "authorisation_expired"
-    if not full_auto.is_on(caps.settings_of(db, application.user_id), application.created_at):
-        return "full_auto_off"
-    return None
+    return full_auto.approval_code(db, application)
 
 
 def refusal(db: Session, application: Application, posting: Job, now: datetime) -> str | None:
@@ -223,8 +221,8 @@ def refusal(db: Session, application: Application, posting: Job, now: datetime) 
     from app.apply import caps, full_auto, gate, guardrails
 
     values = caps.settings_of(db, application.user_id)
-    if posting.fit is None or posting.fit < values.min_fit:
-        return "below_min_fit"
+    if code := full_auto.threshold_code(db, application, posting, values):
+        return code
     if posting.outside_criteria:
         return "outside_criteria"
     if full_auto.lacks_permit(db, application.user_id, posting):

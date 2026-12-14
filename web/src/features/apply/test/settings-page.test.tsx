@@ -34,6 +34,9 @@ const defaults: ApplySettings = {
   write_documents_from: 65,
   full_auto_since: null,
   review_before_send: false,
+  score_apply: false,
+  score_apply_from: 85,
+  score_apply_since: null,
 };
 
 function fakeSettings(initial: Partial<ApplySettings> = {}) {
@@ -235,6 +238,66 @@ describe("the Applications page", () => {
       ]);
     });
     expect(card.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("leaves Apply by itself from a score off at 85, turns it on, then saves another score", async () => {
+    const api = fakeSettings();
+    fakeCaps([]);
+    fakeBank([]);
+    const { user } = await openPage();
+    const card = cardOf("Apply by itself from a score");
+    const toggle = within(card).getByRole("switch", {
+      name: "Apply by itself from a combined score of 85",
+    });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => {
+      expect(api.puts).toEqual([{ score_apply: true }]);
+    });
+    await waitFor(() => {
+      expect(toggle).toBeChecked();
+    });
+    const input = within(card).getByRole("textbox", {
+      name: "Combined score, 0 to 100",
+    });
+    await user.clear(input);
+    await user.type(input, "101");
+    await user.click(within(card).getByRole("button", { name: "Save score" }));
+    expect(
+      await within(card).findByText("Type a whole number from 0 to 100."),
+    ).toBeVisible();
+    await user.clear(input);
+    await user.type(input, "92");
+    await user.click(within(card).getByRole("button", { name: "Save score" }));
+    await waitFor(() => {
+      expect(api.puts).toEqual([
+        { score_apply: true },
+        { score_apply_from: 92 },
+      ]);
+    });
+    expect(
+      await within(card).findByRole("switch", {
+        name: "Apply by itself from a combined score of 92",
+      }),
+    ).toBeChecked();
+    expect(card.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("shows a combined score saved in another tab once the settings are read again", async () => {
+    const api = fakeSettings({ score_apply: true });
+    fakeCaps([]);
+    fakeBank([]);
+    const { client } = await openPage();
+    const card = cardOf("Apply by itself from a score");
+    const input = within(card).getByRole("textbox", {
+      name: "Combined score, 0 to 100",
+    });
+    expect(input).toHaveValue("85");
+    api.settings = { ...api.settings, score_apply_from: 77 };
+    await client.invalidateQueries();
+    await waitFor(() => {
+      expect(input).toHaveValue("77");
+    });
   });
 
   it("shows a ticked review box as the person saved it", async () => {

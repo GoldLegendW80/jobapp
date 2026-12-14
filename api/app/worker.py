@@ -1199,6 +1199,10 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
 
     # The items it moves back are `ready` in their own mode again: the next tick decides them.
     await asyncio.to_thread(apply_resend.run, sessions_of(ctx), clock_of(ctx)())
+    from app.apply import score_start
+
+    # A48: what it starts is `queued`, filled from the next tick on.
+    await asyncio.to_thread(score_start.tick, sessions_of(ctx), clock_of(ctx)())
     # Email dispatch belongs to the API process, whose send key the worker cannot hold.
     from app.apply.models import Application
 

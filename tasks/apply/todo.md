@@ -613,3 +613,47 @@ tests/browser, run on main's actions.py: no `tab_opened`, the snapshot reads the
   followed tab its page closes is told as any closed tab), hard rule 4 (a switch acts on no page).
 - Open point: a tab a page opens by itself long after the act (an advert) is followed at the
   agent's next read as well; it is told, and `browser_tabs` select goes back.
+
+## A48: apply by itself from a combined score (issue #1021)
+
+Owner, 2026-12-14: "après une recherche, je veux que si le score global est au-dessus de 90, cela
+génère mes documents puis postule au job"; then "mets le seuil par défaut à 85". Branch
+`apply/A48-apply-from-score`. This changes CLAUDE.md hard rule 4: while the setting is on, a
+combined score at or above the person's threshold is the approval, as a Like is in Full auto.
+
+- Done: Settings, Applying, "Apply by itself from a combined score of" (`score_apply`,
+  `score_apply_from`, 0 to 100, 85 until the person picks one), off for every account
+  (`apply_settings.score_apply_since`, null; migration 0058, expand only).
+- Done: the trigger (`score_start.py`). `wake` is the one call of a search that ends
+  (`sweep.finish_done`), of a stored rating (`match._store`) and of a save of Settings that turns
+  the setting on or sets its threshold (`change_settings`): it marks the person due
+  (`score_due_at`) only while the setting is on. The apply tick (`score_start.tick`) takes the
+  open postings (found or shortlisted, no badge, no application ever) whose combined score as
+  the lists show it (`shown_score`, the blend; no reading, no start) reaches the threshold, the
+  highest first, at most 5 a tick for all persons; the person stays due until each was looked
+  at; nothing while the person's pause is on. A busy posting is skipped for that tick (the
+  person stays due); one whose start raises is logged with ids and skipped, so the rest of the
+  apply tick always runs; rules that cannot be read record nothing (the next wake looks again).
+- Done: each start, under a Like's locks: the refusals of a Like (never apply on the company, the
+  title or the posting's text, the same role under way), the right to work (J47), then the
+  documents it lacks asked as a click asks them (whatever "Write documents from" says), then
+  `service.start` in Full auto with a `score_started` event (score, threshold, documents, the
+  settings in force). `apply_score_starts` (one row per posting) is written in the same
+  transaction: `started` with the application, or the refusal's code; a `started` row is never
+  overwritten, and the kind of the item is read from its own `score_started` event
+  (`full_auto.by_score`), never from that row; a posting starts once by this path, and one a guard let pass by is looked at again only when its score changed.
+- Done: the decision writes `full_auto_score` (the gate, the submit lease, the hand backs and
+  A22's resend accept it for a Full auto item); every Full auto check stays, with the combined
+  score at the threshold in place of `min_fit` (`score_below`), the setting still on since
+  before the start (`score_apply_off`), and an e-mail application sent to the person
+  (`score_email`, hard rule 3). Full auto after a Like does not need to be on.
+- Done: Activity's trigger and the application's line: "Applied by itself: combined score 92,
+  your threshold 85." (`score_start.reason_of`, `ApplicationDetail.started_by`).
+- Tests: tests/apply/test_a48_score_start.py (eligibility, the hooks after a search and a
+  rating, once per posting, the documents before the application, the decision and the click
+  on the fake Ashby form with Full auto after a Like off, `score_below`, `score_apply_off`,
+  `score_email`, the wake of the switch and of a lowered threshold, an overlapping tick, a
+  posting that raises or is busy); web settings-page.test.tsx.
+- Planner defaults the owner may change: postings already rated above the threshold when the
+  setting is turned on, or when the threshold is lowered, start from the next apply tick; 5
+  starts a tick.
