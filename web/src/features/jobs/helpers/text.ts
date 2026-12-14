@@ -31,15 +31,6 @@ export function hostOf(url: string): string {
   }
 }
 
-/** Paragraphs of a posting: split on blank lines, single newlines kept inside a paragraph. */
-export function paragraphs(text: string): string[] {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .split(/\n[ \t]*\n+/)
-    .map((part) => part.replace(/^\n+|\n+$/g, ""))
-    .filter((part) => part.trim() !== "");
-}
-
 function show(value: unknown): string {
   if (value === null || value === undefined || value === "") return "none";
   if (typeof value === "string") return value;
