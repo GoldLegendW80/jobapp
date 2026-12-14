@@ -371,6 +371,65 @@ def _documents(
     return found
 
 
+@dataclass(frozen=True)
+class Started:
+    """A workflow run the app's own row says is under way, which may have no agent run yet."""
+
+    workflow: str
+    key: str
+    since: datetime
+    # A key of `workflows.TRIGGERS`, None when the row does not say.
+    trigger: str | None
+
+
+def started(db: Session, user_id: uuid.UUID, most: int) -> list[Started]:
+    """The caller's sweeps, ingestion runs and applications under way, at most `most` of each,
+    newest first (agents A16): a sweep searching websites with no agent, an application queued
+    before its apply agent starts (Apply myself left out), an ingestion run before its first
+    step's run."""
+    out: list[Started] = []
+    for row in db.execute(
+        sa.select(Sweep.id, Sweep.started_at, Sweep.trigger, Sweep.stats)
+        .where(Sweep.user_id == user_id, Sweep.status == SweepStatus.running)
+        .order_by(Sweep.started_at.desc())
+        .limit(most)
+    ).all():
+        scope = (row.stats or {}).get("search_scope")
+        by = scope.get("started_by") if isinstance(scope, dict) else None
+        said = (
+            "schedule"
+            if row.trigger == "schedule"
+            else "onboarding"
+            if by == "onboarding"
+            else "search"
+        )
+        out.append(Started("job_search", str(row.id), row.started_at, said))
+    for row in db.execute(
+        sa.select(IngestionRun.id, IngestionRun.created_at, IngestionRun.started_from)
+        .where(
+            IngestionRun.user_id == user_id,
+            IngestionRun.status.in_((IngestionStatus.running, IngestionStatus.paused)),
+        )
+        .order_by(IngestionRun.created_at.desc())
+        .limit(most)
+    ).all():
+        said = "onboarding_read" if row.started_from == "onboarding" else "read"
+        out.append(Started("fill_profile", str(row.id), row.created_at, said))
+    for row in db.execute(
+        sa.select(Application.id, Application.created_at)
+        .where(
+            Application.user_id == user_id,
+            Application.state.in_(_APPLICATION_RUNNING | _APPLICATION_WAITING),
+            # Apply myself waits on the person, never on the app.
+            Application.mode != Mode.manual,
+        )
+        .order_by(Application.created_at.desc())
+        .limit(most)
+    ).all():
+        out.append(Started("application", str(row.id), row.created_at, None))
+    return out
+
+
 def _application_status(state: State) -> str:
     if state in _APPLICATION_RUNNING:
         return "running"
