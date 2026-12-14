@@ -366,7 +366,7 @@ class Tab:
     # A35: that act with the capability submitted a form by itself (detect.submits_a_form).
     form_sent: bool = False
     # Two browsers at once (2026-11-06): the lease's slot (chromium.Slot), its own contexts and
-    # tabs; None with one browser, where the lease's context is the person's own (contexts[0]).
+    # tabs; None with one browser, the lease's context is the person's own (persisted_context).
     slot: Any = None
     # B29: the close of the discovery's tab this call's answer carries (`run`), else None.
     told: dict[str, Any] | None = None
@@ -375,7 +375,8 @@ class Tab:
         """The context the lease's tabs live in, when it is not a discovery's own."""
         if self.slot is not None:
             return await self.slot.home()
-        return self.browser.browser.contexts[0]
+        persisted = getattr(self.browser, "persisted_context", None)
+        return persisted if persisted is not None else self.browser.browser.contexts[0]
 
     @property
     def agent(self) -> bool:

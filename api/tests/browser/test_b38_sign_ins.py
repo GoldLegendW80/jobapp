@@ -182,3 +182,32 @@ def test_marks_hold_no_value_and_differ_from_one_chromium_to_the_next() -> None:
     assert list(first) == [("sid", DOMAIN, "/")]
     assert first != second
     assert b"e2e-value-9d2f" not in first[("sid", DOMAIN, "/")]
+
+
+class Shuffled(JarBrowser):
+    """Playwright 1.55's `Browser.contexts` is `list(set)`: the newest context may come first."""
+
+    @property
+    def contexts(self) -> list[Jar]:
+        return list(reversed(self._all))
+
+    @contexts.setter
+    def contexts(self, value: list[Jar]) -> None:
+        self._all = value
+
+
+def test_the_persisted_context_is_the_one_start_found_whatever_the_set_order() -> None:
+    async def go() -> None:
+        browser = chromium_of()
+        browser.browser = Shuffled([cookie("sid", "first")])
+        persisted = browser.browser.contexts[0]
+        browser._persisted = persisted  # what `start` keeps, when it is the only context
+        own = await browser.home("second", 1)
+        assert browser.browser.contexts[0] is own
+        assert await browser.home("first", 0) is persisted
+        assert browser.pages_of("first") == []
+        set_cookie(own, cookie("token", "set-in-slot-1"))
+        await browser.end_slot("second")
+        assert value(persisted, "token") == "set-in-slot-1"
+
+    run(go())

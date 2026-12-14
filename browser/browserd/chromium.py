@@ -446,6 +446,12 @@ class Chromium:
         # persisted context's when it was made: `end_slot` gives back only what it changed.
         self._copied: dict[str, tuple[dict[CookieKey, bytes], dict[CookieKey, bytes]]] = {}
         self._salt = secrets.token_bytes(16)
+        self._persisted: Any = None
+
+    @property
+    def persisted_context(self) -> Any:
+        """The person's own persisted context, as `start` found it."""
+        return self._persisted if self._persisted is not None else self.browser.contexts[0]
 
     @property
     def lease_dir(self) -> str:
@@ -491,7 +497,9 @@ class Chromium:
             )
             self.cdp = await self.browser.new_browser_cdp_session()
             self._memory_boundary("cdp_ready")
-            context = self.browser.contexts[0]
+            # The default context, the profile's: Playwright's `contexts` is a set, whose order
+            # changes once a slot or a signed out search makes another context (B38).
+            context = self._persisted = self.persisted_context
             context.on("page", self._on_page)
             if self.shared:
                 origin = self.request.slot
@@ -550,7 +558,7 @@ class Chromium:
             owners = [(lease_id, [home]) for lease_id, home in self._homes.items()]
             owners += list(self._extras.items())
             if self.persisted_by is not None:
-                owners.append((self.persisted_by, [self.browser.contexts[0]]))
+                owners.append((self.persisted_by, [self.persisted_context]))
             found = next((lid for lid, held in owners if any(c is context for c in held)), None)
         if found == self.lease_id:
             return self.request.purpose, self.request.slot
@@ -565,10 +573,10 @@ class Chromium:
         opened since it started, read and written by Playwright's own hidden page whose requests
         it answers itself (SPEC-browser "Two browsers at once" names what it leaves out)."""
         if lease_id == self.persisted_by:
-            return self.browser.contexts[0]
+            return self.persisted_context
         found = self._homes.get(lease_id)
         if found is None:
-            persisted = self.browser.contexts[0]
+            persisted = self.persisted_context
             try:
                 state = await asyncio.wait_for(persisted.storage_state(), c.NAVIGATION_S)
                 found = await self.browser.new_context(
@@ -601,7 +609,7 @@ class Chromium:
         """The tabs of that lease's own contexts, none of another slot's."""
         contexts = list(self._extras.get(lease_id, ()))
         if lease_id == self.persisted_by:
-            contexts.insert(0, self.browser.contexts[0])
+            contexts.insert(0, self.persisted_context)
         elif lease_id in self._homes:
             contexts.insert(0, self._homes[lease_id])
         return [page for context in contexts for page in context.pages]
@@ -651,12 +659,15 @@ class Chromium:
         persisted: list[Any] = []
         if lease_id == self.persisted_by:
             with contextlib.suppress(Exception):
-                persisted = list(self.browser.contexts[0].pages)
+                persisted = list(self.persisted_context.pages)
         await self._keep_a_window([*contexts, *([home] if home is not None else [])], persisted)
         copied = self._copied.pop(lease_id, ({}, {}))
         if home is not None:
-            with contextlib.suppress(Exception):
+            try:
                 await asyncio.wait_for(self._give_back(home, *copied), c.CLOSE_S)
+            except Exception as exc:
+                why = type(exc).__name__
+                log.warning("lease %s: cookies not given back: %s", lease_id[:8], why)
             contexts.append(home)
         for context in contexts:
             with contextlib.suppress(Exception):
@@ -673,7 +684,7 @@ class Chromium:
         """The cookies a joined lease's context set or changed go to the persisted context, the
         profile's, unless the persisted context changed that cookie too since the join: a copy
         the joined lease only kept never writes an older session over a newer one (B38)."""
-        persisted = self.browser.contexts[0]
+        persisted = self.persisted_context
         now = cookie_marks(await persisted.cookies(), self._salt)
         back = [
             cookie
@@ -698,7 +709,7 @@ class Chromium:
                 if not any(page is closing for closing in pages)
             ]
             if not kept:
-                await asyncio.wait_for(self.browser.contexts[0].new_page(), c.CLOSE_S)
+                await asyncio.wait_for(self.persisted_context.new_page(), c.CLOSE_S)
 
     def _memory_page(self, page: Any) -> None:
         with contextlib.suppress(Exception):
