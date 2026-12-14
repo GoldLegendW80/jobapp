@@ -402,8 +402,9 @@ def test_the_fit_rises_by_the_bonus_and_never_above_100() -> None:
     # The competencies and gaps the card shows never change with the bonus.
     assert (raised.competencies, raised.gaps) == (base.competencies, base.gaps)
     top = make_skills(adjacent=[], none=[], years_experience=None)
-    assert scoring.score(text, top, title="Senior Engineer").fit == 100
-    assert scoring.score(text, top, title="Senior Engineer", search=wanted).fit == 100
+    # The engine's ratio at 100 (jobs J49: `prior=0`): the bonus never takes it above.
+    assert scoring.score(text, top, title="Senior Engineer", prior=0).fit == 100
+    assert scoring.score(text, top, title="Senior Engineer", search=wanted, prior=0).fit == 100
 
 
 def test_a_gated_posting_below_zero_stays_at_zero() -> None:

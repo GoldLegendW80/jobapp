@@ -257,13 +257,14 @@ describe("why it fits", () => {
     });
     const panel = await why();
     const bars = await within(panel).findAllByRole("progressbar");
+    // Jobs J49: the blend first, then the keyword fit.
     expect(bars.map((bar) => bar.getAttribute("aria-valuetext"))).toEqual([
-      "89",
       "83",
+      "89",
       "74",
       "88",
     ]);
-    for (const name of ["Fit", "Blend", "Career", "Culture"])
+    for (const name of ["Blend", "Keyword fit", "Career", "Culture"])
       expect(within(panel).getByRole("progressbar", { name })).toBeVisible();
     expect(panel).toHaveTextContent("Good");
     expect(panel).toHaveTextContent("Strong");

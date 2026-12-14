@@ -28,9 +28,9 @@ export const Default: Story = {
   ),
 };
 
-/** The best fits first. */
+/** The best matches first: the blend when a posting is rated, else the fit. */
 export const BestFit: Story = {
-  name: "Best fit first",
+  name: "Best match first",
   render: () => (
     <WithFilters initial={{ ...EMPTY_FILTERS, sort: "fit" }}>
       {(props) => <SortField {...props} />}
