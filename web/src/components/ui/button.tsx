@@ -23,14 +23,14 @@ const buttonVariants = cva(
       },
       size: {
         default:
-          "h-10 px-5 has-[>svg]:px-4 sm:h-9 sm:px-4 sm:has-[>svg]:px-3.5",
+          "h-(--control-h) px-(--control-px) has-[>svg]:px-(--control-px-icon)",
         xs: "h-6 gap-1 px-2.5 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-8 gap-1.5 px-3.5 has-[>svg]:px-3",
-        lg: "h-11 px-6 has-[>svg]:px-5 sm:h-10 sm:px-5 sm:has-[>svg]:px-4",
-        icon: "size-10 sm:size-9",
+        lg: "h-(--control-lg-h) px-(--control-lg-px) has-[>svg]:px-(--control-lg-px-icon)",
+        icon: "size-(--control-h)",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
-        "icon-lg": "size-11 sm:size-10",
+        "icon-lg": "size-(--control-lg-h)",
       },
     },
     defaultVariants: {

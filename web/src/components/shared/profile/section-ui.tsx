@@ -367,7 +367,7 @@ export function Group({
 }) {
   return (
     <section>
-      <Card className="gap-4 py-4 sm:py-4">
+      <Card className="gap-4 py-4">
         {/* On a phone the action goes under the description, which keeps the full width. */}
         <CardHeader className="gap-1 px-4 max-sm:has-data-[slot=card-action]:grid-cols-1 sm:px-6">
           <CardTitle className="text-base">

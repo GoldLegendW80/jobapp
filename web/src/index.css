@@ -152,6 +152,27 @@
   }
 }
 
+/* Control density: 40 px (44 large) on a phone, 36 px (40 large) from sm. Variables, not sm: classes,
+   so a call site's h-*, size-* or px-* replaces them in cn() at every width. */
+:root {
+  --control-h: 2.5rem;
+  --control-px: 1.25rem;
+  --control-px-icon: 1rem;
+  --control-lg-h: 2.75rem;
+  --control-lg-px: 1.5rem;
+  --control-lg-px-icon: 1.25rem;
+  --field-px: 0.875rem;
+  @variant sm {
+    --control-h: 2.25rem;
+    --control-px: 1rem;
+    --control-px-icon: 0.875rem;
+    --control-lg-h: 2.5rem;
+    --control-lg-px: 1.25rem;
+    --control-lg-px-icon: 1rem;
+    --field-px: 0.75rem;
+  }
+}
+
 @theme {
   --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
 
