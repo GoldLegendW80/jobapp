@@ -15,7 +15,6 @@ import {
   checkLine,
   isWaiting,
   leftLine,
-  needsPostingPage,
   QUEUE_POLL_MS,
   QUEUE_WAIT_POLL_MS,
   queuePoll,
@@ -34,7 +33,6 @@ it("keeps an ended manual session waiting for explicit resolution on the posting
   expect(isWaiting(item)).toBe(true);
   expect(canCancel(item)).toBe(false);
   expect(canReject(item)).toBe(false);
-  expect(needsPostingPage(item)).toBe(true);
 });
 
 describe("the line of a document and its check", () => {
@@ -181,25 +179,24 @@ describe("the actions of each state", () => {
   // A24 (owner, 2026-11-26): Cancel at any moment before an end; "It was not sent" after a
   // send the app could not confirm.
   it.each([
-    ["ready", true, true, true, false, false],
-    ["needs_person", true, true, true, false, true],
-    ["refused_by_site", true, false, true, false, true],
-    ["submit_unknown", true, false, false, true, true],
-    ["queued", false, false, true, false, false],
-    ["filling", false, false, true, false, false],
-    ["approved", false, false, true, false, false],
-    ["held", false, false, true, false, false],
-    ["submitting", false, false, true, false, false],
-    ["submitted", false, false, false, false, false],
-    ["cancelled", false, false, false, false, false],
-    ["a_state_from_later", false, false, false, false, false],
-  ] as const)("%s", (state, waiting, reject, cancel, notSent, page) => {
+    ["ready", true, true, true, false],
+    ["needs_person", true, true, true, false],
+    ["refused_by_site", true, false, true, false],
+    ["submit_unknown", true, false, false, true],
+    ["queued", false, false, true, false],
+    ["filling", false, false, true, false],
+    ["approved", false, false, true, false],
+    ["held", false, false, true, false],
+    ["submitting", false, false, true, false],
+    ["submitted", false, false, false, false],
+    ["cancelled", false, false, false, false],
+    ["a_state_from_later", false, false, false, false],
+  ] as const)("%s", (state, waiting, reject, cancel, notSent) => {
     const item = queueItem(1, state);
     expect(isWaiting(item)).toBe(waiting);
     expect(canReject(item)).toBe(reject);
     expect(canCancel(item)).toBe(cancel);
     expect(canSayNotSent(item)).toBe(notSent);
-    expect(needsPostingPage(item)).toBe(page);
   });
 
   it.each(["full_auto", "direct", "review"])(

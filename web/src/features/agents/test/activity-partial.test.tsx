@@ -133,6 +133,13 @@ describe("a run done with a problem (agents A14)", () => {
       "href",
       `/jobs/${encodeURIComponent(FAILED_RUN.subject?.job_id ?? "")}`,
     );
+    // About is text while the reason card names the posting: one link to it on the page.
+    const posting = `/jobs/${encodeURIComponent(FAILED_RUN.subject?.job_id ?? "")}`;
+    expect(
+      screen
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("href") === posting),
+    ).toHaveLength(1);
     const summary = screen.getByText("Triggered by");
     expect(
       why.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING,

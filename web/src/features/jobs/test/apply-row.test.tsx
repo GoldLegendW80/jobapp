@@ -167,19 +167,16 @@ describe("Apply on a row of the Jobs list", () => {
         name: "Close",
       }),
     );
-    // Still on the list: the row now says it is under way and links to it.
-    const link = await within(rowOf("Robotics Engineer")).findByRole(
-      "link",
-      { name: /^Applying/ },
-      WAIT,
-    );
-    expect(link).toHaveAttribute("href", `/jobs/${JOB}`);
-    expect(screen.getByRole("list", { name: "Postings" })).toBeVisible();
+    // Still on the list: the row now says it is under way, as text; the row itself opens it.
     expect(
-      within(rowOf("Robotics Engineer")).getByRole("link", {
-        name: "Robotics Engineer",
+      await within(rowOf("Robotics Engineer")).findByText("Applying", {}, WAIT),
+    ).toBeVisible();
+    expect(
+      within(rowOf("Robotics Engineer")).queryByRole("link", {
+        name: /^Applying/,
       }),
-    ).toHaveAttribute("href", `/jobs/${JOB}`);
+    ).toBeNull();
+    expect(screen.getByRole("list", { name: "Postings" })).toBeVisible();
   });
 
   it("is not offered while an application is under way, and is again once it ended", async () => {
@@ -195,9 +192,9 @@ describe("Apply on a row of the Jobs list", () => {
       makeJob(2, { title: "Field Engineer" }),
     ]);
     expect(
-      await within(rowOf("Robotics Engineer")).findByRole(
-        "link",
-        { name: /^Waiting for you/ },
+      await within(rowOf("Robotics Engineer")).findByText(
+        "Waiting for you",
+        {},
         WAIT,
       ),
     ).toBeVisible();
@@ -271,7 +268,9 @@ describe("Apply on a row of the Jobs list", () => {
         url: "https://www.linkedin.com/jobs/view/123456/",
       }),
     ]);
-    await screen.findByRole("link", { name: "Robotics Engineer" });
+    await within(
+      await screen.findByRole("list", { name: "Postings" }),
+    ).findByText("Robotics Engineer");
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(
       within(rowOf("Robotics Engineer")).queryByRole("button", {

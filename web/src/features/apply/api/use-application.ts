@@ -28,13 +28,29 @@ import {
   reviewReason,
 } from "../helpers/apply-state";
 import { isAsk, showsAsk } from "../helpers/agent-wait";
-import { submitLeaseOf } from "../helpers/apply-section-rules";
+import {
+  documentsWaitLink,
+  submitLeaseOf,
+} from "../helpers/apply-section-rules";
 import { serverOffset } from "../helpers/full-auto-state";
 import { ON_PAGE, waitOf } from "../helpers/needs-person-state";
 
 /** A failed refresh keeps the section on screen after this many tries. */
 const POLL_RETRIES = 2;
 const POLL_RETRY_MS = 1000;
+
+/**
+ * The link the Apply section's status shows for what the application's documents wait for, read
+ * from that section's own query without a request of its own, so the page links it once.
+ */
+export function useDocumentsWaitLink(postingId: string) {
+  const latest = useQuery({
+    queryKey: applicationsKey(postingId),
+    queryFn: ({ signal }) => latestApplication(postingId, signal),
+    enabled: false,
+  });
+  return documentsWaitLink(latest.data ?? null);
+}
 
 /** The detail read says this application is Review first's apply agent's (A20). */
 function reviewAgentOf(queryClient: QueryClient, applicationId: string) {

@@ -59,9 +59,13 @@ describe("a posting in the jobs list", () => {
     expect(
       card!.querySelector("[data-slot=avatar-fallback]"),
     ).toHaveTextContent(/^L$/);
+    expect(within(card!).getByText("Senior data engineer")).toHaveClass(
+      "font-semibold",
+    );
+    // Open beside the list: the pane's Open full page is its one link to its page.
     expect(
-      within(card!).getByRole("link", { name: "Senior data engineer" }),
-    ).toHaveClass("font-semibold");
+      within(card!).queryByRole("link", { name: "Senior data engineer" }),
+    ).toBeNull();
     expect(within(card!).getByText("lumen Freight")).toBeInTheDocument();
     expect(
       within(card!).getByText("Lyon, France, Hybrid, Permanent"),

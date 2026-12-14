@@ -141,10 +141,16 @@ describe("the page of one CV", () => {
     expect(
       await screen.findByRole("heading", { name: "This CV does not exist" }),
     ).toBeVisible();
-    expect(screen.getByRole("link", { name: "All my CVs" })).toHaveAttribute(
-      "href",
-      "/profile#your-cv",
-    );
+    // The breadcrumb is the way back, the empty state has no second one.
+    expect(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole(
+        "link",
+        { name: "Profile" },
+      ),
+    ).toHaveAttribute("href", "/profile#your-cv");
+    expect(
+      screen.queryByRole("link", { name: "All my CVs" }),
+    ).not.toBeInTheDocument();
   });
 
   it("deletes the CV it shows from More actions and goes back to the list", async () => {

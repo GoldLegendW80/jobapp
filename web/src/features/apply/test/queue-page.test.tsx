@@ -430,7 +430,13 @@ describe("the review queue page", () => {
     expect(
       within(second).queryByRole("button", { name: "Approve and submit" }),
     ).toBeNull();
-    within(second).getByRole("link", { name: "Open the posting" });
+    // The title opens the posting, no second button to it.
+    expect(
+      within(second).getAllByRole("link", { name: "Robotics Engineer 2" }),
+    ).toHaveLength(1);
+    expect(
+      within(second).queryByRole("link", { name: "Open the posting" }),
+    ).toBeNull();
     await user.click(within(second).getByRole("button", { name: "Reject" }));
     dialog = await screen.findByRole("alertdialog");
     expect(
@@ -665,7 +671,13 @@ describe("the review queue page", () => {
       name: /Robotics Engineer 1/,
     });
     expect(unknown).toHaveTextContent("We could not confirm this application.");
-    within(unknown).getByRole("link", { name: "Open the posting" });
+    // The title opens the posting, no second button to it.
+    expect(
+      within(unknown).getAllByRole("link", { name: "Robotics Engineer 1" }),
+    ).toHaveLength(1);
+    expect(
+      within(unknown).queryByRole("link", { name: "Open the posting" }),
+    ).toBeNull();
 
     // "Not yet" sends nothing.
     await user.click(
@@ -729,7 +741,13 @@ describe("the review queue page", () => {
     expect(
       within(refused).queryByRole("button", { name: "It was sent" }),
     ).toBeNull();
-    within(refused).getByRole("link", { name: "Open the posting" });
+    // The title opens the posting, no second button to it.
+    expect(
+      within(refused).getAllByRole("link", { name: "Robotics Engineer 1" }),
+    ).toHaveLength(1);
+    expect(
+      within(refused).queryByRole("link", { name: "Open the posting" }),
+    ).toBeNull();
     await user.click(
       within(refused).getByRole("button", { name: "Try again" }),
     );

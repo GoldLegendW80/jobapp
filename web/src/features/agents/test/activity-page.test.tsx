@@ -411,6 +411,13 @@ describe("a workflow run's page", () => {
     expect(
       await screen.findByText("This run no longer exists"),
     ).toBeInTheDocument();
+    // The breadcrumb is the way back to Activity, the empty state has no second one.
+    expect(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" }))
+        .getAllByRole("link", { name: "Activity" })
+        .map((link) => link.getAttribute("href")),
+    ).toContain("/activity");
+    expect(screen.queryByRole("link", { name: "All workflows" })).toBeNull();
   });
 });
 

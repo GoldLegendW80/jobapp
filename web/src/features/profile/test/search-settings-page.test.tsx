@@ -45,14 +45,18 @@ describe("Settings, Search", () => {
     expect(document.title).toBe("Application settings · jobapp");
   });
 
-  it("is what the user menu's Settings opens first", async () => {
+  it("is what the sidebar's Settings opens first", async () => {
     fakeSession(member);
     fakeProfile();
     const user = userEvent.setup();
     const { location } = renderApp("/profile?tab=identity");
     await screen.findByRole("heading", { level: 1, name: "Profile" });
-    await user.click(screen.getByRole("button", { name: /^Account menu/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Settings" }));
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Main" })).getByRole(
+        "link",
+        { name: "Settings" },
+      ),
+    );
     await waitFor(() => {
       expect(location()).toBe("/settings/search");
     });

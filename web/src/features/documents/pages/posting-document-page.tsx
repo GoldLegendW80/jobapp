@@ -1,5 +1,5 @@
 import { FileText } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
@@ -7,7 +7,6 @@ import { LoadingCard } from "@/components/blocks/loading-card";
 import { NotFoundPage } from "@/components/blocks/not-found-page";
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
-import { Button } from "@/components/ui/button";
 import { useJob } from "@/features/jobs/api/use-job";
 import { isApiError } from "@/lib/api";
 import { useTitle } from "@/hooks/use-title";
@@ -79,11 +78,6 @@ export function PostingDocumentPage() {
           icon={FileText}
           title={`The ${known === "cv" ? "CV" : "letter"} of this posting has not been written yet`}
           description="Write it from the posting page."
-          actions={
-            <Button asChild variant="outline">
-              <Link to={`/jobs/${id}`}>Open the posting</Link>
-            </Button>
-          }
         />
       )}
     </Page>

@@ -528,7 +528,10 @@ test("unsaved changes: another tab of the profile or another page asks first", a
     "Not saved yet",
   );
 
-  await page.getByRole("link", { name: "jobapp" }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Overview" })
+    .click();
   await expect(guard).toBeVisible();
   await shots(page, "unsaved-guard", false);
   await guard.getByRole("button", { name: "Keep editing" }).click();
@@ -550,7 +553,10 @@ test("unsaved changes: another tab of the profile or another page asks first", a
   await closing.close({ runBeforeUnload: true });
   expect(await asked).toBe("beforeunload");
 
-  await page.getByRole("link", { name: "jobapp" }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Overview" })
+    .click();
   await guard.getByRole("button", { name: "Discard changes" }).click();
   await expect(page).toHaveURL(/\/overview$/);
   await page.goto("/profile/contact");

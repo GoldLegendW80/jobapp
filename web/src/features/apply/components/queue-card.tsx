@@ -156,12 +156,17 @@ export function QueueCard({
               data-queue-card-title
               className="leading-snug outline-none"
             >
-              <Link
-                to={`/jobs/${item.posting_id}`}
-                className="rounded-sm underline-offset-4 hover:underline"
-              >
-                {item.title}
-              </Link>
+              {/* The button "Check what the assistant filled" opens the posting then. */}
+              {item.state === "ready" && agentList ? (
+                item.title
+              ) : (
+                <Link
+                  to={`/jobs/${item.posting_id}`}
+                  className="rounded-sm underline-offset-4 hover:underline"
+                >
+                  {item.title}
+                </Link>
+              )}
             </h3>
           </CardTitle>
           <CardDescription>{item.company}</CardDescription>

@@ -121,6 +121,24 @@ describe("completing a profile on a site, in words", () => {
     );
   });
 
+  it("has the breadcrumb as its one way back to Account when the request is gone", async () => {
+    show(FREE);
+    server.use(
+      http.get("*/api/site-profiles/:id", () =>
+        HttpResponse.json({ detail: "Not found." }, { status: 404 }),
+      ),
+    );
+    expect(
+      await screen.findByText("This request no longer exists"),
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole("link", { name: "Account" })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["/account"]);
+    expect(screen.queryByRole("link", { name: "Back to Account" })).toBeNull();
+  });
+
   it("names the Stop button by what it stops", async () => {
     const { state } = show(FREE);
     state.run = { ...fixture(), state: "ready" };

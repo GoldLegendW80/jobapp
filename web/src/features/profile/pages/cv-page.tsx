@@ -1,5 +1,5 @@
-import { ArrowLeft, FileX } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { FileX } from "lucide-react";
+import { useParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
@@ -7,7 +7,6 @@ import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { StatusPill } from "@/components/blocks/status-pill";
 import { DocumentView } from "@/components/shared/documents/document-view";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBaseCvs } from "@/features/documents/api/use-base-cvs";
 import { SOURCE_LABELS } from "@/features/documents/helpers/labels";
@@ -58,14 +57,6 @@ export function CvPage() {
           icon={FileX}
           title={<h2>This CV does not exist</h2>}
           description="It may have been deleted in another tab."
-          actions={
-            <Button asChild variant="outline">
-              <Link to={CVS_PATH}>
-                <ArrowLeft aria-hidden="true" />
-                All my CVs
-              </Link>
-            </Button>
-          }
         />
       </Page>
     );

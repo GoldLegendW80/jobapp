@@ -17,10 +17,12 @@ describe("App shell", () => {
         name: /^Account menu/,
       }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "jobapp" })).toHaveAttribute(
-      "href",
-      "/overview",
-    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Main" })).getByRole(
+        "link",
+        { name: "Overview" },
+      ),
+    ).toHaveAttribute("href", "/overview");
   });
 
   it("sends / to the Overview, the home page", async () => {

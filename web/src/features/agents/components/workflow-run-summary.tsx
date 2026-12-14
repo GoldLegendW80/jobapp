@@ -51,7 +51,8 @@ export function WorkflowRunSummary({
           <Fact label={costLabel(kind)}>{formatCost(run.cost_usd)}</Fact>
           {run.subject ? (
             <Fact label="About" className="col-span-2 @3xl:col-span-6">
-              {run.subject.job_id ? (
+              {/* With a reason, RunReason's Open the posting leads there. */}
+              {run.subject.job_id && !run.reason ? (
                 <Link
                   to={`/jobs/${encodeURIComponent(run.subject.job_id)}`}
                   className="underline-offset-4 hover:underline"

@@ -17,17 +17,17 @@ import { useAuth } from "@/features/auth/helpers/auth-context";
 import { initials } from "./initials";
 
 /**
- * The account menu at the right of the header: Profile on a phone (a wide screen has it in the
- * sidebar), Settings (its tabs hold the account and, for an admin, Admin), and Sign out. Activity
- * is in the main navigation.
+ * The account menu at the right of the header: who is signed in, and Sign out. On a phone, Profile
+ * and Settings too (Settings' tabs hold the account and, for an admin, Admin): a wide screen has
+ * them in its sidebar, and one destination has one link on screen.
  */
 export function UserMenu({
   user,
-  profileLink = false,
+  navigation = false,
 }: {
   user: User;
-  /** Show Profile here: the phone's tab bar has no room for it. */
-  profileLink?: boolean;
+  /** Show Profile and Settings here: the phone has no sidebar, and its tab bar no room for them. */
+  navigation?: boolean;
 }) {
   const { signOut, signingOut } = useAuth();
   const label = user.name || user.email;
@@ -60,21 +60,23 @@ export function UserMenu({
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {profileLink ? (
-          <DropdownMenuItem asChild>
-            <Link to="/profile">
-              <IdCard aria-hidden="true" />
-              Profile
-            </Link>
-          </DropdownMenuItem>
+        {navigation ? (
+          <>
+            <DropdownMenuItem asChild>
+              <Link to="/profile">
+                <IdCard aria-hidden="true" />
+                Profile
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/settings">
+                <Settings aria-hidden="true" />
+                Settings
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
         ) : null}
-        <DropdownMenuItem asChild>
-          <Link to="/settings">
-            <Settings aria-hidden="true" />
-            Settings
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
         <DropdownMenuItem
           disabled={signingOut}
           onSelect={() => {

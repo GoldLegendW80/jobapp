@@ -114,6 +114,16 @@ Every signed-in page has one structure (Storybook: Patterns, Page structure):
 - **Actions:** one primary per header and per section, first; two others at most beside it, the
   rest in a menu. Secondary actions are `outline` buttons; `ghost` is for icon buttons and dense
   rows, `link` for a link inside a sentence.
+- **One link per destination** (owner, 2026-12-14): two links, buttons or menu entries on screen
+  at the same time never open the same page or do the same thing. Keep the one easiest to find: a
+  sidebar entry before a menu entry, a whole clickable card or row (or its title) before an inner
+  Open button, the header's breadcrumb before an empty state's way back, a tab before a link to
+  it. A link and an action that do different things are not two. The account menu holds what the
+  sidebar holds only below `sm`, where the sidebar is hidden. The main navigation (sidebar, phone
+  tab bar) is the frame: a page may still lead to another area from a sentence or an empty state.
+  Awaiting the owner's confirmation: a page's breadcrumb and key figures may also name an area
+  that has a sidebar entry (an item page's trail up to its list, the Overview's key figures to
+  Jobs and Applications).
 - **Item pages:** `PageBody lead` holds what the person must reach first (Your application on a
   posting): it opens the rail on a wide screen and comes before the main column on a phone. Facts
   about the item (dates, figures) are `Facts` of `Fact`s.

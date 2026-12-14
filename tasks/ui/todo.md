@@ -474,6 +474,34 @@ look). Navigation and placement only: no setting removed or changed in meaning, 
 - Words: the tab Applications is now Applying, as the sidebar named it, and the sentences that
   name it say "Settings, Applying" (api/app/apply/caps.py, features/apply/helpers/apply-state.ts).
 
+## UI15: never two links that open the same thing
+
+Issue #1011. Depends on: UI13 (#1009), merged. Branch `ui/UI15-no-duplicate-links`. The owner's
+words, 2026-12-14: "jamais 2 liens qui ouvrent la même chose, garde en qu'un sur les deux". The
+rule is in docs/decisions.md (UI: the new look) and web/ARCHITECTURE.md (How a page is built). What
+is shown changes, not sizes.
+
+- The frame: the account menu holds Profile and Settings on a phone only (the sidebar holds them
+  from `sm`); the app's mark is no link in the signed in frame, Overview in the navigation is the
+  way home (the pages before sign in keep their mark's link home).
+- The breadcrumb is the way up: an empty state or a "no longer exists" state under it has no
+  button to the same page (a run, an agent, a CV, a posting's document, the completion of a
+  profile on a site, Insights).
+- Cards: a queue card's title opens the posting, so it has no "Open the posting" button; while it
+  offers "Check what the assistant filled and confirm", that button opens the posting and the
+  title is text. A Jobs list row with an application under way says where it stands, as text: the
+  row opens the posting. The posting open beside the list (from 1024 px) has its title as text:
+  the pane's Open full page leads there. A best match under way says so in a pill beside Open.
+- The Overview: the key figures lead to the Jobs list (open to apply) and to Applications; the
+  cards under them have no See all to the same lists, a line says how many more there are. Find
+  jobs is the empty Searches card's; the empty Best matches card has no second one.
+- A run's page: with a reason, the reason's Open the posting leads to the posting and the
+  summary's About is text. Settings, Applying names the Search tab instead of linking to it.
+- A posting's wait links: while documents wait, each destination is linked once on the page. The
+  application's status keeps "Open your account" when it shows, else the CV row does; the letter
+  row never repeats a link the CV row shows (it keeps its sentence); the no experience line's
+  "Open your CVs" wins over the rows', else the CV row shows it.
+
 ## UI14: a denser app, less scrolling
 
 Issue #1005. Depends on: none. Branch `ui/UI14-denser`. The owner's words, 2026-12-14: "il y a

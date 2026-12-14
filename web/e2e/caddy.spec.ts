@@ -124,7 +124,7 @@ test('the app loads through Caddy and shows "Server reachable"', async ({
   expect(response?.headers()["x-frame-options"]).toBe("DENY");
   expect((await health).status()).toBe(200);
   expect((await health).headers()["via"]).toContain("Caddy");
-  await expect(page.getByRole("link", { name: "jobapp" })).toBeVisible();
+  await expect(page.getByText("jobapp", { exact: true }).first()).toBeVisible();
   await expect(status(page)).toContainText("Server reachable");
   await shot(page, "1-api-ok");
   expect(errors).toEqual([]);
@@ -201,7 +201,7 @@ test("a deep link loads and survives a reload", async ({ page }) => {
   ).toBeVisible();
   const reloaded = await page.reload();
   expect(reloaded?.status()).toBe(200);
-  await expect(page.getByRole("link", { name: "jobapp" })).toBeVisible();
+  await expect(page.getByText("jobapp", { exact: true }).first()).toBeVisible();
   await expect(
     page.getByRole("heading", { level: 1, name: "Page not found" }),
   ).toBeVisible();

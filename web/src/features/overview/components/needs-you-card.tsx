@@ -46,13 +46,6 @@ export function NeedsYouCard({ now }: { now: number }) {
     <TitledCard
       title="What needs you"
       description="Answer these first: nothing moves on them until you do."
-      action={
-        waiting.length > ROWS ? (
-          <Button asChild variant="outline">
-            <Link to="/applications">All {waiting.length} in Applications</Link>
-          </Button>
-        ) : null
-      }
     >
       {queue.isError ? (
         <LoadError query={queue}>
@@ -78,6 +71,11 @@ export function NeedsYouCard({ now }: { now: number }) {
             {waiting.slice(0, ROWS).map((item) => (
               <WaitingRow key={item.id} item={item} />
             ))}
+            {waiting.length > ROWS ? (
+              <li className="py-3 text-sm text-muted-foreground">
+                And {waiting.length - ROWS} more in Applications.
+              </li>
+            ) : null}
             {failed.slice(0, ROWS).map((run) => (
               <Row
                 key={run.id}

@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
 import { ProgressBar } from "@/components/blocks/progress-bar";
+import { StatusPill } from "@/components/blocks/status-pill";
 import { TitledCard } from "@/components/blocks/titled-card";
 import {
   BulkApplyDialog,
@@ -18,13 +19,14 @@ import { useJobs } from "@/features/jobs/api/use-jobs";
 import { listQuery } from "@/features/jobs/api/jobs-api";
 import { shownScore } from "@/features/jobs/helpers/score";
 
-import { bestByBlend, jobsLink, OPEN_FILTERS } from "../helpers/overview";
+import { bestByBlend, OPEN_FILTERS } from "../helpers/overview";
 
 /**
  * The best matches to apply to: of the open postings that match best (the hundred the Jobs
  * list's first page holds, in its "Best match" order), those with the best score shown: the blend
  * of fit, career and culture, or the fit of an unrated one. Each opens its posting, or applies
- * through the Jobs list's own confirmation (`BulkApplyDialog`).
+ * through the Jobs list's own confirmation (`BulkApplyDialog`). All the open postings are the key
+ * figure Open to apply, above it.
  */
 export function BestMatchesCard() {
   const jobs = useJobs(listQuery(OPEN_FILTERS));
@@ -34,11 +36,6 @@ export function BestMatchesCard() {
     <TitledCard
       title="Best matches"
       description="Ranked by blend of fit, career and culture, or by fit until rated, among your 100 best matched open postings."
-      action={
-        <Button asChild variant="outline">
-          <Link to={jobsLink(OPEN_FILTERS)}>See all</Link>
-        </Button>
-      }
     >
       {jobs.isError ? (
         <LoadError query={jobs}>Your postings could not be read.</LoadError>
@@ -57,11 +54,6 @@ export function BestMatchesCard() {
           icon={Sparkles}
           title="No match to apply to yet"
           description="Postings show here once a search finds them and the app scores their fit."
-          actions={
-            <Button asChild>
-              <Link to="/jobs?find=1">Find jobs</Link>
-            </Button>
-          }
         />
       ) : null}
       {best.length ? (
@@ -136,14 +128,8 @@ function MatchApply({
   const offer = useApplyOffer(job);
   if (offer.kind === "under-way") {
     return (
-      <Button asChild variant="ghost">
-        <Link to={`/jobs/${job.id}`}>
-          Application under way
-          <span className="sr-only">
-            : {job.title} at {job.company}
-          </span>
-        </Link>
-      </Button>
+      // Open, beside it, leads to the posting and its application.
+      <StatusPill className="self-center">Application under way</StatusPill>
     );
   }
   if (offer.kind === "hidden") return null;

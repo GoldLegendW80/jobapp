@@ -782,9 +782,16 @@ describe("an agent's page", () => {
     expect(
       await screen.findByText("No agent has this name"),
     ).toBeInTheDocument();
+    // The breadcrumb is the way back, the empty state has no second one.
     expect(
-      screen.getByRole("link", { name: "See all agents" }),
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole(
+        "link",
+        { name: "Agents" },
+      ),
     ).toHaveAttribute("href", "/admin/agents");
+    expect(
+      screen.queryByRole("link", { name: "See all agents" }),
+    ).not.toBeInTheDocument();
   });
 });
 

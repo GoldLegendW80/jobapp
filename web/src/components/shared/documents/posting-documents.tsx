@@ -7,6 +7,7 @@ import { Section } from "@/components/blocks/section";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { useDocumentsWaitLink } from "@/features/apply/api/use-application";
 import { useProfile } from "@/features/profile/api/use-profile";
 import { type JobDetail } from "@/features/jobs/api/jobs-api";
 import { isListed, LISTED_WAITS } from "@/features/jobs/helpers/listed-words";
@@ -25,6 +26,7 @@ import {
   documentOf,
   isBusy,
   LETTER_FOLLOW_MS,
+  shownWaitLinks,
 } from "@/features/documents/helpers/posting-documents-state";
 
 /**
@@ -94,6 +96,18 @@ export function PostingDocumentsSection({ job }: { job: JobDetail }) {
         documentOf(documents.data, kind),
         kind === "letter" && letterFollows,
       ).tag === "empty",
+  );
+
+  // One link per destination: the application's status above owns /account, the no experience
+  // line owns the CVs, and the CV row owns what the letter row would repeat.
+  const statusLink = useDocumentsWaitLink(job.id);
+  const waitLinks = shownWaitLinks(
+    cardState(documentOf(documents.data, "cv")),
+    cardState(documentOf(documents.data, "letter"), letterFollows),
+    [
+      ...(statusLink ? [statusLink.to] : []),
+      ...(noExperience ? ["/profile#your-cv"] : []),
+    ],
   );
 
   // Jobs J31: no CV or letter for a posting seen only in a list until its text is read.
@@ -168,6 +182,7 @@ export function PostingDocumentsSection({ job }: { job: JobDetail }) {
                   letterWritten={letterWritten}
                   afterPanel={kind === "letter" && letterFollows}
                   held={listed}
+                  showWaitLink={waitLinks[kind]}
                 />
               ))}
             </div>

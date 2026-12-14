@@ -1,6 +1,5 @@
 import { CircleAlert } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router";
 import { toast } from "sonner";
 
 import { LoadError } from "@/components/blocks/load-error";
@@ -205,11 +204,8 @@ function ThresholdsSection({ settings }: { settings: ApplySettings }) {
           <Score value={settings.show_postings_from} />
           <p className="text-sm text-muted-foreground">
             Discover shows postings from this fit score; the Jobs list shows
-            every posting. You set it in Settings, Search, as Minimum fit.
+            every posting. You set it in the Search tab, as Minimum fit.
           </p>
-          <ThresholdLink to="/settings/search">
-            Open Settings, Search
-          </ThresholdLink>
         </Threshold>
         <MinFit settings={settings} />
       </div>
@@ -240,17 +236,6 @@ function Score({ value }: { value: number | null }) {
     <p className="text-2xl font-medium tracking-tight tabular-nums">
       {value ?? "Not set"}
     </p>
-  );
-}
-
-function ThresholdLink({ to, children }: { to: string; children: string }) {
-  return (
-    <Link
-      to={to}
-      className="w-fit text-sm font-medium underline underline-offset-4"
-    >
-      {children}
-    </Link>
   );
 }
 

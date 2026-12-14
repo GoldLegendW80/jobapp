@@ -99,7 +99,9 @@ test.describe("API status in the footer", () => {
       json(route, 200, { status: "ok" }),
     );
     await page.goto("/");
-    await expect(page.getByRole("link", { name: "jobapp" })).toBeVisible();
+    await expect(
+      page.getByText("jobapp", { exact: true }).first(),
+    ).toBeVisible();
     await expect(status(page)).toContainText("Server reachable");
     await expect(retry(page)).toBeEnabled();
     expect(calls.count).toBe(1);

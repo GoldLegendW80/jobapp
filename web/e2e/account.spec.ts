@@ -92,10 +92,12 @@ test("the admin is signed in on two browsers", async () => {
   expect(hereErrors).toEqual([]);
 });
 
-test("the user menu opens Settings, whose Account tab is the account page", async () => {
+test("the sidebar opens Settings, whose Account tab is the account page", async () => {
   await here.goto("/");
-  await menuButton(here, NAME).click();
-  await here.getByRole("menuitem", { name: "Settings" }).click();
+  await here
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Settings" })
+    .click();
   await here.getByRole("tab", { name: "Account" }).click();
   await expect(here).toHaveURL(/\/settings\/account$/);
   await expect(
