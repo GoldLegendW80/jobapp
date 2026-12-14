@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   ACTIVITY_COUNT_POLL_MS,
+  ACTIVITY_IDLE_POLL_MS,
   ACTIVITY_POLL_MS,
   ACTIVE_FLOW_STATUSES,
   activityCountKey,
@@ -23,7 +24,10 @@ export function useWorkflows() {
   });
 }
 
-/** The person's workflow runs, newest first, read again while one is under way. */
+/**
+ * The person's workflow runs, newest first: read again often while one is under way, else
+ * slowly, so a run that starts after the page loaded shows; never while the document is hidden.
+ */
 export function useWorkflowRuns(workflow: string | null) {
   return useQuery({
     queryKey: workflowRunsKey(workflow),
@@ -31,7 +35,8 @@ export function useWorkflowRuns(workflow: string | null) {
     refetchInterval: (query) =>
       query.state.data?.some((run) => ACTIVE_FLOW_STATUSES.has(run.status))
         ? ACTIVITY_POLL_MS
-        : false,
+        : ACTIVITY_IDLE_POLL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -50,7 +55,8 @@ export function useWorkflowRun(id: string) {
 }
 
 /**
- * How many of the person's workflow runs are under way (the Activity tab's count). The interval
+ * How many of the person's workflow runs are under way (the Activity tab's count), and those
+ * runs (Activity's Running now): one answer, so the two agree. The interval
  * stops while the document is hidden; the count, stale by then, is read again when it shows.
  */
 export function useActivityCount() {

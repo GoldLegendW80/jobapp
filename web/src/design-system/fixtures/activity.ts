@@ -759,6 +759,7 @@ export function fakeActivityApi(
         under_way: runs.filter((one) => ACTIVE_FLOW_STATUSES.has(one.status))
           .length,
         ended: endedOf(runs),
+        runs: runs.filter((one) => ACTIVE_FLOW_STATUSES.has(one.status)),
       }),
     ),
     http.get("*/api/activity/runs", async ({ request }) => {

@@ -32,8 +32,12 @@ const flowStatus = z.enum(flowStatuses).catch("skipped");
 // While a workflow run is under way, its statuses and durations are read again this often.
 export const ACTIVITY_POLL_MS = 2000;
 
-// The Activity tab's count is read again this often, only while the document is visible.
-export const ACTIVITY_COUNT_POLL_MS = 15_000;
+// The Activity tab's count, and the runs under way it names, are read again this often, only
+// while the document is visible: a run that starts shows within about 10 seconds.
+export const ACTIVITY_COUNT_POLL_MS = 10_000;
+
+// Activity's list with no run under way is read again this often, while the document is visible.
+export const ACTIVITY_IDLE_POLL_MS = 10_000;
 
 export const ACTIVE_FLOW_STATUSES: ReadonlySet<FlowStatus> = new Set([
   "waiting",
@@ -76,6 +80,8 @@ export const workflowRunSchema = z.object({
   finished_at: z.string().nullable(),
   duration_s: z.number().nullable(),
   agent_runs: z.number().int().nonnegative(),
+  /** What it does while it runs, in plain words ("Reading new postings"). */
+  doing: z.string().min(1).nullish().catch(null),
 });
 export type WorkflowRun = z.infer<typeof workflowRunSchema>;
 
@@ -124,6 +130,8 @@ const underWaySchema = z.object({
   under_way: z.number().int().nonnegative(),
   /** The runs that ended last, newest end first: the toast of a run's end reads them. */
   ended: z.array(endedSchema).catch([]),
+  /** The runs under way themselves, newest first: Activity's Running now. */
+  runs: z.array(workflowRunSchema).optional().catch(undefined),
 });
 export type ActivityCount = z.infer<typeof underWaySchema>;
 
@@ -169,8 +177,8 @@ export function getWorkflowRun(
   });
 }
 
-/** How many of the person's workflow runs are under way (running, queued or waiting), and
- * those that ended last. */
+/** How many of the person's workflow runs are under way (running, queued or waiting), those
+ * runs, and those that ended last. */
 export function getActivityCount(signal?: AbortSignal): Promise<ActivityCount> {
   return request("/activity/count", {
     signal,
