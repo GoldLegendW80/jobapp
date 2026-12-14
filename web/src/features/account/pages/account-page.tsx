@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { PageBody } from "@/components/blocks/page";
 import { Section } from "@/components/blocks/section";
 import {
   SettingsColumns,
@@ -37,7 +36,7 @@ export function AccountPage() {
         </Button>
       }
     >
-      <PageBody>
+      <SettingsColumns>
         <AccountGroup label="Your assistants">
           <ModelAccessCard />
         </AccountGroup>
@@ -56,7 +55,7 @@ export function AccountPage() {
             <AdzunaKeyCard />
           </Section>
         </AccountGroup>
-      </PageBody>
+      </SettingsColumns>
     </SettingsFrame>
   );
 }
@@ -73,11 +72,11 @@ function AccountGroup({
     <div role="group" aria-label={label} className="flex flex-col gap-3">
       <p
         aria-hidden="true"
-        className="border-b pb-2 text-xs font-medium tracking-[0.1em] text-muted-foreground uppercase"
+        className="break-after-avoid border-b pb-2 text-xs font-medium tracking-[0.1em] text-muted-foreground uppercase"
       >
         {label}
       </p>
-      <SettingsColumns>{children}</SettingsColumns>
+      {children}
     </div>
   );
 }

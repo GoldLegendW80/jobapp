@@ -151,7 +151,7 @@ describe("job detail", () => {
     expect(fit).toHaveAttribute("data-tone", "low");
   });
 
-  it("leads with Your application, Apply first in it, then the posting in the main column and the rest in the side rail", async () => {
+  it("leads with Your application, Apply first in it, then the posting and the assessments in the main column, status and interview in the side rail", async () => {
     fakeJobDetail(makeDetail({ posting_text: "We build robots." }));
     await openDetail();
     await openRare();
@@ -166,11 +166,7 @@ describe("job detail", () => {
     expect(rail()).not.toContainElement(region("Documents"));
     expect(before(application, region("Documents"))).toBe(true);
     expect(before(region("Documents"), region("Posting"))).toBe(true);
-    const inRail = [
-      region("Status and fit"),
-      region("Agent assessment"),
-      region("Details"),
-    ];
+    const inRail = [region("Status and fit"), region("Interview")];
     for (const one of inRail) expect(rail()).toContainElement(one);
     for (const [index, one] of inRail.slice(1).entries())
       expect(before(inRail[index]!, one)).toBe(true);
@@ -178,6 +174,8 @@ describe("job detail", () => {
       region("Posting"),
       region("Notes"),
       region("Files"),
+      region("Agent assessment"),
+      region("Details"),
       region("History"),
     ];
     for (const one of inMain) expect(rail()).not.toContainElement(one);
