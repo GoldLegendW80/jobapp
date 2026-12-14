@@ -69,7 +69,7 @@ from app.browser.same_posting import (
     posting_page,
 )
 from app.browser.words import words as _words
-from app.jobs import data_title
+from app.jobs import data_title, text_marks
 
 if TYPE_CHECKING:
     from app.agents.runner import RunContext
@@ -1631,9 +1631,39 @@ def _detail(root: Any) -> tuple[str, list[str], dict[str, tuple[str, str]]]:
             has_metadata[id(node)] = False
     if removed_narrative and not has_narrative[id(scope)]:
         return "", [], {}
-    lines = [" ".join(node.label().split()) for node in nodes(scope, set())]
-    lines = [line for line in lines if line]
-    return "\n".join(lines)[:TEXT_MAX], titles, fields
+    return "\n".join(_marked_lines(nodes(scope, set())))[:TEXT_MAX], titles, fields
+
+
+_MARK_OF = {"listitem": text_marks.LIST_MARK, "heading": text_marks.HEADING_MARK}
+
+
+def _marked_lines(kept: list[Any]) -> list[str]:
+    """One line per node of `kept` (in document order) that has words, a list item's and a
+    heading's with its mark (jobs J51); a list item or heading with no words of its own marks the
+    first line below it."""
+    parents = {id(child): node for node in kept for child in node.children}
+
+    def below(node: Any, ancestor: Any) -> bool:
+        while id(node) in parents:
+            node = parents[id(node)]
+            if node is ancestor:
+                return True
+        return False
+
+    lines: list[str] = []
+    waiting: tuple[Any, str] | None = None
+    for node in kept:
+        line = " ".join(node.label().split())
+        mark = _MARK_OF.get(node.role)
+        if not line:
+            if mark:
+                waiting = (node, mark)
+            continue
+        if mark is None and waiting is not None and below(node, waiting[0]):
+            mark = waiting[1]
+        waiting = None
+        lines.append(text_marks.with_mark(line, mark) if mark else line)
+    return lines
 
 
 @dataclass(frozen=True)

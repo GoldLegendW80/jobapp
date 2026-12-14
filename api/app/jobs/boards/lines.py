@@ -13,7 +13,10 @@ for among the person's postings by its address, and `relined` decides:
 - the stored characters other than spaces and line breaks are, in order and next to each other,
   those of a run of the board's text now: the whole text, or the run the posting reader cut from
   it; the new text is that run, so only the spaces and line breaks between the characters change,
-  and it holds a line break;
+  and it holds a line break. The list and heading marks a board's text holds since jobs J51
+  (`text_marks`, at a line's start) are left out of that comparison
+  and kept in the run, its first line's mark too; when the run is not found without them it is
+  looked for with them (a "•" the posting wrote itself);
 - the run never glues: wherever the stored text held two letters, numbers or marks apart (by
   their Unicode category, any script), the run holds a space or a line break between them too.
   A word the old reading split at an inline tag ("Soft ware" from `<b>Soft</b>ware`) looks
@@ -49,6 +52,7 @@ from sqlalchemy.orm import Session, sessionmaker, undefer
 from app.jobs import scoring, signals
 from app.jobs.models import Job
 from app.jobs.service import DESCRIPTION_CHARS
+from app.jobs.text_marks import MARK_WORDS, line_start
 from app.jobs.visible_text import visible, visible_line
 from app.profile.schemas import SearchSection, SkillsSection
 
@@ -88,15 +92,27 @@ def _apart(body: str) -> list[int]:
     return places
 
 
+def _mark(text: str, start: int, end: int) -> bool:
+    """Whether the token at `start:end` of `text` is a list or heading mark that opens its line."""
+    return text[start:end] in MARK_WORDS and (start == 0 or text[start - 1] == "\n")
+
+
 def relined(stored: str | None, text: str, title: str) -> str | None:
     """`stored` with the lines of the board's `text` (module docstring), or None."""
     if not stored or "\n" not in text or not one_line(stored, title):
         return None
     head = _head(stored, title)
     wanted = _SPACES.sub("", stored[len(head) :])
-    tokens = [match.span() for match in _TOKEN.finditer(text)]
-    found = "".join(text[start:end] for start, end in tokens).find(wanted) if wanted else -1
-    if found < 0:
+    if not wanted:
+        return None
+    every = [match.span() for match in _TOKEN.finditer(text)]
+    # The marks of the board's text now are not in a text stored before them: the run is looked
+    # for without them first, then with them (a "•" the posting itself wrote).
+    for tokens in ([span for span in every if not _mark(text, *span)], every):
+        found = "".join(text[start:end] for start, end in tokens).find(wanted)
+        if found >= 0:
+            break
+    else:
         return None
     ends = list(itertools.accumulate(end - start for start, end in tokens))
     # Never glue: two word characters the stored text held apart start a new token in the run.
@@ -109,7 +125,7 @@ def relined(stored: str | None, text: str, title: str) -> str | None:
         start, end = tokens[token]
         return start + at - (ends[token] - (end - start))
 
-    run = text[position(found) : position(found + len(wanted) - 1) + 1]
+    run = text[line_start(text, position(found)) : position(found + len(wanted) - 1) + 1]
     new = head + run
     return new if "\n" in run and new != stored else None
 

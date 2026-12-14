@@ -68,7 +68,7 @@ def finding_of(item: Any, now: datetime) -> Finding | None:
         company=line(company.get("display_name")) or None,
         location=location[:300],
         url=url,
-        text=plain_text(item.get("description")),
+        text=plain_text(item.get("description"), marks=True),
         posted_at=iso(item.get("created")),
         contract=CONTRACTS.get(contract_type) if isinstance(contract_type, str) else None,
         read_at=now,

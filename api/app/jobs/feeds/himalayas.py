@@ -60,7 +60,8 @@ def finding_of(item: Any, now: datetime) -> Finding | None:
         company=line(item.get("companyName")) or None,
         location=location,
         url=url,
-        text=plain_text(item.get("description")) or plain_text(item.get("excerpt")),
+        text=plain_text(item.get("description"), marks=True)
+        or plain_text(item.get("excerpt"), marks=True),
         posted_at=epoch(item.get("pubDate")),
         remote=True,
         contract=contract,

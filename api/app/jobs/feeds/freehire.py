@@ -238,7 +238,7 @@ def finding_of(item: Any, now: datetime, base: str, *, placed: bool) -> Posting 
         company=line(item.get("company")) or None,
         location=_location(item, mode),
         url=url,
-        text=plain_text(item.get("description")),
+        text=plain_text(item.get("description"), marks=True),
         posted_at=iso(item.get("posted_at")),
         remote=mode is WorkMode.remote or None,
         contract=CONTRACTS.get(employment.casefold()) if isinstance(employment, str) else None,

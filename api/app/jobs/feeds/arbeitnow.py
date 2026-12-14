@@ -30,6 +30,10 @@ Jobs J46 (issue #927): an answer escaped once with a real tag in it (a `<br />`,
 `escaped_twice`, so its conversion wrote every escaped tag out as a word. `text_of` now repairs
 what its own conversion left as the failed shape (`mended`), by the pass's rule: no word lost,
 else the text stays as converted.
+
+Jobs J51 (issue #1010): a posting's text saved now holds the list and heading marks
+(`text_marks`); every check of words compares them marks aside
+(`unmarked`), and the pass's repair of a stored text writes none.
 """
 
 import html
@@ -56,6 +60,7 @@ from app.jobs.feeds import (
 )
 from app.jobs.models import ContractType
 from app.jobs.sweep import noted_sources
+from app.jobs.text_marks import unmarked
 from app.jobs.visible_text import visible
 
 NAME = "arbeitnow"
@@ -135,7 +140,7 @@ def text_of(description: object) -> str:
         text = converted(body)
         if text is not None:
             return text
-    text = plain_text(description)
+    text = plain_text(description, marks=True)
     if failed_shape(text):
         return mended(description) or text
     return text
@@ -149,18 +154,21 @@ def mended(description: object) -> str | None:
     a word."""
     full = plain_text(description, READ_MAX)
     body = CUT_END.sub("", full) if len(full) >= READ_MAX else full
-    repaired = converted_whole(body, READ_MAX).text
+    repaired = converted_whole(body, READ_MAX, marks=True).text
     return repaired[:TEXT_MAX] if repaired is not None else None
 
 
 def converted(body: str) -> str | None:
-    """`plain_text(body)` when the conversion of the whole of `body` keeps every word a reader sees
-    in it (`kept_words`), the lists of words equal; None when it loses or changes one (a
+    """`plain_text(body)`, with its marks, when the conversion of the whole of `body` keeps every
+    word a reader sees in it (`kept_words`), the lists of words equal, marks aside (`unmarked`);
+    None when it loses or changes one (a
     `<script>`, a `<style>` or a comment hides the words after it, even past the TEXT_MAX
     characters kept). Never a prefix of the words: characters that make no word fill the cut."""
     # body is READ_MAX at most: all of it is read, nothing of its text is cut before the check.
-    full = plain_text(body, READ_MAX)
-    return full[:TEXT_MAX] if visible(full).split() == kept_words(body) else None
+    full = plain_text(body, READ_MAX, marks=True)
+    return (
+        full[:TEXT_MAX] if unmarked(visible(full).split()) == unmarked(kept_words(body)) else None
+    )
 
 
 @dataclass(frozen=True)
@@ -221,12 +229,13 @@ def repair(text: str) -> Repair:
     return converted_whole(body, TEXT_MAX)
 
 
-def converted_whole(body: str, limit: int) -> Repair:
-    """`body` converted when the conversion, cut at `limit` characters, keeps every word a reader
-    sees in it (`kept_words`), in order; else left with why. Equal words, never a prefix: a
+def converted_whole(body: str, limit: int, *, marks: bool = False) -> Repair:
+    """`body` converted (with its list and heading marks when `marks`: a new save) when the
+    conversion, cut at `limit` characters, keeps every word a reader sees in it (`kept_words`), in
+    order, marks aside (`unmarked`); else left with why. Equal words, never a prefix: a
     conversion cut at `limit` would drop stored words."""
-    repaired = visible(plain_text(body, limit))
-    if repaired.split() != kept_words(body):
+    repaired = visible(plain_text(body, limit, marks=marks))
+    if unmarked(repaired.split()) != unmarked(kept_words(body)):
         return Repair(left="loses_words")
     if failed_shape(repaired):  # escaped once more: a second walk would convert it again
         return Repair(left="still_markup")

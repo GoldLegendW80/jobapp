@@ -68,6 +68,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.jobs import sweep
 from app.jobs.importer import kind
 from app.jobs.models import ContractType, Sweep
+from app.jobs.text_marks import HEADING_MARK, LIST_MARK, marked
 from app.profile import matching
 from app.profile.plain_terms import typed_words
 from app.profile.schemas import SearchSection
@@ -295,11 +296,14 @@ class _Text(HTMLParser):
     )  # fmt: skip
     # A row's cells stand apart on its line, so "<td>Salary</td><td>50k</td>" reads "Salary 50k".
     CELLS = frozenset({"td", "th"})
+    MARKED = {"li": LIST_MARK} | {f"h{n}": HEADING_MARK for n in range(1, 7)}
 
-    def __init__(self) -> None:
+    def __init__(self, marks: bool = False) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.skip = 0
+        self.marks = marks
+        self.mark = ""  # the mark the element just opened waits to write before its first word
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         if tag in ("script", "style"):
@@ -308,6 +312,8 @@ class _Text(HTMLParser):
             self.parts.append("\n")
         elif tag in self.CELLS:
             self.parts.append(" ")
+        if self.marks and tag in self.MARKED:
+            self.mark = self.MARKED[tag]
 
     def handle_endtag(self, tag: str) -> None:
         if tag in ("script", "style"):
@@ -316,10 +322,17 @@ class _Text(HTMLParser):
             self.parts.append("\n")
         elif tag in self.CELLS:
             self.parts.append(" ")
+        if tag in self.MARKED:
+            self.mark = ""
 
     def handle_data(self, data: str) -> None:
-        if not self.skip:
-            self.parts.append(data)
+        if self.skip:
+            return
+        if self.mark and data.strip():
+            if not marked(data, self.mark):
+                self.parts.append(self.mark)
+            self.mark = ""
+        self.parts.append(data)
 
 
 # A numeric reference with more significant digits than any code point has (7 decimal, 6
@@ -335,12 +348,14 @@ def as_written(value: str) -> str:
     return NOT_A_REFERENCE.sub("&amp;", value)
 
 
-def plain_text(value: object, limit: int = TEXT_MAX) -> str:
+def plain_text(value: object, limit: int = TEXT_MAX, *, marks: bool = False) -> str:
     """The text of an API's HTML (or plain) value, lines trimmed, at most `limit` characters, read
-    from its first `limit * 4`; a numeric reference too long to be a code point stays as written."""
+    from its first `limit * 4`; a numeric reference too long to be a code point stays as written.
+    With `marks` (a posting's text), a list item's first line starts with LIST_MARK and a
+    heading's with HEADING_MARK, unless its words open with a mark of that kind already."""
     if not isinstance(value, str) or not value:
         return ""
-    parser = _Text()
+    parser = _Text(marks)
     parser.feed(as_written(value[: limit * 4]))
     parser.close()
     lines = (
