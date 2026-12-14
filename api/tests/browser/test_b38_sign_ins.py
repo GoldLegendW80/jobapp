@@ -195,6 +195,13 @@ class Shuffled(JarBrowser):
     def contexts(self, value: list[Jar]) -> None:
         self._all = value
 
+    async def new_context(self, **options: Any) -> Jar:
+        state = options.get("storage_state") or {}
+        context = Jar(f"made{len(self.made)}", state.get("cookies"))
+        self.made.append((context, options))
+        self._all.append(context)
+        return context
+
 
 def test_the_persisted_context_is_the_one_start_found_whatever_the_set_order() -> None:
     async def go() -> None:
