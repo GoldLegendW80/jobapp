@@ -28,13 +28,13 @@ export function TitledCard({
     <section
       aria-labelledby={id}
       className={cn(
-        "flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 text-card-foreground sm:px-[1.375rem]",
+        "flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground sm:px-5",
         className,
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <Heading id={id} className="text-lg font-semibold tracking-tight">
+          <Heading id={id} className="text-base font-semibold tracking-tight">
             {title}
           </Heading>
           {description ? (

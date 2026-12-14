@@ -73,7 +73,7 @@ export function BarChart({
       <ChartContainer
         aria-hidden="true"
         config={CONFIG}
-        className="aspect-auto h-64 w-full"
+        className="aspect-auto h-52 w-full"
       >
         <Bars data={data} margin={{ top: 64, left: 0, right: 0, bottom: 0 }}>
           <YAxis

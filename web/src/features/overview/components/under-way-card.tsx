@@ -22,7 +22,7 @@ export function UnderWayCard() {
     <TitledCard
       title="Applications under way"
       action={
-        <Button asChild variant="outline" className="h-11">
+        <Button asChild variant="outline">
           <Link to="/applications">See all</Link>
         </Button>
       }
@@ -36,7 +36,7 @@ export function UnderWayCard() {
         <div role="status" className="flex flex-col gap-3">
           <span className="sr-only">Loading your applications</span>
           {[0, 1].map((row) => (
-            <Skeleton key={row} aria-hidden="true" className="h-11 w-full" />
+            <Skeleton key={row} aria-hidden="true" className="h-10 w-full" />
           ))}
         </div>
       ) : null}
@@ -47,7 +47,7 @@ export function UnderWayCard() {
           title="Nothing under way"
           description="Apply to a match, or Like postings in Discover: their applications show here while the app works on them."
           actions={
-            <Button asChild variant="outline" className="h-11">
+            <Button asChild variant="outline">
               <Link to="/discover">Open Discover</Link>
             </Button>
           }
@@ -61,7 +61,7 @@ export function UnderWayCard() {
               <li key={item.id}>
                 <Link
                   to={`/jobs/${item.posting_id}`}
-                  className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2.5 outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="flex min-h-10 items-center gap-3 rounded-lg px-2 py-1.5 outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-[15px] font-semibold">

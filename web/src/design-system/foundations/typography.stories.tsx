@@ -17,7 +17,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "One family, Outfit (400, 500, 600 and 700), served by the app itself: a round geometric sans. A page title is 30 px semibold, a card title 18 to 20 px, a key figure 26 to 32 px semibold, body text 15 px, secondary text in the muted grey. Hierarchy comes from size first, then weight, never from a second typeface or color; small capitals only for the sidebar's group labels. Numbers that are compared (fit, pay, counts, times) use tabular figures; this face keeps commas, points and colons narrow when it does.",
+          "One family, Outfit (400, 500, 600 and 700), served by the app itself: a round geometric sans. Dense, so a page shows more before it scrolls: a page title is 24 px semibold, a section and a card title 16 px, a key figure 28 px semibold, body text 14 px from 640 px up and 15 px on a phone, where a field keeps 16 px so the phone does not zoom into it; secondary text in the muted grey. UI text runs at tight line heights (14 / 18, 16 / 22); running text, such as a posting's description, keeps its own looser leading. Hierarchy comes from size first, then weight, never from a second typeface or color; small capitals only for the sidebar's group labels. Numbers that are compared (fit, pay, counts, times) use tabular figures; this face keeps commas, points and colons narrow when it does.",
       },
     },
   },
@@ -36,15 +36,15 @@ const ROLES = [
   },
   {
     role: "Page title",
-    classes: "text-3xl font-medium tracking-tight",
-    spec: "30 / 36, 500, tight",
+    classes: "text-2xl leading-tight font-semibold tracking-tight",
+    spec: "24 / 30, 600, tight",
     use: "The h1 of every page, through PageHeader",
     sample: "Senior data engineer at Lumen Freight",
   },
   {
     role: "Section title",
-    classes: "text-lg font-medium tracking-tight",
-    spec: "18 / 28, 500, tight",
+    classes: "text-base font-medium tracking-tight",
+    spec: "16 / 22, 500, tight",
     use: "The h2 of a page section",
     sample: "Your application",
   },
@@ -65,14 +65,14 @@ const ROLES = [
   {
     role: "Body",
     classes: "text-sm",
-    spec: "14 / 20, 400",
+    spec: "14 / 18, 400",
     use: "The default of the interface",
     sample: "Lyon, hybrid, posted 3 days ago",
   },
   {
     role: "Label",
     classes: "text-sm font-medium",
-    spec: "14 / 20, 500",
+    spec: "14 / 18, 500",
     use: "Field labels, buttons, table headers",
     sample: "Desired salary",
   },

@@ -24,8 +24,8 @@ export function OfferNotesView({
   pay: OfferNotes["pay"];
 }) {
   return (
-    <div className="flex flex-col gap-6" data-testid="offer-notes">
-      <div lang={language ?? undefined} className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4" data-testid="offer-notes">
+      <div lang={language ?? undefined} className="flex flex-col gap-4">
         {notes.summary ? (
           <p className="max-w-prose whitespace-pre-line">{notes.summary}</p>
         ) : null}

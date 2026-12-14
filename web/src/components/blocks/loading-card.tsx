@@ -9,7 +9,7 @@ export function LoadingCard({ children }: { children: ReactNode }) {
     <Card
       role="status"
       aria-live="polite"
-      className="items-center px-4 py-8 text-sm text-muted-foreground"
+      className="items-center px-4 py-6 text-sm text-muted-foreground"
     >
       <span className="delayed-appear inline-flex items-center gap-2">
         <Spinner aria-hidden="true" role={undefined} />

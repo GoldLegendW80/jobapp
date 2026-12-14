@@ -64,8 +64,8 @@ export function AppShell() {
             className={cn(
               "flex items-center gap-4",
               phone
-                ? "sticky top-0 z-40 h-16 bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80"
-                : "h-18 px-5 pt-2 lg:px-7",
+                ? "sticky top-0 z-40 h-14 bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+                : "h-14 px-5 pt-1 lg:px-6",
             )}
           >
             {phone ? (
@@ -84,7 +84,7 @@ export function AppShell() {
           <main
             id="main"
             tabIndex={-1}
-            className="flex flex-1 flex-col px-4 py-6 outline-none sm:px-5 sm:pt-2 sm:pb-10 lg:px-7"
+            className="flex flex-1 flex-col px-4 py-4 outline-none sm:px-5 sm:pt-1 sm:pb-6 lg:px-6"
           >
             {/* The header and the navigation stay while a page's code loads. */}
             <Suspense fallback={<PageLoading />}>
@@ -92,7 +92,7 @@ export function AppShell() {
             </Suspense>
           </main>
           <footer>
-            <div className="flex h-12 items-center justify-between gap-4 px-4 sm:px-5 lg:px-7">
+            <div className="flex h-10 items-center justify-between gap-4 px-4 sm:px-5 lg:px-6">
               <Link
                 to="/privacy"
                 className="rounded-md text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"

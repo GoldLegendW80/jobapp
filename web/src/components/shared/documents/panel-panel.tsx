@@ -140,7 +140,7 @@ function PanelView({ panel }: { panel: Panel }) {
         </Alert>
       ) : null}
       <Card>
-        <CardContent className="flex flex-col gap-6">
+        <CardContent className="flex flex-col gap-4">
           <Reviewers panel={panel} />
           <Mistakes panel={panel} />
           {panel.screen_before !== null ? (
