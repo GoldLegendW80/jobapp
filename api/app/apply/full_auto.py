@@ -69,7 +69,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.apply import caps, fallback, guardrails, model_check, service, states
-from app.apply.caps_models import ApplySettings, LikeMode, ScoreStart
+from app.apply.caps_models import ApplySettings, LikeMode
 from app.apply.models import (
     FULL_AUTO_KINDS,
     AnswerSource,
@@ -86,6 +86,7 @@ from app.jobs.models import Job
 FULL_AUTO_SOURCES = frozenset({"ashby", "greenhouse", "lever", "email", "linkedin"})
 LIKE_VALID = timedelta(days=7)
 DESIGNATED = "designated"
+SCORE_EVENT = "score_started"  # written by `score_start.start_one`, never rewritten
 
 SENTENCES = {
     "linkedin_daily": (
@@ -151,20 +152,25 @@ def is_on(values: caps.Values, liked_at: datetime) -> bool:
     )
 
 
-def by_score(db: Session, application: Application) -> ScoreStart | None:
-    """The row of "Apply by itself from a combined score" that started this application (A48),
-    None for a Like's."""
-    return db.scalar(
-        sa.select(ScoreStart).where(
-            ScoreStart.user_id == application.user_id,
-            ScoreStart.application_id == application.id,
+def by_score(db: Session, application: Application) -> bool:
+    """This application was started by "Apply by itself from a combined score" (A48), False for
+    a Like's: read from its own `score_started` event, written in the start's transaction and
+    never rewritten (a later tick's `apply_score_starts` upsert cannot change the kind)."""
+    found = db.scalar(
+        sa.select(ApplicationEvent.id)
+        .where(
+            ApplicationEvent.application_id == application.id,
+            ApplicationEvent.user_id == application.user_id,
+            ApplicationEvent.kind == SCORE_EVENT,
         )
+        .limit(1)
     )
+    return found is not None
 
 
 def kind_of(db: Session, application: Application) -> AuthorisationKind:
     """The authorisation a Full auto item's decision writes: its score's or its Like's."""
-    if by_score(db, application) is not None:
+    if by_score(db, application):
         return AuthorisationKind.full_auto_score
     return AuthorisationKind.full_auto_like
 
@@ -189,7 +195,7 @@ def approval_code(db: Session, application: Application, posting: Job | None = N
     since before it; for a score (A48), the setting on since before the start and the posting's
     combined score still at or above the person's threshold now."""
     values = caps.settings_of(db, application.user_id)
-    if by_score(db, application) is None:
+    if not by_score(db, application):
         return None if is_on(values, application.created_at) else "full_auto_off"
     if not score_on(values, application.created_at):
         return "score_apply_off"
@@ -203,7 +209,7 @@ def threshold_code(
 ) -> str | None:
     """The threshold of Full auto: the fit at `min_fit` for a Like, the combined score at the
     person's threshold for a score (A48, which replaces `min_fit` for it)."""
-    if by_score(db, application) is not None:
+    if by_score(db, application):
         return approval_code(db, application, posting)
     if posting.fit is None or posting.fit < values.min_fit:
         return "below_min_fit"
@@ -315,7 +321,7 @@ def checks(
 ) -> str | None:
     """Full auto's own checks (SPEC-apply, "Guardrails" 6 and 7), the code of the first that
     fails, or None. A document's fit or corrections stop nothing (owner, 2026-11-09)."""
-    if application.ats == "email" and by_score(db, application) is not None:
+    if application.ats == "email" and by_score(db, application):
         return "score_email"  # hard rule 3: a score is no click on Send
     if application.ats == "email":
         from app.apply.email import addresses, own_company

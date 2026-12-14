@@ -283,6 +283,23 @@ describe("the Applications page", () => {
     expect(card.textContent).not.toMatch(SEPARATOR);
   });
 
+  it("shows a combined score saved in another tab once the settings are read again", async () => {
+    const api = fakeSettings({ score_apply: true });
+    fakeCaps([]);
+    fakeBank([]);
+    const { client } = await openPage();
+    const card = cardOf("Apply by itself from a score");
+    const input = within(card).getByRole("textbox", {
+      name: "Combined score, 0 to 100",
+    });
+    expect(input).toHaveValue("85");
+    api.settings = { ...api.settings, score_apply_from: 77 };
+    await client.invalidateQueries();
+    await waitFor(() => {
+      expect(input).toHaveValue("77");
+    });
+  });
+
   it("shows a ticked review box as the person saved it", async () => {
     fakeSettings({ review_before_send: true });
     fakeCaps([]);

@@ -27,6 +27,12 @@ export function ScoreApplySection({ settings }: { settings: ApplySettings }) {
   const id = useId();
   const save = useSaveApplySettings();
   const [typed, setTyped] = useState(String(settings.score_apply_from));
+  const [savedFrom, setSavedFrom] = useState(settings.score_apply_from);
+  // A threshold saved elsewhere (another tab) replaces the one in the box.
+  if (settings.score_apply_from !== savedFrom) {
+    setSavedFrom(settings.score_apply_from);
+    setTyped(String(settings.score_apply_from));
+  }
   const [problem, setProblem] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 

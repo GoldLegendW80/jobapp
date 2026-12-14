@@ -625,19 +625,23 @@ combined score at or above the person's threshold is the approval, as a Like is 
   `score_apply_from`, 0 to 100, 85 until the person picks one), off for every account
   (`apply_settings.score_apply_since`, null; migration 0058, expand only).
 - Done: the trigger (`score_start.py`). `wake` is the one call of a search that ends
-  (`sweep.finish_done`) and of a stored rating (`match._store`): it marks the person due
+  (`sweep.finish_done`), of a stored rating (`match._store`) and of a save of Settings that turns
+  the setting on or sets its threshold (`change_settings`): it marks the person due
   (`score_due_at`) only while the setting is on. The apply tick (`score_start.tick`) takes the
   open postings (found or shortlisted, no badge, no application ever) whose combined score as
   the lists show it (`shown_score`, the blend; no reading, no start) reaches the threshold, the
   highest first, at most 5 a tick for all persons; the person stays due until each was looked
-  at; nothing while the person's pause is on.
+  at; nothing while the person's pause is on. A busy posting is skipped for that tick (the
+  person stays due); one whose start raises is logged with ids and skipped, so the rest of the
+  apply tick always runs; rules that cannot be read record nothing (the next wake looks again).
 - Done: each start, under a Like's locks: the refusals of a Like (never apply on the company, the
   title or the posting's text, the same role under way), the right to work (J47), then the
   documents it lacks asked as a click asks them (whatever "Write documents from" says), then
   `service.start` in Full auto with a `score_started` event (score, threshold, documents, the
   settings in force). `apply_score_starts` (one row per posting) is written in the same
-  transaction: `started` with the application, or the refusal's code; a posting starts once by
-  this path, and one a guard let pass by is looked at again only when its score changed.
+  transaction: `started` with the application, or the refusal's code; a `started` row is never
+  overwritten, and the kind of the item is read from its own `score_started` event
+  (`full_auto.by_score`), never from that row; a posting starts once by this path, and one a guard let pass by is looked at again only when its score changed.
 - Done: the decision writes `full_auto_score` (the gate, the submit lease, the hand backs and
   A22's resend accept it for a Full auto item); every Full auto check stays, with the combined
   score at the threshold in place of `min_fit` (`score_below`), the setting still on since
@@ -648,7 +652,8 @@ combined score at or above the person's threshold is the approval, as a Like is 
 - Tests: tests/apply/test_a48_score_start.py (eligibility, the hooks after a search and a
   rating, once per posting, the documents before the application, the decision and the click
   on the fake Ashby form with Full auto after a Like off, `score_below`, `score_apply_off`,
-  `score_email`); web settings-page.test.tsx.
+  `score_email`, the wake of the switch and of a lowered threshold, an overlapping tick, a
+  posting that raises or is busy); web settings-page.test.tsx.
 - Planner defaults the owner may change: postings already rated above the threshold when the
-  setting is turned on start at the next search or rating, not at the switch; a lowered
-  threshold looks again at the next search or rating; 5 starts a tick.
+  setting is turned on, or when the threshold is lowered, start from the next apply tick; 5
+  starts a tick.

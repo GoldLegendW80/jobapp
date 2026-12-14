@@ -10,23 +10,33 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.apply import applier, caps, full_auto, score_start
+from app.apply import applier, caps, full_auto, likes, score_start, service
 from app.apply.caps_models import ApplySettings, LikeMode, ScoreStart
 from app.apply.models import Application, AuthorisationKind, Mode, State
 from app.documents.models import DocumentGeneration, GenerationTrigger
 from app.jobs import match, reader, scoring, sweep
+from app.jobs import service as jobs_service
 from app.jobs.models import Job, JobStatus
 from tests.apply.a5_support import FakeAgent
 from tests.apply.conftest import AT, Person
 from tests.apply.test_a5_run import WHY, application, events, fill, located, run_ashby, services
 from tests.apply.test_a6_gate import stub
-from tests.apply.test_a13_full_auto import WHY_TEXT, answered, authorisations, job, reviewed
+from tests.apply.test_a13_full_auto import (
+    WHY_TEXT,
+    answered,
+    api,
+    authorisations,
+    job,
+    reviewed,
+)
 from tests.apply.test_start import rules
+from tests.identity.api_helpers import Api
 
-__all__ = ["stub"]
+__all__ = ["api", "stub"]
 
 HOUR = timedelta(hours=1)
 RATED = {"career": 95, "culture": 95, "strengths": [], "gaps": [], "rated_at": AT.isoformat()}
@@ -131,6 +141,52 @@ def test_turning_it_on_records_the_time_once_and_off_clears_it(
     db.commit()
     values = caps.settings_of(db, person_a.user_id)
     assert (values.score_apply_since, values.score_apply_from) == (None, 80)
+
+
+def test_turning_it_on_wakes_the_person_and_the_tick_starts_what_already_qualifies(
+    api: Api, db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    rate(db, person_a.posting_id)
+    token = api.login_token(person_a.email)
+    on = api.request("PUT", "/api/apply/settings", token=token, json={"score_apply": True})
+    assert (on.status_code, on.json()["score_apply"]) == (200, True)
+    assert due(db, person_a) == AT
+    assert tick(factory, stub) == 1
+    [found] = applications(db, person_a)
+    assert found.posting_id == person_a.posting_id
+
+
+def test_lowering_the_threshold_wakes_the_person_and_turning_it_off_wakes_nobody(
+    api: Api, db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    turn_on(db, person_a, threshold=SCORE + 1)
+    rate(db, person_a.posting_id)
+    wake(db, person_a)
+    assert tick(factory, stub) == 0
+    assert due(db, person_a) is None
+    token = api.login_token(person_a.email)
+    off = api.request("PUT", "/api/apply/settings", token=token, json={"score_apply": False})
+    assert off.status_code == 200
+    assert due(db, person_a) is None
+    on = api.request(
+        "PUT",
+        "/api/apply/settings",
+        token=token,
+        json={"score_apply": True, "score_apply_from": 90},
+    )
+    assert on.status_code == 200
+    db.execute(
+        sa.update(ApplySettings)
+        .where(ApplySettings.user_id == person_a.user_id)
+        .values(score_due_at=None)
+    )
+    db.commit()
+    lowered = api.request(
+        "PUT", "/api/apply/settings", token=token, json={"score_apply_from": SCORE}
+    )
+    assert (lowered.status_code, lowered.json()["score_apply_from"]) == (200, SCORE)
+    assert due(db, person_a) == AT
+    assert tick(factory, stub) == 1
 
 
 # --- which postings ------------------------------------------------------------------------------
@@ -271,6 +327,116 @@ def test_each_posting_starts_once_across_ticks_and_wakes(
     assert len(applications(db, person_a)) == 1
 
 
+def test_an_overlapping_tick_keeps_the_start_and_its_kind(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    turn_on(db, person_a, mode_after_like=LikeMode.full_auto, full_auto_since=AT - HOUR)
+    rate(db, person_a.posting_id)
+    wake(db, person_a)
+    # The second tick read the posting as eligible before the first one started it.
+    [late] = score_start.eligible(db, person_a.user_id, 85)
+    db.rollback()
+    assert tick(factory, stub) == 1
+    assert score_start.start_one(db, person_a.user_id, late.posting_id, AT, stub) == "applied"
+    [found] = applications(db, person_a)
+    row = marker(db, person_a, person_a.posting_id)
+    assert row is not None
+    assert (row.outcome, row.application_id) == (score_start.STARTED, found.id)
+    # Even with the marker rewritten, the kind is read from the start's own event.
+    db.execute(
+        sa.update(ScoreStart)
+        .where(ScoreStart.user_id == person_a.user_id)
+        .values(outcome="applied", application_id=None)
+    )
+    db.commit()
+    assert full_auto.kind_of(db, found) is AuthorisationKind.full_auto_score
+    caps.save_settings(db, person_a.user_id, AT, paused=None, min_fit=None, score_apply=False)
+    db.commit()
+    assert full_auto.approval_code(db, found) == "score_apply_off"
+    db.execute(sa.update(Application).where(Application.id == found.id).values(ats="email"))
+    db.commit()
+    found = application(db, found.id)
+    posting = db.get(Job, found.posting_id)
+    assert posting is not None
+    assert full_auto.checks(db, found, posting, AT) == "score_email"
+
+
+def test_one_posting_that_raises_is_skipped_and_the_tick_goes_on(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    stub: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    turn_on(db, person_a)
+    rate(db, person_a.posting_id, match_={**RATED, "career": 100})
+    other = bare_posting(db, person_a, "Agent Engineer")
+    asked = likes.ask_documents
+
+    def broken(db: Session, user_id: uuid.UUID, posting_id: uuid.UUID, at: Any) -> Any:
+        if posting_id == person_a.posting_id:
+            raise ValueError("a broken posting")
+        return asked(db, user_id, posting_id, at)
+
+    monkeypatch.setattr(likes, "ask_documents", broken)
+    wake(db, person_a)
+    assert tick(factory, stub) == 1
+    [found] = applications(db, person_a)
+    assert found.posting_id == other
+    assert marker(db, person_a, person_a.posting_id) is None
+    assert due(db, person_a) is None  # looked at: the next wake tries it again
+    monkeypatch.setattr(likes, "ask_documents", asked)
+    wake(db, person_a)
+    assert tick(factory, stub) == 1
+
+
+def test_a_busy_posting_is_skipped_for_this_tick_and_the_person_stays_due(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    stub: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    turn_on(db, person_a)
+    rate(db, person_a.posting_id, match_={**RATED, "career": 100})
+    other = bare_posting(db, person_a, "Agent Engineer")
+    lock = jobs_service.lock_job
+
+    def busy(db: Session, user_id: uuid.UUID, posting_id: uuid.UUID) -> Any:
+        if posting_id == person_a.posting_id:
+            raise jobs_service.JobBusyError()
+        return lock(db, user_id, posting_id)
+
+    monkeypatch.setattr(jobs_service, "lock_job", busy)
+    wake(db, person_a)
+    assert tick(factory, stub) == 1
+    [found] = applications(db, person_a)
+    assert found.posting_id == other
+    assert due(db, person_a) == AT
+    monkeypatch.setattr(jobs_service, "lock_job", lock)
+    assert tick(factory, stub) == 1
+    assert due(db, person_a) is None
+
+
+def test_rules_that_cannot_be_read_record_nothing_and_the_next_wake_starts_it(
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    stub: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    turn_on(db, person_a)
+    rate(db, person_a.posting_id)
+    read = service._rules
+    monkeypatch.setattr(service, "_rules", lambda db, user_id: None)
+    assert score_start.start_one(db, person_a.user_id, person_a.posting_id, AT, stub) is None
+    assert marker(db, person_a, person_a.posting_id) is None
+    assert applications(db, person_a) == []
+    monkeypatch.setattr(service, "_rules", read)
+    wake(db, person_a)
+    assert tick(factory, stub) == 1
+
+
 def test_a_guard_that_lets_it_pass_by_is_looked_at_again_only_when_the_score_changes(
     db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
 ) -> None:
@@ -328,7 +494,7 @@ def test_the_missing_documents_are_asked_as_a_click_asks_them_before_the_applica
     assert set(triggers) == {GenerationTrigger.click}
     assert applier.origin(db, found) == "score"
     assert score_start.reason_of(db, found) == (
-        f"Applied by itself: combined score {SCORE}, your threshold 85"
+        f"Applied by itself: combined score {SCORE}, your threshold 85."
     )
 
 

@@ -119,7 +119,7 @@ export function ApplySection({ job }: { job: JobDetail }) {
                 />
                 {application && detail.data?.started_by ? (
                   <p className="text-sm text-muted-foreground">
-                    {detail.data.started_by}.
+                    {detail.data.started_by}
                   </p>
                 ) : null}
                 {/* What the click's answer said, while its application is the one shown. */}

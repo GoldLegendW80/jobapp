@@ -5,24 +5,29 @@ threshold gets its documents, then is applied to. While the setting is on, that 
 person's approval, as a Like is in Full auto (CLAUDE.md rule 4). Off for every account until the
 person turns it on (`caps.save_settings`, `score_apply_since`).
 
-1. `wake`, the one call of a search that saved postings (jobs, `sweep.finish_done`) and of a
-   stored rating (`jobs.match`): it marks the person due (`score_due_at`), only while the setting
-   is on. Nothing else runs in their transaction.
+1. `wake`, the one call of a search that saved postings (jobs, `sweep.finish_done`), of a
+   stored rating (`jobs.match`) and of a save of Settings that turns the setting on or changes
+   its threshold (`settings_router.change_settings`): it marks the person due (`score_due_at`),
+   only while the setting is on. Nothing else runs in their transaction.
 2. `tick`, from the apply tick: for each person due, the open postings (found or shortlisted,
    no badge outside the criteria, no application ever) whose combined score as the lists show
    it (`full_auto.shown_score`, the blend: a posting without a reading never qualifies on its
    keyword fit) is at or above the threshold; at most `TICK_MAX` postings a tick, all persons
-   together, the highest score first. The person stays due until each was looked at.
+   together, the highest score first. The person stays due until each was looked at; a busy
+   posting is skipped for this tick, and one whose start raised is logged and skipped (looked
+   at again at the next wake), so the rest of the apply tick always runs.
 3. `start_one`, under the locks of a Like (`likes.on_like`): the posting looked at again, the
    setting on, the person's pause off, then the refusals of a Like (never apply on the company,
    the title or the posting's text, the same role under way) and the right to work (jobs J47),
    then the documents it lacks asked as a click asks them, whatever "Write documents from" says,
    and `service.start` in Full auto. The `apply_score_starts` row is written in the same
-   transaction: `started` with the application, or the code of the refusal. A posting is never
-   started twice by this path, and one a guard let pass by is looked at again only when its
-   combined score changed. Every check of Full auto then runs at the decision (`full_auto`):
-   the threshold again (`score_below`), the setting still on (`score_apply_off`), and an e-mail
-   application goes to the person (`score_email`, hard rule 3).
+   transaction: `started` with the application and its `score_started` event (the event, never
+   rewritten, is what makes the item `full_auto_score`: `full_auto.by_score`), or the code of
+   the refusal; a `started` row is never overwritten. A posting is never started twice by this
+   path, and one a guard let pass by is looked at again only when its combined score changed.
+   Every check of Full auto then runs at the decision (`full_auto`): the threshold again
+   (`score_below`), the setting still on (`score_apply_off`), and an e-mail application goes to
+   the person (`score_email`, hard rule 3).
 
 Logs carry ids and codes only.
 """
@@ -49,14 +54,15 @@ logger = logging.getLogger(__name__)
 TICK_MAX = 5
 OPEN = (JobStatus.found, JobStatus.shortlisted)
 STARTED = "started"
-EVENT = "score_started"
+EVENT = full_auto.SCORE_EVENT
+UNRECORDED = "rules_unreadable"  # a passing failure: looked at again at the next wake
 
 
 def reason(data: Any) -> str:
     """The application's reason line, from its `score_started` event's data."""
     score = data.get("score") if isinstance(data, dict) else None
     threshold = data.get("threshold") if isinstance(data, dict) else None
-    return f"Applied by itself: combined score {score}, your threshold {threshold}"
+    return f"Applied by itself: combined score {score}, your threshold {threshold}."
 
 
 def reason_of(db: Session, application: Application) -> str | None:
@@ -150,7 +156,14 @@ def _settle(
     stmt = insert(ScoreStart).values(
         user_id=user_id, posting_id=posting_id, created_at=now, **values
     )
-    db.execute(stmt.on_conflict_do_update(index_elements=["user_id", "posting_id"], set_=values))
+    # A `started` row stays: an overlapping tick that finds the application records nothing.
+    db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["user_id", "posting_id"],
+            set_=values,
+            where=ScoreStart.outcome != STARTED,
+        )
+    )
 
 
 def _refusal(db: Session, user_id: uuid.UUID, posting: Job) -> str | None:
@@ -188,9 +201,10 @@ def start_one(
     stub_base: str | None = None,
 ) -> str | None:
     """Step 3 of the module docstring: `started`, the code of a refusal (both recorded), or None
-    when nothing was recorded (the setting off, the pause on, no reading, below the threshold:
-    a later search or rating looks again). Commits; raises JobBusyError and DocumentBusyError
-    with nothing written (the caller rolls back, the person stays due)."""
+    when nothing was recorded (the setting off, the pause on, no reading, below the threshold,
+    rules that cannot be read: a later search, rating or change of the setting looks again).
+    Commits; raises JobBusyError and DocumentBusyError with nothing written (the caller rolls
+    back, the person stays due)."""
     store.lock_person(db, user_id)
     posting = jobs_service.lock_job(db, user_id, posting_id)
     if posting is None:
@@ -207,6 +221,9 @@ def start_one(
         db.rollback()
         return None
     code = _refusal(db, user_id, posting)
+    if code == UNRECORDED:
+        db.rollback()
+        return None
     if code is None:
         asked = likes.ask_documents(db, user_id, posting.id, now)
 
@@ -299,14 +316,25 @@ def tick(
             if left <= 0:
                 done = False
                 break
+            left -= 1
             with sessions() as db:
                 try:
                     outcome = start_one(db, user_id, pick.posting_id, now, stub_base)
                 except (jobs_service.JobBusyError, store.DocumentBusyError):
                     db.rollback()
-                    done = False
-                    break
-            left -= 1
+                    done = False  # due still: the next tick looks at it again
+                    continue
+                except Exception as exc:  # one posting never stops the apply tick
+                    db.rollback()
+                    logger.warning(
+                        "apply.score_start_failed",
+                        extra={
+                            "user_id": str(user_id),
+                            "posting_id": str(pick.posting_id),
+                            "error": type(exc).__name__,
+                        },
+                    )
+                    continue
             count += outcome == STARTED
         if done:
             with sessions() as db:

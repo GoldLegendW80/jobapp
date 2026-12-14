@@ -9,7 +9,8 @@
   default): unticked, the job page's Apply button fills and sends (`direct`); ticked, it starts
   Review first. Likes keep `mode_after_like`. `score_apply` and `score_apply_from` are "Apply by
   itself from a combined score of" (apply A48, owner 2026-12-14: off for every account, 85 until
-  the person picks a number; `score_start.py`).
+  the person picks a number; `score_start.py`): a PUT that turns it on or sets its threshold
+  wakes `score_start`, so the postings already at or above the threshold start at the next tick.
   PUT changes `mode_after_like`, `paused`, `min_fit`, `review_before_send`, `score_apply` and
   `score_apply_from`; anything else is a 422. Turning Full auto on records the time
   (`full_auto_since`); turning it off sends the person's `held` items to the review queue
@@ -38,7 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.apply import bank, caps, full_auto
+from app.apply import bank, caps, full_auto, score_start
 from app.apply.caps_models import COUNT_MAX, DAYS_MAX, LABEL_MAX
 from app.apply.models import AnswerBankEntry
 from app.db import get_session
@@ -231,6 +232,9 @@ def change_settings(
         score_apply=body.score_apply,
         score_apply_from=body.score_apply_from,
     )
+    if body.score_apply is True or body.score_apply_from is not None:
+        # The postings already at or above the threshold start at the next apply tick.
+        score_start.wake(db, user.id, now)
     held: list[Any] = []
     if body.mode_after_like is not None:
         held = full_auto.turn(db, user.id, body.mode_after_like == "full_auto", now)
