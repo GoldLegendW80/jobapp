@@ -13,7 +13,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agents import failures
+from app.agents import failures, runs
 from app.agents.crypto import Keyring
 from app.agents.models import AgentRun, RunStatus
 from app.agents.runner import RunContext
@@ -251,6 +251,8 @@ def test_a_rating_out_of_time_or_without_a_credential_leaves_the_search_done(
     row = helpers.run(factory, sweep_id, finding(1), reader=read_all(factory, late), rater=cut)
     assert row.status is SweepStatus.done
     assert row.stats["rating"] == {"rated": 0, "left": 1}
+    [cut_run] = jobs_match_runs(factory, late)  # made, then cut by the bound
+    assert cut_run.status not in (RunStatus.queued, RunStatus.running)
     [job] = helpers.jobs_of(factory, late)
     held = match_of(factory, job.id) or {}
     # A run the bound cut let go of the posting and gave its attempt back.
@@ -312,3 +314,23 @@ def test_the_end_wakes_apply_by_itself_after_the_ratings(
     assert during == [None]  # not woken before the ratings were made
     assert row.status is SweepStatus.done
     assert due() is not None
+
+
+def test_a_paused_rating_starts_no_run_and_leaves_the_search_done(
+    factory: sessionmaker[Session], run_context: tuple[RunContext, Keyring]
+) -> None:
+    rc, keyring = run_context
+    user = person(factory, keyring, "j52-paused")
+    helpers.set_profile(factory, user, helpers.search())
+    with factory() as db:
+        earlier = runs.create_run(
+            db, user, match.NAME, None, {"job_ids": [str(uuid.uuid4())]}, match.MODEL, NOW
+        )
+        assert runs.fail_queued(db, earlier.id, failures.REFUSED, NOW)
+        db.commit()
+    sweep_id = helpers.new_sweep(factory, user)
+    rater = match.SweepRater(lambda: rc)
+    row = helpers.run(factory, sweep_id, finding(1), reader=read_all(factory, user), rater=rater)
+    assert row.status is SweepStatus.done
+    assert row.stats["rating"] == {"rated": 0, "left": 1, "skipped": "provider_failure"}
+    assert [run.id for run in jobs_match_runs(factory, user)] == [earlier.id]
