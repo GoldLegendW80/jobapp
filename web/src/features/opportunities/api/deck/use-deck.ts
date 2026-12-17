@@ -41,8 +41,6 @@ import {
 
 /** The next page is read while this many cards or fewer are left on screen. */
 export const PREFETCH_AT = 2;
-/** How long the toast of a swipe, with its Undo, stays (the spec's 10 seconds). */
-export const UNDO_TOAST_MS = 10_000;
 /**
  * The states where apply's cancel sends nothing (api/app/apply/gate.py, UNSENT; use-deck.test.ts
  * reads that file and fails when the two differ). Past them the application is being sent or was
@@ -208,7 +206,6 @@ export function useDeck(filters: DeckFilters) {
     dismissUndo();
     undoToastRef.current = toast.success(message, {
       ...clear(),
-      duration: UNDO_TOAST_MS,
       action: {
         label: "Undo",
         onClick: () => {

@@ -30,7 +30,6 @@ export function usePassPosting() {
       refresh();
       if (undo) return;
       toast.success(`Passed ${named}. It is now Skipped.`, {
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {

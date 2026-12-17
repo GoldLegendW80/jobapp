@@ -3,9 +3,6 @@ import { toast, type ExternalToast } from "sonner";
 
 import type { AskToast } from "../api/use-ask-toasts";
 
-// Long enough to read the posting and reach the link; the card keeps the ask after it.
-export const ASK_TOAST_MS = 30_000;
-
 const LINK =
   "rounded-sm font-medium text-foreground underline underline-offset-4 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -17,7 +14,6 @@ export function showAsk(
   const id = `ask:${ask.key}`;
   toast.warning("The assistant needs you", {
     id,
-    duration: ASK_TOAST_MS,
     ...options,
     description: (
       <span className="flex flex-col gap-1">

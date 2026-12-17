@@ -87,7 +87,6 @@ export function useBulkStatus() {
         const token = result.undo_token;
         if (token)
           toast.success(message, {
-            duration: 15_000,
             action: {
               label: "Undo",
               onClick: () => {

@@ -55,7 +55,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'Confirms an action the person just took, or says why it failed, without stopping them: "Application sent.", "Document deleted.". Reuse the verb of the button that started it. Never for something the person must act on: use Alert or AlertDialog. The app mounts one Toaster; call toast() from sonner.',
+          'Confirms an action the person just took, or says why it failed, without stopping them: "Application sent.", "Document deleted.". Reuse the verb of the button that started it. Never for something the person must act on: use Alert or AlertDialog. Every toast stays 3 seconds (TOAST_MS, the one default of the Toaster: pass no duration), paused while the pointer rests on it, while it is pressed and after Alt+T, and has a cross that closes it at once. The app mounts one Toaster; call toast() from sonner.',
       },
     },
   },
@@ -141,7 +141,8 @@ export const WithDescription: Story = {
   ),
 };
 
-/** Add an action to undo what just happened, for a choice that is easy to make by mistake. */
+/** Add an action to undo what just happened, for a choice that is easy to make by mistake. The
+ * toast is gone after 3 seconds, so the same undo stays reachable on the page too. */
 export const WithAction: Story = {
   render: () => (
     <Button
@@ -195,8 +196,16 @@ export const LongText: Story = {
   ),
 };
 
-/** Open for review: success with a description, an error, an undo and an info, pinned. */
+/** Open for review: success with a description, an error, an undo and an info, pinned, each with
+ * its close cross. */
 export const Shown: Story = {
   render: () => <ReviewToasts />,
   parameters: { docs: { story: { inline: false, height: "420px" } } },
+};
+
+/** On a phone the toasts span the width and each cross keeps a 40 px touch target. */
+export const ShownOnAPhone: Story = {
+  render: () => <ReviewToasts />,
+  globals: { viewport: { value: "mobile2", isRotated: false } },
+  parameters: { docs: { story: { inline: false, height: "520px" } } },
 };

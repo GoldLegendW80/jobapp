@@ -360,11 +360,16 @@ test("select five rows, set them to Shortlisted, then Undo", async () => {
   await bulkBar(page).getByRole("button", { name: "Set status" }).click();
   const toast = page.getByText("5 postings set to Shortlisted.");
   await expect(toast).toBeVisible();
+  // A toast stays 3 seconds; the pointer resting on it pauses it, so it is hovered again after
+  // each resize of the screenshots and before its Undo.
+  const pause = () => toast.hover();
+  await pause();
   await expect(kpi(page, "Found")).toHaveAccessibleName(`Found: ${found - 5}`);
   await expect(kpi(page, "Shortlisted")).toHaveAccessibleName(
     `Shortlisted: ${shortlisted + 5}`,
   );
-  await shots(page, "bulk-undo-toast", false);
+  await shots(page, "bulk-undo-toast", false, pause);
+  await pause();
   await page
     .locator("[data-sonner-toast]")
     .filter({ hasText: "5 postings set to Shortlisted." })
