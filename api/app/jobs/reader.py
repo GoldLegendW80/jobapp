@@ -1157,17 +1157,21 @@ def settle_ended(db: Session) -> int:
     return len(ended)
 
 
-def swept(db: Session, user_id: uuid.UUID, sweep_id: uuid.UUID) -> list[uuid.UUID]:
-    """The postings a sweep stored (their `sweep` event) that wait for a reading."""
-    stored = sa.select(JobEvent.job_id).where(
+def stored_by(user_id: uuid.UUID, sweep_id: uuid.UUID) -> sa.Select[tuple[uuid.UUID]]:
+    """The postings a sweep stored: their `sweep` event."""
+    return sa.select(JobEvent.job_id).where(
         JobEvent.user_id == user_id,
         JobEvent.kind == JobEventKind.sweep,
         JobEvent.data["sweep_id"].astext == str(sweep_id),
     )
+
+
+def swept(db: Session, user_id: uuid.UUID, sweep_id: uuid.UUID) -> list[uuid.UUID]:
+    """The postings a sweep stored that wait for a reading."""
     return list(
         db.scalars(
             sa.select(Job.id)
-            .where(Job.user_id == user_id, Job.id.in_(stored), _unread())
+            .where(Job.user_id == user_id, Job.id.in_(stored_by(user_id, sweep_id)), _unread())
             .order_by(Job.created_at, Job.id)
         )
     )

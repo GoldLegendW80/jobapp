@@ -54,7 +54,9 @@ Agents queue (app.queue.AGENTS, agents A2, app/agents/runner.py):
   one batch of saved postings not read yet as a run_agent job, one such run at a time for the
   whole app, so it holds at most one of the MAX_AGENT_RUNS slots. A sweep reads the postings it
   stored in its own job once its websites ended (reader.SweepReader), never on this queue, one
-  run at a time for every sweep of the worker together (reader.SWEEP_READS_AT_ONCE). With
+  run at a time for every sweep of the worker together (reader.SWEEP_READS_AT_ONCE), then
+  rates them for career and culture before it ends (match.SweepRater, jobs J52, in the same
+  slots). With
   nothing to read, the same tick queues a batch of the career and culture reading (jobs J38,
   app/jobs/match.py `start`), counted in that one run.
 - profile_titles_tick: cron every minute: starts the automatic job title suggestions due after
@@ -173,7 +175,7 @@ from app.db import build_engine, build_sessionmaker
 from app.documents import render_job
 from app.identity.service import utcnow
 from app.ingestion import jobs as ingestion_jobs
-from app.jobs import liveness_timer, reader, rescore, schedule, searches, service, sweep
+from app.jobs import liveness_timer, match, reader, rescore, schedule, searches, service, sweep
 from app.jobs.models import Sweep
 from app.logging_config import configure_logging
 
@@ -313,6 +315,7 @@ async def run_sweep(ctx: dict[str, Any], sweep_id: str) -> None:
         apis=(boards.Boards(ctx.get("boards_transport")), linkedin),
         browser=websites,
         reader=reader.SweepReader(lambda: agent_context(ctx)),
+        rater=match.SweepRater(lambda: agent_context(ctx)),
     )
     if "redis" in ctx:
         owner = await asyncio.to_thread(owner_of, sessions_of(ctx), uuid.UUID(sweep_id))

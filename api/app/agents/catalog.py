@@ -290,6 +290,7 @@ FLOWS: dict[str, Flow] = {
             ("sweep", "web_discovery", "searches the whole web"),
             ("web_discovery", "postings", "stores verified postings"),
             ("sweep", "posting_reader", "then reads its postings"),
+            ("sweep", "jobs_match", "then rates them"),
             # worker.py cron:posting_reader, reader.tick.
             ("backlog", "posting_reader", "reads the unread ones"),
             ("posting_reader", "postings", "fills facts and text"),
