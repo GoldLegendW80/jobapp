@@ -637,3 +637,19 @@ Owns: `api/app/jobs/text_marks.py`, `api/app/jobs/feeds/__init__.py` (`_Text`, `
 Decided by the build: the marks are J50's own (`• `, `## `), so the text reads the same before J50 lands; an `ol` is marked "• " (its numbers are the browser's, not the text's); a one line value (`feeds.line`) and the page a liveness check reads hold no mark; the pass's repair of an Arbeitnow text stored as the failed shape (`arbeitnow.repair`) writes the marks as a new save does (J39's tests hold the repair equal to the answer read today), and repairs no text it did not repair before; no other stored text is rewritten; the 300 character short description (`Job.description`) stays plain: every save writes `text_marks.head(text, 300)` (the marks of the lines left out), and `boards/lines._derived` still treats a description equal to the stored text's head, marked or plain, as unedited. Left: an `ol`'s numbers; a one line board text relined against items of which only some wrote their own bullet.
 
 Acceptance: the issue's items (`test_j51_marks.py`, the whole `api/tests/jobs`, `api/tests/ingestion` and `api/tests/browser`).
+
+### J52: every posting but a closed one is rated, and a search rates its own postings before it ends
+
+Owner, 2026-12-17 (issue [#1023](https://github.com/GoldLegendW80/jobapp/issues/1023)), on a skipped posting with a keyword fit of 83 whose "Why it fits" said "Not read yet": "sur la liste, je veux voir le score combiné et au détail d'un job je veux voir tous les scores", then "c'est quand l'agent de recherche a trouvé des jobs qu'il doit les envoyer au scoring avant de les enregistrer". The rating (`match._ratable`) took only open postings without a badge, and only from the reader's backlog, which waits for the person's search to end. Spec: [SPEC-jobs, Career and culture](../../SPEC-jobs.md#career-and-culture-jobs-j38-876) and [Sweep](../../SPEC-jobs.md#sweep). Branch `jobs/J52-rate-every-posting`.
+
+| Id | Issue | What | Scope | Depends on | Migration | Group |
+|---|---|---|---|---|---|---|
+| J52 | #1023 | `_ratable`: every status but `closed`, any badge, the floor, attempts, order and daily cap kept for the backlog; `match.SweepRater`, the search's rating of its own postings after its reading and before `finish_done` (no floor, no cap, the reader's slot, `sweep_id` in the run's input so its binding passes during that search, the search's Activity workflow); `stats.rating` | M | none | none | 1 |
+
+Owns: `api/app/jobs/match.py`, `api/tests/jobs/test_j52_rate_every_posting.py`, the "which postings" test of `test_j38_match.py`. Touches: `api/app/jobs/sweep.py` (`Stats.rating`, `run_sweep`'s `rater`), `api/app/jobs/reader.py` (`stored_by`, shared with `swept`), `api/app/worker.py` (the rater given to the sweep), `api/app/agents/workflows.py` and `catalog.py` (`jobs_match` a step of the job search).
+
+Decided by the build (planner defaults the owner may change): the search's rating has no daily cap (its postings are bounded by what it found; its runs count in the backlog's day); it waits for the reading, since the rating reads the text the reader cuts, so a posting the reader did not read in the search is left for the backlog, which rates it once read; 20 minutes for the rating (`SWEEP_RATING_MAX_S`); a posting with no fit (no skills saved) is rated by a search too. Apply by itself from a score, Discover and Full auto keep reading only open postings without a badge.
+
+Left: Activity's sweep step names the readings, not the ratings; measure after the deploy how long a search's rating takes and how many postings it leaves.
+
+Acceptance: the issue's items (`test_j52_rate_every_posting.py`, `test_j38_match.py`, the whole `api/tests/jobs`).

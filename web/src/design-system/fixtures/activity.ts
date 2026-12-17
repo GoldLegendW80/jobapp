@@ -60,7 +60,7 @@ export const WORKFLOWS: Workflow[] = [
     key: "job_search",
     title: "Job search",
     sentence:
-      "A sweep: each job website searched by an agent, then each new posting read.",
+      "A sweep: each job website searched by an agent, then each new posting read and rated.",
     flow: subflow("finding", [
       "search",
       "onboarding",
@@ -69,6 +69,7 @@ export const WORKFLOWS: Workflow[] = [
       "sweep",
       "browser_discovery",
       "posting_reader",
+      "jobs_match",
       "help",
       "postings",
     ]),

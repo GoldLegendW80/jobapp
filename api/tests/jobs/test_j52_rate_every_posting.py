@@ -213,12 +213,7 @@ def test_a_failed_rating_leaves_the_search_done_and_its_postings_to_the_backlog(
     sweep_id = helpers.new_sweep(factory, user)
     found = [finding(n) for n in range(match.BATCH_MAX + 1)]
     refused = match.SweepRater(lambda: rc, script="refused")
-
-    async def read_all(plan: Any, stats: Any, deadline: float) -> None:
-        with factory() as db, db.begin():
-            db.execute(sa.update(Job).where(Job.user_id == user).values(read_at=NOW))
-
-    row = helpers.run(factory, sweep_id, *found, reader=read_all, rater=refused)
+    row = helpers.run(factory, sweep_id, *found, reader=read_all(factory, user), rater=refused)
     assert row.status is SweepStatus.done
     assert row.stats["rating"] == {
         "rated": 0,
@@ -233,6 +228,42 @@ def test_a_failed_rating_leaves_the_search_done_and_its_postings_to_the_backlog(
         assert "run" not in held
         assert "career" not in held
         assert held.get("attempts", 0) == 0
+
+
+def read_all(factory: sessionmaker[Session], user: uuid.UUID) -> Any:
+    """A reader hook that marks every posting of the person read, with no run."""
+
+    async def hook(plan: Any, stats: Any, deadline: float) -> None:
+        with factory() as db, db.begin():
+            db.execute(sa.update(Job).where(Job.user_id == user).values(read_at=NOW))
+
+    return hook
+
+
+def test_a_rating_out_of_time_or_without_a_credential_leaves_the_search_done(
+    factory: sessionmaker[Session], run_context: tuple[RunContext, Keyring]
+) -> None:
+    rc, keyring = run_context
+    late = person(factory, keyring, "j52-late")
+    helpers.set_profile(factory, late, helpers.search())
+    sweep_id = helpers.new_sweep(factory, late)
+    cut = match.SweepRater(lambda: rc, rating_s=0.0)
+    row = helpers.run(factory, sweep_id, finding(1), reader=read_all(factory, late), rater=cut)
+    assert row.status is SweepStatus.done
+    assert row.stats["rating"] == {"rated": 0, "left": 1}
+    [job] = helpers.jobs_of(factory, late)
+    held = match_of(factory, job.id) or {}
+    # A run the bound cut let go of the posting and gave its attempt back.
+    assert "run" not in held
+    assert held.get("attempts", 0) == 0
+    keyless = person(factory, None, "j52-keyless")
+    helpers.set_profile(factory, keyless, helpers.search())
+    sweep_id = helpers.new_sweep(factory, keyless)
+    rater = match.SweepRater(lambda: rc)
+    row = helpers.run(factory, sweep_id, finding(2), reader=read_all(factory, keyless), rater=rater)
+    assert row.status is SweepStatus.done
+    assert row.stats["rating"] == {"rated": 0, "left": 1, "skipped": "no_credential"}
+    assert jobs_match_runs(factory, keyless) == []
 
 
 def test_a_rating_that_raises_never_fails_the_search(
