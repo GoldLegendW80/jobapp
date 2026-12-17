@@ -49,9 +49,28 @@ describe("Toaster", () => {
     expect(screen.queryByText("Posting passed.")).not.toBeInTheDocument();
   });
 
-  it("pauses while the pointer is over the toasts", async () => {
+  it.each([
+    [
+      "the pointer rests on it",
+      (toasts: Element) => {
+        fireEvent.mouseEnter(toasts);
+      },
+    ],
+    [
+      "it is pressed",
+      (toasts: Element) => {
+        fireEvent.pointerDown(toasts);
+      },
+    ],
+    [
+      "Alt+T reaches it",
+      () => {
+        fireEvent.keyDown(document, { altKey: true, code: "KeyT" });
+      },
+    ],
+  ])("pauses while %s", async (_while, pause) => {
     const shown = await show("Application sent.");
-    fireEvent.mouseEnter(shown.closest("[data-sonner-toaster]")!);
+    pause(shown.closest("[data-sonner-toaster]")!);
     await wait(TOAST_MS * 3);
     expect(screen.getByText("Application sent.")).toBeInTheDocument();
   });

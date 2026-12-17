@@ -36,7 +36,6 @@ export function LikeButton({
           ? `${plural(liked, "posting")} liked. In Full auto, your Like is your approval: the app fills each form and submits it as soon as every check passes; the rest waits for you in Applications.`
           : `${plural(liked, "posting")} liked. The assistant fills each form, then waits for your approval in Applications.`,
         {
-          duration: 10_000,
           action: {
             label: "Open Applications",
             onClick: () => {

@@ -69,7 +69,6 @@ export function PostingChoices({
           ? `Liked ${named}. In Full auto, your Like is your approval: the app fills the form and submits it as soon as every check passes.`
           : `Liked ${named}. The assistant fills the form, then waits for your approval in Applications.`,
         {
-          duration: 10_000,
           action: {
             label: "Open Applications",
             onClick: () => {

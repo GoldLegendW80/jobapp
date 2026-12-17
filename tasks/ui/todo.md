@@ -553,3 +553,18 @@ targets 40 px.
 - Key figures (Overview, Settings, Applying): 24 px value and tighter padding on a phone.
 - Heights before and after at 1440 by 900 and 390 by 844, from the Pages stories, are in the pull
   request.
+
+## UI17: notifications stay 3 seconds, with a close cross
+
+Issue #1024. Depends on: none. Branch `ui/UI17-toasts-3s-close`. The owner, 2026-12-17: every
+notification stays 3 seconds and has a cross that closes it.
+
+- One duration for every toast: `TOAST_MS` (3000 ms), the Toaster's default
+  (components/ui/sonner.tsx); no call passes its own (the like, pass, swipe, bulk status, silent
+  close, ask and run end toasts lost theirs). Sonner's pause stays: while hovered, pressed or
+  reached with Alt+T.
+- `closeButton` on the Toaster, named "Close the notification", drawn with the tokens, 24 px with
+  a 40 px touch target.
+- What a toast offered stays reachable once it is gone: a swipe's undo in Undo last, a Pass, a
+  bulk status or a silent close through the posting's Status, an ask on the posting's page and in
+  Applications, a run's end on Activity. No confirmation step is added.
