@@ -1,8 +1,9 @@
 """The career and culture reading (jobs J38, issue #876; SPEC-jobs.md, "Career and culture"): a
 model reads, in batches, how each posting matches the career and the culture the person's profile
 states, and the app stores that reading on the posting (`jobs.match`, migration 0055) and serves
-it with `scoring.blend`. Nothing reads the scores to decide yet: the fit, the order of the
-lists, the minimum fit and Full auto stay as they are. Its `permit` (jobs J47), the place where
+it with `scoring.blend`. Every posting but a closed one is rated, whatever its status or criteria
+badge (jobs J52), so each shows its blend; what a status or a badge decides (Discover, Full auto,
+Apply by itself from a score) is read where it decides. Its `permit` (jobs J47), the place where
 the posting requires the right to work, is read by code (work_permit.py). The two dimensions and
 their bands are adapted from the evaluation rubric of ai-job-search (MIT, NOTICE).
 
@@ -25,15 +26,18 @@ posting text, a score or a word.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import importlib.util
 import json
 import logging
+import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -43,12 +47,16 @@ from app.agents import credentials, definitions, failures, runs
 from app.agents.models import AgentRun, RunStatus
 from app.apply.answers import COUNTRIES
 from app.config import get_settings
-from app.jobs import assess, criteria_badge, reader, service
+from app.jobs import assess, reader, service
 from app.jobs import signals as texts
-from app.jobs.models import Job, Sweep, SweepStatus
+from app.jobs.models import Job, JobStatus, Sweep, SweepStatus
 from app.profile import fit_summary
 from app.profile.models import Profile
 from app.profile.schemas import SearchSection, TermList
+
+if TYPE_CHECKING:
+    from app.agents.runner import RunContext
+    from app.jobs.sweep import Plan, Stats
 
 logger = logging.getLogger("app.jobs.match")
 
@@ -63,6 +71,8 @@ ATTEMPTS_MAX = 3
 MAX_TURNS = 40
 WALL_TIME_S = 900.0
 POINTS_MAX = 3
+# Jobs J52: a sweep's rating of its own postings, from its start (planner default).
+SWEEP_RATING_MAX_S = 1200.0
 WORDS_MAX = 120  # characters of one strength or gap
 FACTS_SHOWN_MAX = 30_000
 INSTRUCTIONS_SHOWN_MAX = 2_000
@@ -95,6 +105,8 @@ class MatchInput(BaseModel):
 
     job_ids: list[uuid.UUID] = Field(min_length=1, max_length=BATCH_MAX)
     script: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,40}$")
+    # Jobs J52: the sweep whose own postings the run rates, the one search it may bind during.
+    sweep_id: uuid.UUID | None = None
 
 
 def _text_digest() -> sa.ColumnElement[str]:
@@ -102,16 +114,16 @@ def _text_digest() -> sa.ColumnElement[str]:
     return sa.func.encode(sa.func.sha256(sa.func.convert_to(Job.posting_text, "UTF8")), "hex")
 
 
-def _ratable(floor: int) -> sa.ColumnElement[bool]:
-    """A posting to rate: open, its text read from its own page or a feed, no badge, a fit of at
-    least `floor`, not rated for its current text, fewer than ATTEMPTS_MAX attempts on that text,
-    and no run holding it."""
+def _ratable(floor: int | None) -> sa.ColumnElement[bool]:
+    """A posting to rate: any status but closed and any criteria badge (jobs J52), its text read
+    from its own page or a feed, a fit of at least `floor` (None: any fit, a search's own
+    postings), not rated for its current text, fewer than ATTEMPTS_MAX attempts on that text, and
+    no run holding it."""
     digest = _text_digest()
     return sa.and_(
-        Job.status.in_(criteria_badge.OPEN),
+        Job.status != JobStatus.closed,
         reader._readable(),
-        sa.func.coalesce(sa.func.cardinality(Job.outside_criteria), 0) == 0,
-        Job.fit >= floor,
+        sa.true() if floor is None else Job.fit >= floor,
         Job.match["text"].astext.is_distinct_from(digest),
         sa.or_(
             Job.match["tried"].astext.is_distinct_from(digest),
@@ -129,13 +141,17 @@ def _sweeping(user_id: uuid.UUID | None = None) -> sa.Select[tuple[uuid.UUID]]:
 def bind_ratings(db: Session, run: AgentRun) -> Mapping[str, Any] | None:
     """What a run rates: `{"jobs": [id, ...], "texts": [digest, ...]}`, the postings of its input
     that are still the run's person's and hold a text, in the input's order, and the digest of
-    each one's text as the run starts. None when none is left or a search of the person runs: the
+    each one's text as the run starts. None when none is left or a search of the person runs, but
+    the one whose own postings the run rates (jobs J52, `SweepRater`, once its sources ended): the
     run then fails before any model call (and gives its attempts back, `settle`)."""
     try:
         given = MatchInput.model_validate(run.input or {})
     except ValidationError:
         return None
-    if db.scalar(_sweeping(run.user_id).limit(1)) is not None:
+    sweeping = _sweeping(run.user_id)
+    if given.sweep_id is not None:
+        sweeping = sweeping.where(Sweep.id != given.sweep_id)
+    if db.scalar(sweeping.limit(1)) is not None:
         return None
     wanted = list(dict.fromkeys(given.job_ids))
     held = {
@@ -602,12 +618,15 @@ def begin(
     user_id: uuid.UUID,
     ids: list[uuid.UUID],
     now: datetime,
-    floor: int,
+    floor: int | None,
     script: str | None = None,
+    sweep_id: uuid.UUID | None = None,
+    flow: runs.WorkflowRef | None = None,
 ) -> tuple[uuid.UUID, int] | str:
     """A queued run of the postings of `ids` still to rate and not held by another transaction,
     each counted as an attempt on its current text held by the run: its id and how many it
-    holds, or why none was made ("no_credential", "busy", "none"). The caller commits."""
+    holds, or why none was made ("no_credential", "busy", "none"). A sweep's own rating gives
+    `sweep_id` and its `flow`; the backlog's is its own workflow. The caller commits."""
     if credentials.get(db, user_id) is None:
         return "no_credential"
     held = db.execute(
@@ -620,10 +639,10 @@ def begin(
         return "none"
     order = {job_id: at for at, job_id in enumerate(ids)}
     chosen = sorted(held, key=lambda row: order.get(row.id, len(order)))
-    data = MatchInput(job_ids=[row.id for row in chosen], script=script).model_dump(
-        mode="json", exclude_none=True
-    )
-    flow = runs.WorkflowRef("posting_rating", trigger="backlog")
+    data = MatchInput(
+        job_ids=[row.id for row in chosen], script=script, sweep_id=sweep_id
+    ).model_dump(mode="json", exclude_none=True)
+    flow = flow or runs.WorkflowRef("posting_rating", trigger="backlog")
     try:
         run = runs.create_run(db, user_id, NAME, None, data, MODEL, now, flow)
     except runs.ActiveRunsError:
@@ -779,6 +798,149 @@ def start(
         )
         return [made[0]]
     return []
+
+
+# --- a sweep's own postings (jobs J52) -------------------------------------------------------
+
+
+def swept(db: Session, user_id: uuid.UUID, sweep_id: uuid.UUID) -> list[uuid.UUID]:
+    """The postings a sweep stored that its rating takes, whatever their fit: the reader read them
+    or gave them up (one still to read is left for the backlog, which rates it once read), the
+    newest found first."""
+    return list(
+        db.scalars(
+            sa.select(Job.id)
+            .where(
+                Job.user_id == user_id,
+                Job.id.in_(reader.stored_by(user_id, sweep_id)),
+                sa.not_(reader._unread()),
+                _ratable(None),
+            )
+            .order_by(Job.found_on.desc(), Job.created_at.desc(), Job.id)
+        )
+    )
+
+
+def _rated(db: Session, ids: list[uuid.UUID]) -> int:
+    """How many of `ids` hold a reading of their text now."""
+    return (
+        db.scalar(
+            sa.select(sa.func.count())
+            .select_from(Job)
+            .where(Job.id.in_(ids), Job.match["text"].astext == _text_digest())
+        )
+        or 0
+    )
+
+
+@dataclass
+class SweepRater:
+    """The sweep's rating of the postings it stored (sweep.py `run_sweep`, after its reading and
+    before it ends, so the end's wake of Apply by itself reads them): batches of BATCH_MAX one
+    after the other, each run holding one of the worker's slots of the sweeps' reading runs
+    (`reader._slots`), until `rating_s` from its start or reader.SWEEP_MARGIN_S before the sweep's
+    `deadline` (monotonic). No fit floor and no daily cap: the runs count in the day the backlog
+    reads (`given`). Without a credential, or while the person's reading or rating is paused, it
+    starts none; after a run that failed for the credential, the provider or the worker it starts
+    no other (`skipped`). What it leaves stays for the backlog. Its counts go to `stats.rating`:
+    rated, and left."""
+
+    context: Callable[[], RunContext]
+    script: str | None = None
+    rating_s: float = SWEEP_RATING_MAX_S
+
+    async def __call__(self, plan: Plan, stats: Stats, deadline: float) -> None:
+        context = self.context()
+        user_id, sweep_id = plan.user_id, plan.sweep_id
+        ids = await asyncio.to_thread(
+            reader._in_db, context.sessions, lambda db: swept(db, user_id, sweep_id)
+        )
+        if not ids:
+            return
+        rating = stats.rating
+        rating.update(rated=0, left=len(ids))
+
+        def why_not(db: Session) -> str | None:
+            if credentials.get(db, user_id) is None:
+                return "no_credential"
+            now = context.clock()
+            if reader.paused(db, user_id, now) or paused(db, user_id, now):
+                return "provider_failure"
+            return None
+
+        skipped = await asyncio.to_thread(reader._in_db, context.sessions, why_not)
+        left_s = min(self.rating_s, deadline - reader.SWEEP_MARGIN_S - time.monotonic())
+        if skipped is None:
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(max(0.0, left_s)):
+                    for at in range(0, len(ids), BATCH_MAX):
+                        skipped = await self._rate(context, plan, ids[at : at + BATCH_MAX])
+                        if skipped:
+                            break
+        done = await asyncio.to_thread(reader._in_db, context.sessions, lambda db: _rated(db, ids))
+        rating.update(rated=done, left=len(ids) - done)
+        if skipped:
+            rating["skipped"] = skipped
+        logger.info("sweep postings rated", extra={"sweep_id": str(sweep_id), **rating})
+
+    async def _rate(self, context: RunContext, plan: Plan, batch: list[uuid.UUID]) -> str | None:
+        """One run of one batch, to its end, in one of the worker's slots; why no further run
+        should start, else None."""
+        from app.agents import runner  # the SDK: the worker's image only
+
+        script = self.script
+
+        def create(db: Session) -> tuple[uuid.UUID, int] | str:
+            now = context.clock()
+            return begin(db, plan.user_id, batch, now, None, script, plan.sweep_id, plan.flow)
+
+        async with reader._slots():
+            creating = asyncio.ensure_future(
+                asyncio.to_thread(reader._in_db, context.sessions, create)
+            )
+            try:
+                made = await asyncio.shield(creating)
+            except asyncio.CancelledError:
+                with contextlib.suppress(Exception):
+                    late = await asyncio.shield(creating)
+                    if not isinstance(late, str):
+                        await _let_go(context, late[0])
+                raise
+            if isinstance(made, str):
+                return None if made == "none" else made
+            run_id = made[0]
+            try:
+                await runner.execute(context, run_id)
+            except asyncio.CancelledError:
+                await _let_go(context, run_id)
+                raise
+            except Exception as error:
+                logger.warning(
+                    "a sweep rating run failed",
+                    extra={"run_id": str(run_id), "error_type": type(error).__name__},
+                )
+        try:
+            blamed = await asyncio.to_thread(
+                reader._in_db, context.sessions, lambda db: settle(db, run_id)
+            )
+        except Exception as error:  # left to the backlog's settle_ended
+            logger.warning(
+                "a sweep rating run was not settled",
+                extra={"run_id": str(run_id), "error_type": type(error).__name__},
+            )
+            return None
+        return f"{blamed}_failure" if blamed else None
+
+
+async def _let_go(context: RunContext, run_id: uuid.UUID) -> None:
+    """A run cut by the sweep's stop or its rating's bound, as the reader's (`reader._let_go`)."""
+    from app.apply.agents import _release
+
+    await _release(context, run_id)
+    with contextlib.suppress(Exception):
+        await asyncio.shield(
+            asyncio.to_thread(reader._in_db, context.sessions, lambda db: settle(db, run_id))
+        )
 
 
 if importlib.util.find_spec("claude_agent_sdk") is not None:

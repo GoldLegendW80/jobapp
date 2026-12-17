@@ -169,6 +169,11 @@
           "label": "then reads its postings"
         },
         {
+          "from": "sweep",
+          "to": "jobs_match",
+          "label": "then rates them"
+        },
+        {
           "from": "backlog",
           "to": "posting_reader",
           "label": "reads the unread ones"

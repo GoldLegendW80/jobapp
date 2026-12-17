@@ -355,19 +355,29 @@ def test_which_postings_are_rated_and_in_which_order(
     floor = add(factory, user, found_on=date(2026, 11, 21), fit=50, fit_overridden=True)
     never_badged = add(factory, user, found_on=date(2026, 11, 20), outside_criteria=None)
     unread_given_up = add(factory, user, found_on=date(2026, 11, 19), read_at=None, read_attempts=3)
+    # Jobs J52: any status but closed, any badge.
+    applied = add(factory, user, found_on=date(2026, 11, 18), status=JobStatus.applied)
+    skipped = add(factory, user, found_on=date(2026, 11, 17), status=JobStatus.skipped)
+    badged = add(factory, user, found_on=date(2026, 11, 16), outside_criteria=["contract"])
     left = [
         add(factory, user, fit=49),
         add(factory, user, fit=None),
-        add(factory, user, status=JobStatus.applied),
-        add(factory, user, status=JobStatus.skipped),
-        add(factory, user, outside_criteria=["contract"]),
+        add(factory, user, status=JobStatus.closed),
         add(factory, user, list_url="https://jobs.example-robotics.test/list"),
         add(factory, user, posting_text="   "),
         add(factory, user, match={"text": reader._digest(TEXT), "career": 70, "culture": 60}),
         add(factory, user, match={"tried": reader._digest(TEXT), "attempts": 3}),
     ]
     [run_id] = start(factory)
-    assert given_ids(factory, run_id) == [first, floor, never_badged, unread_given_up]
+    assert given_ids(factory, run_id) == [
+        first,
+        floor,
+        never_badged,
+        unread_given_up,
+        applied,
+        skipped,
+        badged,
+    ]
     assert not set(left) & set(given_ids(factory, run_id))
     for job_id in given_ids(factory, run_id):
         assert match_of(factory, job_id) == {

@@ -39,7 +39,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
     Workflow(
         "job_search",
         "Job search",
-        "A sweep: each job website searched by an agent, then each new posting read.",
+        "A sweep: each job website searched by an agent, then each new posting read and rated.",
         "finding",
         (
             "search",
@@ -50,6 +50,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "browser_discovery",
             "web_discovery",
             "posting_reader",
+            "jobs_match",
             "help",
             "postings",
         ),

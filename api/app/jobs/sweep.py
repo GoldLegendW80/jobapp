@@ -20,8 +20,9 @@ One sweep, `run_sweep(sweep_id)`:
    interactive finder (app/browser/finder.py), one website after the other, as long as they
    take (B20, owner 2026-11-04): only BROWSER_SEARCH_MAX_S from the sweep's start, the guard
    against a dead process below arq's own timeout, and the run's Cancel end them. Then the
-   postings this sweep stored are read by the posting reader (app/jobs/reader.py, jobs J19) within
-   its own bound, its failures never the sweep's. A source that failed is tried once more after
+   postings this sweep stored are read by the posting reader (app/jobs/reader.py, jobs J19), then
+   rated for career and culture (app/jobs/match.py `SweepRater`, jobs J52), each within its own
+   bound, their failures never the sweep's. A source that failed is tried once more after
    the others' first attempt (browser B24, `_retry`, below). A hook that
    raises ends alone (logged, each one): the others run to their end, then the
    sweep fails as it did when that hook ran alone, and the websites do not start. A commit that
@@ -469,6 +470,9 @@ class Stats:
     # The reading of the postings this sweep stored (jobs J19, reader.SweepReader): read,
     # refused, failed, left, and why it stopped (`skipped`); empty when nothing was to read.
     reading: dict[str, Any] = field(default_factory=dict)
+    # Jobs J52: the career and culture rating of those postings (match.SweepRater): rated, left
+    # (for the backlog), and why it stopped (`skipped`); empty when nothing was to rate.
+    rating: dict[str, Any] = field(default_factory=dict)
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -1094,11 +1098,13 @@ async def run_sweep(
     feeds: FeedHook | None = None,
     apis: Sequence[BrowserHook | None] = (),
     reader: ReaderHook | None = None,
+    rater: ReaderHook | None = None,
 ) -> None:
     """Run one sweep to its end (module docstring): `alerts`, `feeds` and the `apis` side by
     side within `timeout_s` of the start, then `browser` until `browser_s` from the start (B20:
-    no time cap of its own), then `reader` on the postings stored, within its own bound. Never
-    raises for a website's failure nor for the reading; any other error fails the sweep and is
+    no time cap of its own), then `reader` on the postings stored, then `rater` on them (jobs
+    J52), each within its own bound, before the end wakes Apply by itself. Never raises for a
+    website's failure nor for the reading or the rating; any other error fails the sweep and is
     re-raised only for cancellation."""
     plan = await asyncio.to_thread(claim, sessions, sweep_id, clock())
     if plan is None:
@@ -1160,6 +1166,8 @@ async def run_sweep(
                 await retrying
                 if reader is not None and not commits.unsettled:
                     await _read_postings(reader, plan, stats, started + browser_s)
+                if rater is not None and not commits.unsettled:
+                    await _read_postings(rater, plan, stats, started + browser_s, "rating")
             finally:
                 beating.cancel()
         stats.duration = round(time.monotonic() - started, 2)
@@ -1515,14 +1523,17 @@ async def _retried(plan: Plan, stats: Stats, entry: dict[str, Any], timed_out: b
         not_retried(entry, "not_started")
 
 
-async def _read_postings(reader: ReaderHook, plan: Plan, stats: Stats, deadline: float) -> None:
-    """The reading phase (jobs J19): what it raises is logged and ends it alone, so a sweep never
-    fails because of it; the postings it did not read stay for the backlog."""
+async def _read_postings(
+    reader: ReaderHook, plan: Plan, stats: Stats, deadline: float, phase: str = "reading"
+) -> None:
+    """The reading phase (jobs J19) or the rating phase (jobs J52): what it raises is logged and
+    ends it alone, so a sweep never fails because of it; the postings it did not take stay for
+    the backlog."""
     try:
         await reader(plan, stats, deadline)
     except Exception as error:
         logger.warning(
-            "sweep reading failed",
+            "sweep rating failed" if phase == "rating" else "sweep reading failed",
             extra={"sweep_id": str(plan.sweep_id), "error_type": type(error).__name__},
         )
 
