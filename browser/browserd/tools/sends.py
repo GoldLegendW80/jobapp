@@ -160,7 +160,14 @@ class Watch:
         sessions, self.sessions = self.sessions, []
         for session in sessions:
             with contextlib.suppress(Exception):
-                asyncio.ensure_future(session.detach())  # noqa: RUF006
+                detached = asyncio.ensure_future(session.detach())
+                # A tab that navigated away took its session: its detach fails, unlogged.
+                detached.add_done_callback(_retrieved)
+
+
+def _retrieved(task: "asyncio.Future[Any]") -> None:
+    if not task.cancelled():
+        task.exception()
 
 
 def _closed(page: Any) -> bool:

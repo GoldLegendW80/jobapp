@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -26,6 +27,7 @@ from browserd import detect  # noqa: E402
 from browserd.tools import actions  # noqa: E402
 
 from tests.browser.test_a19_agent_lease import tab  # noqa: E402
+from tests.browser.test_a35_sends import Context, Page  # noqa: E402
 
 
 def control(names: list[str], *, filled: int = 0, **rest: Any) -> dict[str, Any]:
@@ -60,6 +62,7 @@ def test_an_apply_button_with_nothing_filled_opens_the_form(name: str) -> None:
     assert lease.judge(facts, "click", "browser_click") is None
     assert not lease.submitted  # no possible send traced
     assert not lease.step_submit
+    assert lease.opening  # its click is watched (`opening_click`)
 
 
 @pytest.mark.parametrize(
@@ -124,9 +127,50 @@ def test_what_is_not_an_apply_button_with_nothing_filled_is_refused(facts: Any, 
     assert refused["error"] in ("submit_permit", "unreadable"), why
 
 
-def test_a_form_in_the_page_with_nothing_to_fill_lets_its_apply_button_through() -> None:
-    # A page wrapped in one form (a site built so), no field a person fills in it.
-    assert detect.opens_form({**LANDING, "in_form": True, "form_entries": 0}, action="click")
+# a50/hidden-post.html: a board's one click apply, a POST form of hidden inputs only (the
+# person's session holds the profile) and its "Postuler"; FACTS_JS reads no entry in it.
+HIDDEN_POST = control(["Postuler"], in_form=True, form_entries=0)
+
+
+@pytest.mark.parametrize(
+    ("facts", "why"),
+    [
+        (HIDDEN_POST, "a submit button of a form of hidden inputs"),
+        ({**HIDDEN_POST, "tag": "input"}, "an input of type submit"),
+        ({**HIDDEN_POST, "tag": "input", "type": "image"}, "an image input"),
+        ({**HIDDEN_POST, "point": {**HIDDEN_POST["point"], "in_form": False}}, "the target only"),
+        ({**LANDING, "point": {**HIDDEN_POST["point"]}}, "the point only"),
+        ({**LANDING, "in_form": True, "form_entries": 0}, "a page wrapped in one form"),
+    ],
+)
+def test_a_form_s_submit_control_never_opens_it_whatever_its_fields(facts: Any, why: str) -> None:
+    assert detect.submits_a_form(facts, "click"), why
+    assert not detect.opens_form(facts, action="click"), why
+    lease = tab("apply_review", gate=False)
+    assert lease.judge(facts, "click", "browser_click")["error"] == "submit_permit", why
+    assert not lease.opening
+
+
+def test_a_plain_button_in_a_form_with_nothing_to_fill_opens_it() -> None:
+    # A page wrapped in one form (a site built so), no field a person fills in it, and a
+    # `type="button"` control, which submits nothing.
+    plain = control(["Postuler"], in_form=True, form_entries=0, type="button")
+    assert not detect.submits_a_form(plain, "click")
+    assert detect.opens_form(plain, action="click")
+    lease = tab("apply_review", gate=False)
+    assert lease.judge(plain, "click", "browser_click") is None
+    assert lease.opening
+
+
+@pytest.mark.parametrize("epoch", [lambda: 1, lambda: 3, lambda: 1 / 0])
+def test_after_a_take_over_no_apply_button_passes(epoch: Any) -> None:
+    # The person may have filled a server side wizard's steps in Take over (an ask included).
+    lease = tab("apply_review", gate=False)
+    lease.epoch = epoch
+    assert lease.judge(LANDING, "click", "browser_click")["error"] == "submit_permit"
+    assert not lease.opening
+    lease.epoch = lambda: 0
+    assert lease.judge(LANDING, "click", "browser_click") is None
 
 
 @pytest.mark.parametrize("action", ["key", "check", "type"])
@@ -214,3 +258,138 @@ def test_facts_js_reads_the_entries() -> None:
     assert "form_entries: formEntries" in source
     assert '"[role=search], search"' in source
     assert "if (inner) roots.push(inner);" in source  # open shadow roots are read
+
+
+# --- the click of an opener, watched ---------------------------------------------------------
+
+PAGE_URL = "https://www.a50-board.test/offres/applied-robotics-engineer"
+
+
+class Opened:
+    """The page a review lease clicks on, and its context's listeners (test_a35_sends'
+    Context)."""
+
+    def __init__(self, url: str = PAGE_URL) -> None:
+        self.url = url
+        self.context = Context([Page()])
+
+
+def opener(opened: Opened) -> actions.Tab:
+    lease = tab("apply_review", gate=False)
+    assert lease.judge(LANDING, "click", "browser_click") is None
+
+    async def page() -> Opened:
+        return opened
+
+    async def home() -> Context:
+        return opened.context
+
+    lease.page = page  # type: ignore[method-assign]
+    lease.home = home  # type: ignore[method-assign]
+    return lease
+
+
+def clicked(lease: actions.Tab, during: Any) -> dict[str, Any]:
+    async def act() -> dict[str, Any]:
+        during()
+        return {"ok": True}
+
+    return asyncio.run(lease.opening_click(act))
+
+
+def request(method: str, url: str) -> Any:
+    return SimpleNamespace(method=method, url=url)
+
+
+@pytest.mark.parametrize(
+    ("method", "url", "sent"),
+    [
+        ("POST", "https://www.a50-board.test/candidature", True),
+        ("PUT", "https://api.a50-board.test/applications", True),
+        ("post", "https://a50-board.test/x", True),
+        ("POST", "not an address", True),
+        ("GET", "https://www.a50-board.test/candidature?offer=42", False),
+        ("HEAD", "https://www.a50-board.test/", False),
+        ("POST", "https://analytics.a50-tracker.test/collect", False),
+        ("POST", "https://www.a50-board.test.a50-tracker.test/collect", False),
+    ],
+)
+def test_a_request_to_the_page_s_own_site_during_the_click_is_a_possible_send(
+    method: str, url: str, sent: bool
+) -> None:
+    opened = Opened()
+    lease = opener(opened)
+    answer = clicked(lease, lambda: opened.context.listeners["request"](request(method, url)))
+    assert answer == {"ok": True}
+    assert lease.step_submit is sent
+    assert opened.context.listeners == {}  # the watch ends with the click
+
+
+class UnreadUrl:
+    method = "POST"
+
+    @property
+    def url(self) -> str:
+        raise RuntimeError("url")
+
+
+def test_a_request_whose_address_cannot_be_read_is_a_possible_send() -> None:
+    opened = Opened()
+    lease = opener(opened)
+    clicked(lease, lambda: opened.context.listeners["request"](UnreadUrl()))
+    assert lease.step_submit
+
+
+def test_a_form_s_navigation_during_the_click_is_a_possible_send() -> None:
+    opened = Opened()
+    lease = opener(opened)
+
+    def navigation() -> None:
+        [session] = opened.context.sessions.values()
+        session.handlers["Page.frameRequestedNavigation"]({"reason": "formSubmissionPost"})
+
+    clicked(lease, navigation)
+    assert lease.step_submit
+
+
+def test_a_link_s_navigation_sends_nothing() -> None:
+    opened = Opened()
+    lease = opener(opened)
+
+    def navigation() -> None:
+        [session] = opened.context.sessions.values()
+        session.handlers["Page.frameRequestedNavigation"]({"reason": "anchorClick"})
+        opened.context.listeners["request"](request("GET", PAGE_URL + "/postuler"))
+
+    clicked(lease, navigation)
+    assert not lease.step_submit
+
+
+def test_a_page_of_no_site_counts_every_send_and_a_watch_that_fails_is_one() -> None:
+    blank = Opened("about:blank")
+    lease = opener(blank)
+    tracker = request("POST", "https://analytics.a50-tracker.test/collect")
+    clicked(lease, lambda: blank.context.listeners["request"](tracker))
+    assert lease.step_submit
+    opened = Opened()
+    tab_page = Page()
+    opened.context = Context([tab_page], refuses=frozenset({id(tab_page)}))
+    lease = opener(opened)
+    clicked(lease, lambda: None)
+    assert lease.step_submit
+    lease = opener(Opened())
+
+    async def broken() -> Any:
+        raise RuntimeError("no context")
+
+    lease.home = broken  # type: ignore[method-assign]
+    clicked(lease, lambda: None)
+    assert lease.step_submit
+
+
+def test_a_click_that_is_no_opener_is_not_watched() -> None:
+    lease = tab("apply_review", gate=True)
+    assert lease.judge(LANDING, "click", "browser_click") is None
+    assert not lease.opening
+    assert clicked(lease, lambda: None) == {"ok": True}
+    assert not lease.step_submit

@@ -2,7 +2,9 @@
 and the score's assistant too) on the invented pages of tests/ats_forms/a50/, served by the fake
 ATS forms server. The landing page's "Postuler à cette offre" opens the form without the
 capability; the form's "Postuler", once a field is filled, is refused `submit_permit` and the
-fake site records nothing until the gate's click; a button that sends in one click stays refused.
+fake site records nothing until the gate's click; a button that sends in one click stays refused,
+as does a form's button whose form holds hidden inputs only; a plain button whose script sends is
+let through with `step_submit`, a possible send.
 The listing's apply link leads to another role's form; the employer's board holds the right one.
 
 Needs an existing BROWSER_TEST_IMAGE (test_a19_native.py's stack); never builds or pulls one.
@@ -55,6 +57,29 @@ def test_a_button_that_sends_in_one_click_stays_refused(
     refused = review.tool("browser_click", ref=ref(opened["page"], "button", "Postuler en 1 clic"))
     assert refused["error"] == "submit_permit", refused
     assert sent(a19, "a50-one-click") == []
+
+
+def test_a_one_click_form_of_hidden_inputs_stays_refused(
+    a19: Any,  # noqa: F811
+    review: Lease,  # noqa: F811
+) -> None:
+    opened = act(review, "browser_navigate", url=BASE + "hidden-post.html")
+    assert opened["ok"], opened
+    refused = review.tool("browser_click", ref=ref(opened["page"], "button", "Postuler"))
+    assert refused["error"] == "submit_permit", refused
+    assert sent(a19, "a50-hidden-post") == []
+
+
+def test_a_script_s_send_under_a_plain_apply_button_is_a_possible_send(
+    a19: Any,  # noqa: F811
+    review: Lease,  # noqa: F811
+) -> None:
+    opened = act(review, "browser_navigate", url=BASE + "script-post.html")
+    assert opened["ok"], opened
+    clicked = act(review, "browser_click", ref=ref(opened["page"], "button", "Postuler"))
+    assert clicked["ok"], clicked
+    assert clicked.get("step_submit") is True, clicked
+    assert "submit_clicked" not in clicked, clicked
 
 
 def test_the_listing_leads_to_another_role_and_the_board_to_the_right_one(
