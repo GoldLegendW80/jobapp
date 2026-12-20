@@ -24,7 +24,7 @@ pytestmark = pytest.mark.skipif(
 sys.path.insert(0, str(ROOT / "browser"))
 
 from browserd import detect  # noqa: E402
-from browserd.tools import actions  # noqa: E402
+from browserd.tools import actions, sends  # noqa: E402
 
 from tests.browser.test_a19_agent_lease import tab  # noqa: E402
 from tests.browser.test_a35_sends import Context, Page  # noqa: E402
@@ -263,6 +263,7 @@ def test_facts_js_reads_the_entries() -> None:
 # --- the click of an opener, watched ---------------------------------------------------------
 
 PAGE_URL = "https://www.a50-board.test/offres/applied-robotics-engineer"
+FORM_TYPE = {"content-type": "application/x-www-form-urlencoded"}
 
 
 class Opened:
@@ -298,7 +299,7 @@ def clicked(lease: actions.Tab, during: Any) -> dict[str, Any]:
 
 
 def request(method: str, url: str) -> Any:
-    return SimpleNamespace(method=method, url=url)
+    return SimpleNamespace(method=method, url=url, resource_type="document", headers=FORM_TYPE)
 
 
 @pytest.mark.parametrize(
@@ -323,6 +324,66 @@ def test_a_request_to_the_page_s_own_site_during_the_click_is_a_possible_send(
     assert answer == {"ok": True}
     assert lease.step_submit is sent
     assert opened.context.listeners == {}  # the watch ends with the click
+
+
+@pytest.mark.parametrize(
+    ("kind", "headers", "sent"),
+    [
+        ("document", FORM_TYPE, True),
+        ("fetch", {"content-type": "multipart/form-data; boundary=x"}, True),
+        ("xhr", {"content-type": "application/json"}, True),
+        ("fetch", {"Content-Type": "Application/JSON; charset=utf-8"}, True),
+        ("fetch", {"content-type": "application/vnd.api+json"}, True),
+        ("ping", {"content-type": "application/json"}, False),
+        ("Ping", FORM_TYPE, False),
+        ("fetch", {"content-type": "text/plain;charset=UTF-8"}, False),
+        ("fetch", {}, False),
+        ("xhr", {"content-type": "application/octet-stream"}, False),
+        ("other", {"accept": "*/*"}, False),
+        (None, FORM_TYPE, True),
+        ("fetch", None, True),
+        ("fetch", {"content-type": None}, False),
+        ("fetch", {"content-type": b"text/plain"}, True),
+    ],
+)
+def test_the_opener_s_watch_counts_a_form_or_json_body_alone(
+    kind: Any, headers: Any, sent: bool
+) -> None:
+    """A beacon, a link's ping or a request of no form body to the page's own site (first party
+    analytics) is no possible send of the opener; a form or JSON one is, and one unread too."""
+    opened = Opened()
+    lease = opener(opened)
+    posted = SimpleNamespace(
+        method="POST", url="https://www.a50-board.test/collect", resource_type=kind, headers=headers
+    )
+    clicked(lease, lambda: opened.context.listeners["request"](posted))
+    assert lease.step_submit is sent
+
+
+class UnreadHeaders:
+    method = "POST"
+    url = "https://www.a50-board.test/candidature"
+    resource_type = "fetch"
+
+    @property
+    def headers(self) -> dict[str, str]:
+        raise RuntimeError("headers")
+
+
+def test_a_request_whose_headers_cannot_be_read_is_a_possible_send() -> None:
+    opened = Opened()
+    lease = opener(opened)
+    clicked(lease, lambda: opened.context.listeners["request"](UnreadHeaders()))
+    assert lease.step_submit
+
+
+def test_the_one_click_watch_still_counts_a_beacon() -> None:
+    watch = sends.Watch(Context([Page()]), "lease-a50")
+    beacon = SimpleNamespace(
+        method="POST", url="https://www.a50-board.test/collect", resource_type="ping", headers={}
+    )
+    watch._request(beacon)
+    assert watch.sent
 
 
 class UnreadUrl:

@@ -689,13 +689,27 @@ employer's own form".
   the place as whole comma separated parts, and the posting's own place, contract, mode and
   employer are not its role. Tests: test_a50_opens_form.py, test_a50_employer_form.py,
   test_a50_native.py.
+- Done, review round 2: the posting's way is its address and the address a navigation to it
+  ended on, with the pages under either path (`applier.way_of`, `under`): another page of those
+  hosts (an application system's board, another role, another employer) needs its own check.
+  A mode or contract word counts as decoration only in a role part's trailing run
+  (`role_match.role_of`: "Site Reliability", "Hybrid Cloud", "Full Stack" are role words). On the
+  review lease, a typing, a choice, a tick or an upload on a page that needs the check is refused
+  `role_unchecked`, a sign in's or an account's form aside (`applier.sign_in_page`). The opener's
+  watch counts a request to the page's own site only with a form's or a JSON body, a beacon or a
+  ping aside (`sends.carries_form`). Tests: test_a50_employer_form.py, test_a50_opens_form.py.
 - Declared open points: a value only in a hidden input, a field in a frame, a select, a box or a
   radio alone do not count as filled; a site that sends in one click under a plain "Apply" by a
   script to another site than the page's, or after the click's page settled, is not seen (to its
   own site it is a possible send). A title the employer writes in other words or another
   language, or with a team or a level the listing left out, or a place glued to the role with no
   separator, is refused (the run fails, never another role); a form whose steps change its address
-  needs a check on each step. Toward a pass: a part of the page's title that is a whole part of
+  needs a check on each step, unless they stay under the posting's own address. "Remote Data
+  Engineer" is refused for "Data Engineer" (a mode word ahead of the role is a role word). On the
+  review lease, a click that chooses (a radio by browser_click) is not held before the check, and a
+  sign in's form exemption lets a profile's e-mail or name reach an account's form of an unchecked
+  role (no application is sent there: `apply_ready` stays held). The opener's watch does not count a
+  send to the page's own site in a body of another type (text/plain, a blob). Toward a pass: a part of the page's title that is a whole part of
   the posting's place or the employer's whole name though it reads as a level ("Data Engineer,
   Lead" for the employer "Lead"). The page's own content changing under one address (a list
   opening a role's form in a dialog) keeps its check. An employer whose board's name differs from

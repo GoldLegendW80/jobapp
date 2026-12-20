@@ -11,13 +11,16 @@ compares it with the posting's here.
 colon, a dash between spaces), after `guardrails.title_key`'s folding (case, accents, punctuation
 and gender markers aside). A part is a decoration when, once the employer's name and the posting's
 place are taken out of it, only NEUTRAL_WORDS stay (a contract, a remote or hybrid mode, a joining
-word): "Paris", "CDI", "(Remote)", "Example Robotics". The employer's name counts only as its whole
-run of words (the name, or `guardrails.company_key` when that keeps two words or more), and the
-place only as whole comma separated parts of the posting's location: their single words never
+word): "Paris", "CDI", "(Remote)", "Example Robotics". Inside a role's part, a joining word is
+never the role's, and a mode or contract word (MODE_WORDS) only in the part's trailing run, after
+its last other word ("Applied AI Engineer Remote"): before or between the role's words it is one of
+them ("Site Reliability", "Hybrid Cloud", "Full Stack"). The employer's name counts only as its
+whole run of words (the name, or `guardrails.company_key` when that keeps two words or more), and
+the place only as whole comma separated parts of the posting's location: their single words never
 pass ("Senior" for the employer "Senior plc", "Grad" for "New York, Grad"). In the other parts, the
 role's, the employer's run counts only after "at" or "chez". The posting's role is the words of its
-role parts but the neutral ones; the page's title names it when its role parts hold every one of
-them and no other word but neutral ones. Anything else is another role, fail closed: "Senior",
+role parts as `role_of` reads them; the page's title names it when its role parts, read the same
+way, hold every one of them and no other word. Anything else is another role, fail closed: "Senior",
 "Manager", "Intern", a team, a place or a number the posting did not say.
 
 `board_addresses`: the addresses of the employer's board on the application systems the agent
@@ -28,21 +31,26 @@ Declared open points (each toward a refusal, so a failed run, never another role
 employer writes in another language or other words than the listing ("ML Engineer" for "Machine
 Learning Engineer"); a team, a level or a reference number the listing left out; a place written
 otherwise ("Île-de-France" for "Paris"), or glued to the role with no separator ("Data Engineer
-Paris"). An employer whose board's name differs from its own ("Example Robotics" as
-`exrobotics`) has no board address here: the agent finds it from the employer's site. Toward a
-pass: a part that is a whole part of the posting's place or the employer's whole name though it
-reads as a level ("Data Engineer, Lead" for the employer "Lead").
+Paris"); a mode word ahead of the role ("Remote Data Engineer" for "Data Engineer"). An employer
+whose board's name differs from its own ("Example Robotics" as `exrobotics`) has no board address
+here: the agent finds it from the employer's site. Toward a pass: a part that is a whole part of
+the posting's place or the employer's whole name though it reads as a level ("Data Engineer, Lead"
+for the employer "Lead").
 """
 
 import re
 
 from app.apply import guardrails
 
-NEUTRAL_WORDS = frozenset(
+JOINING_WORDS = frozenset(
     {"and", "et", "or", "ou", "of", "de", "du", "des", "la", "le", "les", "the", "in", "a", "en",
-     "at", "chez", "for", "pour", "remote", "teletravail", "hybrid", "hybride", "onsite", "site",
-     "full", "time", "fulltime", "temps", "plein", "cdi", "permanent"}
+     "at", "chez", "for", "pour"}
 )  # fmt: skip
+MODE_WORDS = frozenset(
+    {"remote", "teletravail", "hybrid", "hybride", "onsite", "site", "full", "time", "fulltime",
+     "temps", "plein", "cdi", "permanent"}
+)  # fmt: skip
+NEUTRAL_WORDS = JOINING_WORDS | MODE_WORDS
 EMPLOYER_AFTER = frozenset({"at", "chez"})
 BOARDS = (
     "https://jobs.ashbyhq.com/{slug}",
@@ -105,34 +113,36 @@ def without(words: list[str], runs: list[Run], after: frozenset[str] = frozenset
     return out
 
 
+def role_of(part: list[str]) -> list[str]:
+    """A role part's own words: its trailing run of NEUTRAL_WORDS and its joining words left out,
+    a mode or contract word before its last other word kept."""
+    end = len(part)
+    while end and part[end - 1] in NEUTRAL_WORDS:
+        end -= 1
+    return [word for word in part[:end] if word not in JOINING_WORDS]
+
+
 def role_words(title: str, company: str, place: str) -> list[list[str]]:
     """The title's role parts: those but its decorations, each without "at" or "chez" and the
-    employer's run."""
+    employer's run, as `role_of` reads them."""
     employer, places = employer_runs(company), place_runs(place)
     roles = []
     for part in parts_of(title):
         rest = without(without(part, employer), places)
         if all(word in NEUTRAL_WORDS for word in rest):
             continue
-        roles.append(without(part, employer, EMPLOYER_AFTER))
+        roles.append(role_of(without(part, employer, EMPLOYER_AFTER)))
     return roles
 
 
 def same_role(posting_title: str, page_title: str, *, company: str = "", place: str = "") -> bool:
     """The page's title names the posting's role (the module docstring); False when the
     posting's title holds no word of a role."""
-    wanted = {
-        word
-        for part in role_words(posting_title, company, place)
-        for word in part
-        if word not in NEUTRAL_WORDS
-    }
+    wanted = {word for part in role_words(posting_title, company, place) for word in part}
     if not wanted:
         return False
-    shown = [word for part in role_words(page_title, company, place) for word in part]
-    if not wanted <= set(shown):
-        return False
-    return all(word in wanted or word in NEUTRAL_WORDS for word in shown)
+    shown = {word for part in role_words(page_title, company, place) for word in part}
+    return shown == wanted
 
 
 def board_addresses(company: str) -> list[str]:

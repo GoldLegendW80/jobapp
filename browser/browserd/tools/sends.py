@@ -19,8 +19,9 @@ actions.run): never reset, so the api reads at the run's end whatever came after
 
 A50: on Review first's lease, the click of an apply button that opens a form
 (`actions.Tab.opening_click`) is watched alone, for a request to the page's own site (`site_of`)
-or a form: a landing page's analytics to another site sends nothing of the person's; a send to
-another site than the page's is not seen there.
+that carries a form or JSON (`carries_form`), or a form: a landing page's analytics to another
+site, a beacon or a ping, and a request of no such body send nothing of the person's; a send to
+another site than the page's, or in a body of another type, is not seen there.
 
 Declared open points: a WebSocket's or a WebRTC channel's messages are not read; a form
 submitted with GET by a script into a new tab, or inside a cross site frame that was not one when
@@ -40,6 +41,9 @@ log = logging.getLogger("browserd")
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FORM_REASONS = frozenset({"formSubmissionGet", "formSubmissionPost"})
+FORM_BODIES = frozenset(
+    {"application/x-www-form-urlencoded", "multipart/form-data", "application/json"}
+)
 ATTACH_S = 5.0
 
 
@@ -57,6 +61,29 @@ def form_asked(params: Any) -> bool:
     """A navigation Chromium says a form asked for, or one whose reason cannot be read."""
     reason = params.get("reason") if isinstance(params, dict) else None
     return not isinstance(reason, str) or reason in FORM_REASONS
+
+
+def carries_form(request: Any) -> bool:
+    """A50: the request's body is a form's or JSON (its content type), and it is no beacon nor a
+    link's ping (resource type `ping`); one whose type or headers cannot be read counts."""
+    try:
+        kind = request.resource_type
+        headers = request.headers
+    except Exception:
+        return True
+    if not isinstance(kind, str) or not isinstance(headers, dict):
+        return True
+    if kind.lower() == "ping":
+        return False
+    media = next(
+        (value for name, value in headers.items() if str(name).lower() == "content-type"), None
+    )
+    if media is None:
+        return False
+    if not isinstance(media, str):
+        return True
+    media = media.split(";", 1)[0].strip().lower()
+    return media in FORM_BODIES or media.endswith("+json")
 
 
 def site_of(url: Any) -> str | None:
@@ -102,7 +129,7 @@ class Watch:
             await self._attach(page)
 
     def _request(self, request: Any) -> None:
-        if sends(request) and self._own(request):
+        if sends(request) and self._own(request) and (self.site is None or carries_form(request)):
             self.saw("request")
 
     def _own(self, request: Any) -> bool:
