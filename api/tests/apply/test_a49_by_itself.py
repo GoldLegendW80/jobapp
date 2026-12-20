@@ -760,6 +760,8 @@ def test_a_like_s_end_for_a_pause_marks_nobody_due(
         other.commit()
     with factory() as other:
         assert score_start._due(other) == []
+    # Nothing starts a Like's item again, so the page promises nothing.
+    assert score_start.starts_again_at(db, application(db, app_id), AT) is None
 
 
 # --- 7: the person's cool down on a role waits for its own end --------------------------------
@@ -899,7 +901,7 @@ def test_starts_again_at_only_for_a_score_item_that_will_start_again(
     assert score_start.starts_again_at(db, application(db, first.id), AT) is None
 
 
-def test_starts_again_at_is_none_once_the_waits_are_spent_or_for_a_like(
+def test_starts_again_at_is_none_once_the_waits_are_spent_or_for_an_earlier_item(
     db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
 ) -> None:
     turn_on(db, person_a)
