@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { formatDateTime } from "@/lib/format";
 import { fakeAnswer, fakeApplication, leftAnswer } from "@/test/apply";
 
 import { cancelKindOf } from "../helpers/apply-section-rules";
@@ -222,6 +223,7 @@ describe("an application by itself that ended failed (A49)", () => {
     "paused_by_you",
     "paused",
     "submit_disabled",
+    "no_capability",
   ];
 
   it.each(CODES)("says why for %s, with no dash", (code) => {
@@ -230,19 +232,52 @@ describe("an application by itself that ended failed (A49)", () => {
     expect(line).not.toMatch(SEPARATOR);
   });
 
-  it("says a refusal that clears with time is tried again", () => {
+  it("promises nothing when the api says nothing starts it again", () => {
+    // A One click Apply run stopped by the administrator's pause: nobody starts it again.
+    expect(
+      statusLine(
+        fakeApplication("failed", {
+          mode: "direct",
+          error_code: "paused",
+          starts_again_at: null,
+        }),
+      ),
+    ).toBe(
+      "The last attempt failed: the administrator paused submissions. Nothing was sent.",
+    );
     expect(
       statusLine(fakeApplication("failed", { error_code: "safety_ceiling" })),
     ).toBe(
-      "The last attempt failed: today's safety ceiling of submissions was reached, so the app tries again by itself on a later day. Nothing was sent.",
+      "The last attempt failed: today's safety ceiling of submissions was reached. Nothing was sent.",
     );
+  });
+
+  it("says when the app tries again only when the api sends starts_again_at", () => {
+    const at = "2026-12-21T09:30:00Z";
     expect(
       statusLine(
-        fakeApplication("failed", { error_code: "model_check_flagged" }),
+        fakeApplication("failed", {
+          mode: "full_auto",
+          error_code: "safety_ceiling",
+          starts_again_at: at,
+        }),
       ),
     ).toBe(
-      "The last attempt failed: the check of the typed answers still found a problem after the assistant corrected them. Nothing was sent.",
+      `The last attempt failed: today's safety ceiling of submissions was reached. Nothing was sent. The app tries again by itself from ${formatDateTime(at)}.`,
     );
+    for (const code of ["paused_by_you", "paused", "submit_disabled"]) {
+      const line = statusLine(
+        fakeApplication("failed", {
+          mode: "full_auto",
+          error_code: code,
+          starts_again_at: at,
+        }),
+      );
+      expect(line).toMatch(
+        / Nothing was sent\. The app tries again by itself when the pause is lifted\.$/,
+      );
+      expect(line).not.toMatch(SEPARATOR);
+    }
   });
 });
 

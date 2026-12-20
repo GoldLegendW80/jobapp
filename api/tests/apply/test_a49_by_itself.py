@@ -24,6 +24,7 @@ from app.apply import (
     applier,
     assistant,
     by_itself,
+    caps,
     confirm,
     model_check,
     run,
@@ -36,22 +37,28 @@ from app.documents.models import DocumentGeneration
 from app.jobs import liveness_check
 from app.jobs.liveness import CLOSED, Finding
 from app.jobs.models import Job, JobStatus
+from tests.apply import a11_support as a11
 from tests.apply import test_a32_full_auto_assistant as a32
+from tests.apply.a5_support import FakeAgent
 from tests.apply.conftest import AT, Person
-from tests.apply.test_a5_run import application, located
+from tests.apply.test_a5_run import WHY, application, fill, located, run_ashby, services
 from tests.apply.test_a6_gate import stub
+from tests.apply.test_a13_full_auto import WHY_TEXT, answered, api, job
 from tests.apply.test_a20_review_first import ReviewSite, review_agent
 from tests.apply.test_a48_score_start import (
+    HOUR,
     applications,
     bare_posting,
+    filled,
     marker,
     rate,
     tick,
     turn_on,
     wake,
 )
+from tests.identity.api_helpers import Api
 
-__all__ = ["stub"]
+__all__ = ["api", "stub"]
 
 DASHES = ("—", "–", " - ")
 
@@ -146,10 +153,11 @@ class ClosedPage:
 
 
 class Pool:
-    def __init__(self, paused: bool = False) -> None:
-        self.paused = paused
+    def __init__(self, paused: bool = False, order: list[str] | None = None) -> None:
+        self.paused, self.order = paused, order if order is not None else []
 
     async def enqueue_job(self, *args: Any, **kwargs: Any) -> None:
+        self.order.append(str(args[0]))
         return None
 
     async def get(self, name: str) -> bytes | None:
@@ -211,7 +219,10 @@ def test_the_checks_of_a_tick_stop_at_its_budget_and_the_person_stays_due(
 
 
 def test_the_worker_runs_the_score_starts_last_and_not_while_submissions_are_paused(
-    db: Session, factory: sessionmaker[Session], person_a: Person
+    db: Session,
+    factory: sessionmaker[Session],
+    person_a: Person,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     turn_on(db, person_a)
     located(db, person_a)
@@ -229,6 +240,19 @@ def test_the_worker_runs_the_score_starts_last_and_not_while_submissions_are_pau
     del ctx["settings"]
     asyncio.run(worker.apply_tick(ctx))
     assert len(applications(db, person_a)) == 1
+    # The next tick queues the started item's fill before the score starts run.
+    order: list[str] = []
+    real = score_start.tick
+
+    def starts(*args: Any, **kwargs: Any) -> int:
+        order.append("score_start")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(score_start, "tick", starts)
+    ctx["redis"] = Pool(order=order)
+    asyncio.run(worker.apply_tick(ctx))
+    assert len(order) > 1
+    assert order.index("score_start") == len(order) - 1
 
 
 # --- 2: nobody is asked, nothing waits for the person ---------------------------------------
@@ -287,7 +311,8 @@ def test_what_needs_the_person_ends_a_score_item_failed(
         assert run.begin(other, found.id, AT)
         other.commit()
     with factory() as other:
-        run.finish(other, found.id, run.Result(State.needs_person, needs="signin"), AT, AT)
+        result = run.Result(State.needs_person, needs="signin")
+        assert run.finish(other, found.id, result, AT, AT) == "failed"
         other.commit()
     ended = application(db, found.id)
     assert (ended.state, ended.error_code, ended.needs) == (State.failed, "signin", None)
@@ -338,7 +363,7 @@ def test_a_review_reason_handed_to_the_agent_leaves_no_code_and_no_stage(
         report=ats_base.Report(outcomes=[typed]),
     )
     with factory() as other:
-        assert run.finish(other, found.id, result, AT, AT) == "ready"
+        assert run.finish(other, found.id, result, AT, AT) == "queued"
         other.commit()
     moved = application(db, found.id)
     assert (moved.state, moved.error_code) == (State.queued, None)
@@ -649,8 +674,57 @@ def test_the_person_s_pause_holds_the_start_again(
     assert tick(factory, stub) == 1
 
 
+def ready_at(
+    db: Session, factory: sessionmaker[Session], app_id: uuid.UUID, stub: str, at: Any
+) -> None:
+    """The item filled `ready` at `at` on A4's modelled form, as A48's `filled` does at AT."""
+    agent = FakeAgent(lambda q: (WHY_TEXT, "motivation") if q.label == WHY else ("leave", ""))
+    svc = services(factory, run_ashby(), None, agent, stub_base=stub)
+    svc.clock.now = at  # type: ignore[attr-defined]
+    assert fill(svc, app_id) == "ready"
+    answered(db, app_id)
+
+
 def test_a_waiting_end_marks_the_person_due_and_the_next_item_meets_the_guard(
     db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    turn_on(db, person_a, safety_ceiling=1)
+    first = filled(db, factory, person_a, stub)
+    a11.clicked(db, person_a.user_id, AT, company="Northwind Labs")
+    db.commit()
+    with factory() as other:
+        assert score_start._due(other) == []
+    assert job(factory, stub, first, AT + HOUR)[0] == "safety_ceiling"
+    assert application(db, first).state is State.failed
+    with factory() as other:
+        assert [user for user, _ in score_start._due(other)] == [person_a.user_id]
+    # The next day's start is a new item; the ceiling holds again that day, so its own
+    # decision refuses it the same way, and nothing is sent.
+    later = AT + by_itself.WAIT + HOUR
+    a11.clicked(db, person_a.user_id, later, company="Contoso Systems")
+    db.commit()
+    # Its fill staged the posting: the start again finds it there.
+    assert db.get(Job, person_a.posting_id).status is JobStatus.staged
+    assert score_start.tick(factory, later, stub_base=stub) == 1
+    [again] = [
+        a
+        for a in applications(db, person_a)
+        if a.posting_id == person_a.posting_id and a.id != first
+    ]
+    assert again.mode is Mode.full_auto
+    ready_at(db, factory, again.id, stub, later)
+    written, form = job(factory, stub, again.id, later + HOUR)
+    assert written == "safety_ceiling"
+    assert form.gate_clicks == []
+    ended = application(db, again.id)
+    assert (ended.state, ended.error_code) == (State.failed, "safety_ceiling")
+    with factory() as other:
+        assert [user for user, _ in score_start._due(other)] == [person_a.user_id]
+
+
+@pytest.mark.parametrize("code", sorted(by_itself.WAITING))
+def test_an_end_of_the_apply_agent_s_run_marks_the_person_due_too(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str, code: str
 ) -> None:
     turn_on(db, person_a)
     located(db, person_a)
@@ -658,26 +732,239 @@ def test_a_waiting_end_marks_the_person_due_and_the_next_item_meets_the_guard(
     assert score_start.start_one(db, person_a.user_id, person_a.posting_id, AT, stub) == "started"
     [found] = applications(db, person_a)
     with factory() as other:
-        assert score_start._due(other) == []
-    with factory() as other:
         item = other.get(Application, found.id)
         assert item is not None
-        assert run.begin(other, found.id, AT)
+        # The apply agent's stop (`applier.py`, `run._end`), not `by_itself.hand_over`.
+        assert run._end(other, item, State.failed, code, AT) is State.failed
         other.commit()
-    with factory() as other:
-        item = other.get(Application, found.id)
-        assert item is not None
-        assert by_itself.hand_over(other, item, "safety_ceiling", AT) is True
-        other.commit()
-    assert application(db, found.id).state is State.failed
     with factory() as other:
         assert [user for user, _ in score_start._due(other)] == [person_a.user_id]
-    # The start again is a new item, decided again by the same guards (caps.check).
-    later = AT + by_itself.WAIT
-    assert score_start.tick(factory, later, stub_base=stub) == 1
-    again = last_open(db, person_a)
-    assert again.id != found.id
-    assert again.mode is Mode.full_auto
+
+
+def test_a_like_s_end_for_a_pause_marks_nobody_due(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    a32.turn_on(db, person_a)
+    db.execute(
+        sa.update(ApplySettings)
+        .where(ApplySettings.user_id == person_a.user_id)
+        .values(score_apply_since=AT - HOUR)
+    )
+    db.commit()
+    app_id = a32.started(db, person_a)
+    with factory() as other:
+        item = other.get(Application, app_id)
+        assert item is not None
+        assert item.mode is Mode.full_auto
+        run._end(other, item, State.failed, "paused", AT)
+        other.commit()
+    with factory() as other:
+        assert score_start._due(other) == []
+
+
+# --- 7: the person's cool down on a role waits for its own end --------------------------------
+
+COOLED = AT - timedelta(days=200)  # past the 180 days of the duplicates rule
+COOL_DAYS = 365
+FREE = COOLED + timedelta(days=COOL_DAYS)  # `caps.check` still refuses at this very moment
+
+
+def cool_down(db: Session, person: Person) -> None:
+    """The person's cap on Example Robotics: a year before the same role again, which they
+    applied to 200 days before AT."""
+    a11.cap(db, person.user_id, max_count=5, window_days=30, same_role_days=COOL_DAYS)
+    a11.clicked(db, person.user_id, COOLED, title="Applied AI Engineer")
+    db.commit()
+
+
+def generations(db: Session, person: Person) -> int:
+    return (
+        db.scalar(
+            sa.select(sa.func.count(DocumentGeneration.id)).where(
+                DocumentGeneration.user_id == person.user_id
+            )
+        )
+        or 0
+    )
+
+
+def test_a_cool_down_refuses_the_start_before_anything_is_spent_and_waits_for_its_end(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    turn_on(db, person_a)
+    located(db, person_a)
+    rate(db, person_a.posting_id)
+    cool_down(db, person_a)
+    asked = generations(db, person_a)
+    wake(db, person_a)
+    assert tick(factory, stub) == 0
+    assert marker(db, person_a, person_a.posting_id).outcome == by_itself.COOL_DOWN
+    assert [a for a in applications(db, person_a) if a.posting_id == person_a.posting_id] == []
+    assert generations(db, person_a) == asked  # no documents asked
+    with factory() as other:
+        assert score_start._due(other) != []  # due still: it waits for the end, no new search
+    for at in (AT + by_itself.WAIT, FREE - timedelta(seconds=1), FREE):
+        assert score_start.tick(factory, at, stub_base=stub) == 0
+    assert score_start.tick(factory, FREE + timedelta(seconds=1), stub_base=stub) == 1
+    started = [a for a in applications(db, person_a) if a.posting_id == person_a.posting_id]
+    assert len(started) == 1
+
+
+def test_a_cool_down_met_at_the_decision_starts_again_at_its_end_never_a_day_after(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    turn_on(db, person_a)
+    located(db, person_a)
+    rate(db, person_a.posting_id)
+    wake(db, person_a)
+    assert tick(factory, stub) == 1
+    first = last_open(db, person_a)
+    # Counted only after the start: the decision is the first to meet it.
+    cool_down(db, person_a)
+    with factory() as other:
+        item = other.get(Application, first.id)
+        assert item is not None
+        assert by_itself.hand_over(other, item, by_itself.COOL_DOWN, AT) is True
+        other.commit()
+    for at in (AT + by_itself.WAIT, AT + 7 * by_itself.WAIT, FREE):
+        assert score_start.tick(factory, at, stub_base=stub) == 0
+    assert len(applications(db, person_a)) == 2  # the first one and the earlier click
+    assert score_start.tick(factory, FREE + timedelta(seconds=1), stub_base=stub) == 1
+
+
+def test_a_cool_down_s_ends_are_not_counted_in_the_waits(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    turn_on(db, person_a)
+    located(db, person_a)
+    rate(db, person_a.posting_id)
+    wake(db, person_a)
+    assert tick(factory, stub) == 1
+    # The cap was removed since each end: nothing holds, so it starts again at once.
+    for _ in range(by_itself.WAITS_MAX + 1):
+        ended_at(db, last_open(db, person_a).id, by_itself.COOL_DOWN, AT)
+        wake(db, person_a)
+        assert tick(factory, stub) == 1
+    assert len(applications(db, person_a)) == by_itself.WAITS_MAX + 2
+
+
+def test_role_free_at_reads_the_caps_as_the_decision_does(db: Session, person_a: Person) -> None:
+    def free(at: Any) -> Any:
+        return caps.role_free_at(
+            db, person_a.user_id, "Example Robotics", "Applied AI Engineer", [("", "")], at
+        )
+
+    assert free(AT) is None
+    cool_down(db, person_a)
+    end = FREE + timedelta(microseconds=1)
+    assert free(AT) == end
+    assert free(FREE) == end
+    assert free(end) is None
+    assert (
+        caps.role_free_at(
+            db, person_a.user_id, "Northwind Labs", "Applied AI Engineer", [("", "")], AT
+        )
+        is None
+    )
+    assert (
+        caps.role_free_at(
+            db, person_a.user_id, "Example Robotics", "Robotics Engineer", [("", "")], AT
+        )
+        is None
+    )
+
+
+# --- 8: the page's promise, and the fail closed read of the capability ------------------------
+
+
+def test_starts_again_at_only_for_a_score_item_that_will_start_again(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    turn_on(db, person_a)
+    located(db, person_a)
+    rate(db, person_a.posting_id)
+    wake(db, person_a)
+    assert tick(factory, stub) == 1
+    first = last_open(db, person_a)
+    ended_at(db, first.id, "safety_ceiling", AT)
+    found = application(db, first.id)
+    assert score_start.starts_again_at(db, found, AT) == AT + by_itself.WAIT
+    ended_at(db, first.id, "paused", AT)
+    assert score_start.starts_again_at(db, application(db, first.id), AT) == AT
+    for code in ("company_cap", "no_capability", "session_lost"):
+        ended_at(db, first.id, code, AT)
+        assert score_start.starts_again_at(db, application(db, first.id), AT) is None
+    ended_at(db, first.id, "safety_ceiling", AT)
+    turn_on(db, person_a, threshold=100)  # its score fell below the threshold
+    assert score_start.starts_again_at(db, application(db, first.id), AT) is None
+
+
+def test_starts_again_at_is_none_once_the_waits_are_spent_or_for_a_like(
+    db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    turn_on(db, person_a)
+    located(db, person_a)
+    rate(db, person_a.posting_id)
+    wake(db, person_a)
+    assert tick(factory, stub) == 1
+    for _ in range(by_itself.WAITS_MAX):
+        ended_at(db, last_open(db, person_a).id, "paused", AT)
+        wake(db, person_a)
+        assert tick(factory, stub) == 1
+    last = last_open(db, person_a)
+    ended_at(db, last.id, "paused", AT)
+    assert score_start.starts_again_at(db, application(db, last.id), AT) is None
+    earlier = [a for a in applications(db, person_a) if a.id != last.id]
+    assert all(score_start.starts_again_at(db, a, AT) is None for a in earlier)
+
+
+def test_the_routes_send_starts_again_at(
+    api: Api, db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
+) -> None:
+    turn_on(db, person_a)
+    located(db, person_a)
+    rate(db, person_a.posting_id)
+    wake(db, person_a)
+    assert tick(factory, stub) == 1
+    first = last_open(db, person_a)
+    ended_at(db, first.id, "linkedin_daily", AT)
+    token = api.login_token(person_a.email)
+    listed = api.request("GET", "/api/applications", token=token)
+    [item] = [i for i in listed.json()["items"] if i["id"] == str(first.id)]
+    assert item["starts_again_at"] is not None
+    detail = api.request("GET", f"/api/applications/{first.id}", token=token)
+    assert detail.json()["starts_again_at"] == item["starts_again_at"]
+    ended_at(db, first.id, "full_auto_company", AT)
+    detail = api.request("GET", f"/api/applications/{first.id}", token=token)
+    assert detail.json()["starts_again_at"] is None
+
+
+class Stopping:
+    def __init__(self, *codes: str | None) -> None:
+        self.codes = list(codes)
+
+    async def __call__(self) -> str | None:
+        return self.codes.pop(0) if self.codes else None
+
+
+def test_a_fail_closed_read_of_the_capability_is_not_a_pause() -> None:
+    def session(capability: str | None, *codes: str | None) -> applier.ApplySession:
+        return applier.ApplySession(
+            tools=None,  # type: ignore[arg-type]
+            capability=capability,
+            stop=Stopping(*codes),
+            arm=None,  # type: ignore[arg-type]
+        )
+
+    assert asyncio.run(session(None)._permit()) == applier.NO_CAPABILITY
+    odd = session("cap", "maintenance")
+    assert asyncio.run(odd._halt()) == applier.NO_CAPABILITY
+    assert odd.capability is None
+    assert asyncio.run(session("cap", "maintenance")._permit()) == applier.NO_CAPABILITY
+    assert asyncio.run(session("cap", "paused")._halt()) == "paused"
+    assert asyncio.run(session("cap", "submit_disabled")._permit()) == "submit_disabled"
+    assert applier.NO_CAPABILITY not in by_itself.WAITING | by_itself.PASSING
+    assert applier.NO_CAPABILITY in applier.ENDS
 
 
 def test_again_at_reads_every_application() -> None:
@@ -686,6 +973,7 @@ def test_again_at_reads_every_application() -> None:
 
     assert by_itself.again_at([]) is None
     assert by_itself.again_at([row("company_cap")]) is None
+    assert by_itself.again_at([row("no_capability")]) is None
     assert by_itself.again_at([row("paused", scored=False)]) is None
     assert (
         by_itself.again_at([row("session_lost"), row("safety_ceiling", 2)])
@@ -696,3 +984,9 @@ def test_again_at_reads_every_application() -> None:
     )
     submitted = by_itself.Ended(State.submitted, None, True, AT)
     assert by_itself.again_at([row("paused"), submitted]) is None
+    # The cool down: its own end, read from the caps; none holds, at once; never counted.
+    cooled = [row(by_itself.COOL_DOWN, 1)]
+    assert by_itself.again_at(cooled, AT + timedelta(days=30)) == AT + timedelta(days=30)
+    assert by_itself.again_at(cooled) == AT + timedelta(hours=1)
+    many = [row(by_itself.COOL_DOWN, n) for n in range(by_itself.WAITS_MAX + 5)]
+    assert by_itself.again_at(many) is not None

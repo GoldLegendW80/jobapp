@@ -579,6 +579,10 @@ def _end(db: Session, application: Application, to: State, code: str, now: datet
     states.move(application, to, now)
     application.error_code = code
     _event(db, application, "refused" if to is State.blocked else "ended", now, code=code)
+    if to is State.failed:
+        from app.apply import by_itself
+
+        by_itself.woken(db, application, code, now)
     return to
 
 
@@ -1195,7 +1199,7 @@ def finish(
             )
         else:
             _event(db, application, "posting_status_kept", now, status=posting.status.value)
-    return to.value
+    return application.state.value
 
 
 def interrupt(

@@ -9,26 +9,30 @@ person turns it on (`caps.save_settings`, `score_apply_since`).
    stored rating (`jobs.match`) and of a save of Settings that turns the setting on or changes
    its threshold (`settings_router.change_settings`): it marks the person due (`score_due_at`),
    only while the setting is on. Nothing else runs in their transaction.
-2. `tick`, from the apply tick: for each person due, the open postings (found or shortlisted,
-   no badge outside the criteria, no application ever) whose combined score as the lists show
-   it (`full_auto.shown_score`, the blend: a posting without a reading never qualifies on its
-   keyword fit) is at or above the threshold; at most `TICK_MAX` postings a tick, all persons
-   together, the highest score first. The person stays due until each was looked at; a busy
-   posting is skipped for this tick, and one whose start raised is logged and skipped (looked
-   at again at the next wake), so the rest of the apply tick always runs. A49: each posting's
-   liveness check comes first (`check`, the worker's): a posting it closed is refused
+2. `tick`, from the apply tick: for each person due, the open postings (found or shortlisted, no
+   badge outside the criteria, no application ever; A49: a start again also finds the posting
+   `cv_ready` or `staged`, where its own earlier item left it) whose combined score as the lists
+   show it (`full_auto.shown_score`, the blend: a posting without a reading never qualifies on
+   its keyword fit) is at or above the threshold; at most `TICK_MAX` postings a tick, all
+   persons together, the highest score first. The person stays due until each was looked at; a
+   busy posting is skipped for this tick, and one whose start raised is logged and skipped
+   (looked at again at the next wake), so the rest of the apply tick always runs. A49: each
+   posting's liveness check comes first (`check`, the worker's): a posting it closed is refused
    `posting_closed` before anything is spent and the next pick takes its start. The checks of a
    tick stop when its `budget_s` is spent (the worker's BUDGET_S, inside the apply tick's 60 s):
    the person stays due and the next tick goes on.
 3. `start_one`, under the locks of a Like (`likes.on_like`): the posting looked at again, the
    setting on, the person's pause off, then the refusals of a Like (never apply on the company,
-   the title or the posting's text, the same role under way) and the right to work (jobs J47),
-   then the documents it lacks asked as a click asks them, whatever "Write documents from" says,
-   and `service.start` in Full auto. The `apply_score_starts` row is written in the same
-   transaction: `started` with the application and its `score_started` event (the event, never
-   rewritten, is what makes the item `full_auto_score`: `full_auto.by_score`), or the code of
-   the refusal; a `started` row is never overwritten. A posting is never started twice by this
-   path, and one a guard let pass by is looked at again only when its combined score changed.
+   the title or the posting's text, the same role under way), the person's cool down on the
+   role at the company (A49, `company_cap_role`, before anything is spent: the posting starts
+   once it ends) and the right to work (jobs J47), then the documents it lacks asked as a
+   click asks them, whatever "Write documents from" says, and `service.start` in Full auto.
+   The `apply_score_starts` row is written in the same transaction: `started` with the
+   application and its `score_started` event (the event, never rewritten, is what makes the
+   item `full_auto_score`: `full_auto.by_score`), or the code of the refusal; a `started` row
+   is never overwritten. A posting is never started twice by this
+   path, and one a guard let pass by is looked at again only when its combined score changed
+   (or, for the cool down's refusal, once the cool down ends).
    Every check of Full auto then runs at the decision (`full_auto`): the threshold again
    (`score_below`), the setting still on (`score_apply_off`), and an e-mail application goes to
    the person (`score_email`, hard rule 3). A49: such an item never waits on the person
@@ -53,7 +57,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.apply import by_itself, caps, full_auto, guardrails, likes, service
 from app.apply.caps_models import ApplySettings, ScoreStart
-from app.apply.models import Application, ApplicationEvent, Mode
+from app.apply.models import Application, ApplicationEvent, Mode, State
 from app.documents import store
 from app.jobs import service as jobs_service
 from app.jobs.models import Job, JobStatus
@@ -67,6 +71,8 @@ CHECKS_MAX = 4 * TICK_MAX
 BUDGET_S = 30.0
 CLOSED = "posting_closed"
 OPEN = (JobStatus.found, JobStatus.shortlisted)
+# A49: a start again finds the posting moved on by its own earlier item (documents, a filling).
+AGAIN = (*OPEN, JobStatus.cv_ready, JobStatus.staged)
 STARTED = "started"
 EVENT = full_auto.SCORE_EVENT
 UNRECORDED = "rules_unreadable"  # a passing failure: looked at again at the next wake
@@ -125,10 +131,10 @@ def _eligible(
     """`eligible`, and whether a posting at or above `threshold` waits for its time to start
     again (`by_itself.again_at`): the person then stays due."""
     rows = db.execute(
-        sa.select(Job.id, Job.fit, Job.match)
+        sa.select(Job.id, Job.status, Job.fit, Job.match, Job.company, Job.title, Job.url)
         .where(
             Job.user_id == user_id,
-            Job.status.in_(OPEN),
+            Job.status.in_(AGAIN),
             sa.func.coalesce(sa.func.cardinality(Job.outside_criteria), 0) == 0,
             Job.fit.is_not(None),
             Job.match.is_not(None),
@@ -136,13 +142,14 @@ def _eligible(
         .order_by(Job.id)
     ).all()
     applied = _applications(db, user_id)
-    seen = dict(
-        db.execute(
-            sa.select(ScoreStart.posting_id, ScoreStart.score).where(
+    seen = {
+        posting_id: (score, outcome)
+        for posting_id, score, outcome in db.execute(
+            sa.select(ScoreStart.posting_id, ScoreStart.score, ScoreStart.outcome).where(
                 ScoreStart.user_id == user_id, ScoreStart.outcome != STARTED
             )
-        ).all()
-    )
+        )
+    }
     started = set(
         db.scalars(
             sa.select(ScoreStart.posting_id).where(
@@ -151,20 +158,37 @@ def _eligible(
         )
     )
     picks, waits = [], False
-    for posting_id, fit, match in rows:
+    for posting_id, status, fit, match, company, title, url in rows:
         if jobs_service.reading_scores(match) is None:
             continue
         score = jobs_service.shown_score(fit, match)
-        if posting_id in applied:
-            again = by_itself.again_at(applied[posting_id])
+        earlier = applied.get(posting_id)
+        if earlier is None and status not in OPEN:
+            continue
+        # The cool down is read for a posting that may start again, or one it refused.
+        cooling = (
+            by_itself.again_at(earlier) is not None
+            if earlier is not None
+            else seen.get(posting_id, (None, None))[1] == by_itself.COOL_DOWN
+        )
+        free_at = (
+            cool_down_end(db, user_id, company, title, url, posting_id, now) if cooling else None
+        )
+        if earlier is not None:
+            again = by_itself.again_at(earlier, free_at)
             if again is None:
                 continue
             if again > now:
                 waits = waits or (score is not None and score >= threshold)
                 continue
-        if posting_id in started and posting_id not in applied:
+        if posting_id in started and earlier is None:
             continue
-        if score is None or score < threshold or seen.get(posting_id) == score:
+        if score is None or score < threshold:
+            continue
+        if free_at is not None:
+            waits = True  # the person's cool down holds: it starts once it ends
+            continue
+        if earlier is None and not cooling and seen.get(posting_id, (None, None))[0] == score:
             continue
         picks.append(Pick(posting_id, score))
     picks.sort(key=lambda pick: -pick.score)
@@ -194,6 +218,69 @@ def _applications(
     for posting, state, code, by_score, at in db.execute(query):
         found.setdefault(posting, []).append(by_itself.Ended(state, code, bool(by_score), at))
     return found
+
+
+def cool_down_end(
+    db: Session,
+    user_id: uuid.UUID,
+    company: str,
+    title: str,
+    url: str,
+    posting_id: uuid.UUID,
+    now: datetime,
+) -> datetime | None:
+    """When the person's cool down on this posting's role at its company ends
+    (`caps.role_free_at`), its company read with the posting's address and with each form of
+    its applications, as their decisions read it; None when none holds at `now` (A49)."""
+    forms = db.execute(
+        sa.select(Application.ats, Application.form_url)
+        .where(Application.user_id == user_id, Application.posting_id == posting_id)
+        .distinct()
+    ).all()
+    sites = [(guardrails.ats_of(url or ""), url or ""), *((ats, form) for ats, form in forms)]
+    return caps.role_free_at(db, user_id, company or "", title or "", sites, now)
+
+
+def starts_again_at(db: Session, application: Application, now: datetime) -> datetime | None:
+    """When "Apply by itself" starts this application's posting again (A49), for the page's
+    promise: only for the last application of an open posting, a score's item that ended
+    `failed` for a refusal that clears with time (`by_itself.WAITING`) with its starts left,
+    while the setting is on and the posting's combined score at or above the threshold; else
+    None. A pause's end says when the pause is lifted, not this time."""
+    if (
+        application.state is not State.failed
+        or application.mode is not Mode.full_auto
+        or application.error_code not in by_itself.WAITING
+    ):
+        return None
+    values = caps.settings_of(db, application.user_id)
+    posting = db.get(Job, application.posting_id)
+    if (
+        values.score_apply_since is None
+        or posting is None
+        or posting.user_id != application.user_id
+    ):
+        return None
+    score = full_auto.shown_score(posting)
+    if posting.status not in AGAIN or posting.outside_criteria or score is None:
+        return None
+    if score < values.score_apply_from:
+        return None
+    newer = db.scalar(
+        sa.select(Application.id).where(
+            Application.user_id == application.user_id,
+            Application.posting_id == application.posting_id,
+            Application.id != application.id,
+            Application.created_at >= application.created_at,
+        )
+    )
+    rows = _applications(db, application.user_id, posting.id).get(posting.id)
+    if newer is not None or not rows:
+        return None
+    free_at = cool_down_end(
+        db, application.user_id, posting.company, posting.title, posting.url, posting.id, now
+    )
+    return by_itself.again_at(rows, free_at)
 
 
 def _settle(
@@ -229,15 +316,19 @@ def _settle(
 
 
 def _refusal(db: Session, user_id: uuid.UUID, posting: Job, now: datetime) -> str | None:
-    """The refusals of a Like, the right to work, and the open posting, under the locks."""
+    """The refusals of a Like, the person's cool down on the role at the company (A49), the
+    right to work, and the open posting, under the locks."""
     if posting.status is JobStatus.skipped:
         return "passed"
     if posting.status is JobStatus.closed:
         return CLOSED
-    if posting.status not in OPEN or posting.outside_criteria:
-        return "not_open"
     earlier = _applications(db, user_id, posting.id).get(posting.id)
-    if earlier and not by_itself.retryable(earlier, now):
+    if posting.status not in (AGAIN if earlier else OPEN) or posting.outside_criteria:
+        return "not_open"
+    free_at = cool_down_end(
+        db, user_id, posting.company, posting.title, posting.url, posting.id, now
+    )
+    if earlier and not by_itself.retryable(earlier, now, free_at):
         return "applied"
     rules = service._rules(db, user_id)
     if rules is None:
@@ -249,6 +340,8 @@ def _refusal(db: Session, user_id: uuid.UUID, posting: Job, now: datetime) -> st
         return "never_apply_text"
     if likes._same_role_live(db, user_id, posting) is not None:
         return "same_role_live"
+    if free_at is not None:
+        return by_itself.COOL_DOWN
     if full_auto.lacks_permit(db, user_id, posting):
         return "work_permit"
     return None
@@ -430,6 +523,8 @@ def tick(
                     continue
             count += outcome == STARTED
             left += outcome == CLOSED  # the next pick starts in its place
+            # The cool down's refusal starts the posting once it ends: the person stays due.
+            done = done and outcome != by_itself.COOL_DOWN
         if done:
             with sessions() as db:
                 _clear(db, user_id, due_at)

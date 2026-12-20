@@ -11,6 +11,7 @@ import type {
   Approval,
   ApprovalDocument,
 } from "../api/apply-api";
+import { formatDateTime } from "@/lib/format";
 import { usageLimitLine } from "@/lib/wording";
 
 import { waitStatusLine } from "./agent-wait";
@@ -163,20 +164,30 @@ const FAILURES: Record<string, string> = {
   company_cap:
     "your limit of applications for this company is reached, which you can change in Settings, Applying",
   full_auto_company: "the app already applied to this company recently",
-  // Refusals that clear with time: the app starts these again by itself.
-  safety_ceiling:
-    "today's safety ceiling of submissions was reached, so the app tries again by itself on a later day",
-  linkedin_daily:
-    "LinkedIn's limit of applications in 24 hours was reached, so the app tries again by itself on a later day",
+  no_capability: "the app held no right to send this form",
+  // Refusals that clear with time: `startsAgainLine` says when the app tries again, if it does.
+  safety_ceiling: "today's safety ceiling of submissions was reached",
+  linkedin_daily: "LinkedIn's limit of applications in 24 hours was reached",
   company_cap_role:
-    "you chose to wait before applying again to this role at this company, so the app tries again by itself on a later day",
-  paused_by_you:
-    "you paused automatic applications, so the app tries again by itself once you turn them back on in Settings, Applying",
-  paused:
-    "the administrator paused submissions, so the app tries again by itself once they resume",
-  submit_disabled:
-    "submissions were switched off on this server, so the app tries again by itself once they are back on",
+    "you chose to wait before applying again to this role at this company",
+  paused_by_you: "you paused automatic applications",
+  paused: "the administrator paused submissions",
+  submit_disabled: "submissions were switched off on this server",
 };
+
+const PAUSES = new Set(["paused_by_you", "paused", "submit_disabled"]);
+
+/**
+ * A49: only when the api says Apply by itself starts the posting again (`starts_again_at`); a
+ * pause's start waits for the pause to be lifted, whatever its time.
+ */
+function startsAgainLine(application: Application): string {
+  const at = application.starts_again_at;
+  if (!at) return "";
+  if (PAUSES.has(application.error_code ?? ""))
+    return " The app tries again by itself when the pause is lifted.";
+  return ` The app tries again by itself from ${formatDateTime(at)}.`;
+}
 
 const BLOCKED_BY_RULE =
   "The last attempt was blocked by a rule. Nothing was sent.";
@@ -341,7 +352,7 @@ export function statusLine(
       return "The last application was cancelled. Nothing was sent.";
     case "failed": {
       const why = FAILURES[application.error_code ?? ""];
-      return `The last attempt failed${why ? `: ${why}` : ""}. Nothing was sent.`;
+      return `The last attempt failed${why ? `: ${why}` : ""}. Nothing was sent.${startsAgainLine(application)}`;
     }
     case "blocked":
       return BLOCKED[application.error_code ?? ""] ?? BLOCKED_BY_RULE;

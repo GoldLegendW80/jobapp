@@ -209,6 +209,8 @@ FIELD_MAX = 120
 SNAPSHOT_MAX = 40_000
 POSTING_TEXT_MAX = 50_000
 STOP_CODES = frozenset({"submit_disabled", "paused"})
+# No capability to send, or a stop code the run does not know: fail closed, never read as a pause.
+NO_CAPABILITY = "no_capability"
 CLICK_EXPIRED = "authorisation_expired"  # A38 round 1: the arm on a click past CLICK_VALID
 # A25: what the agent may ask the person for; the wait's `needs`, its rows and its ends.
 ASK_KINDS = ("signin", "account", "code", "captcha", "confirmation_link", "other")
@@ -311,6 +313,7 @@ TAB_OPENED_BACK = "browser_tabs with action list shows the other tabs, and selec
 ENDS = {
     "submit_disabled": "Stop now: the app's emergency stop is on, so nothing is submitted.",
     "paused": "Stop now: the administrator paused submissions, so nothing is submitted.",
+    NO_CAPABILITY: "Stop now: the app holds no right to send this form, so nothing is submitted.",
     QUESTION: "Stop now: the person is asked, and the application goes on once they answer.",
     "lease_ended": "Stop now: the browser is gone.",
     CLICK_EXPIRED: "Stop now: the person's click on Apply expired, so nothing is submitted.",
@@ -835,7 +838,7 @@ class ApplySession:
         if code is None:
             return None
         self.capability = None
-        return code if code in STOP_CODES else "paused"
+        return code if code in STOP_CODES else NO_CAPABILITY
 
     async def _guarded(
         self, work: Callable[[], Awaitable[tuple[str, bool]]], *, told: bool = True
@@ -1063,9 +1066,9 @@ class ApplySession:
         application is `submitting` (committed before the act, a first time only)."""
         code = await self.stop()
         if code is not None:
-            return code if code in STOP_CODES else "paused"
+            return code if code in STOP_CODES else NO_CAPABILITY
         if not self.capability:
-            return "paused"  # no capability to send: fail closed, nothing submitted
+            return NO_CAPABILITY  # fail closed, nothing submitted
         if not self.armed:
             armed = await self.arm()
             if armed is not True:
