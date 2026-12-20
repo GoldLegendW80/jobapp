@@ -372,11 +372,15 @@ _LEGAL_FORMS = frozenset(
 )  # fmt: skip
 
 
+def ungendered(title: str) -> str:
+    """The title in NFKC lower case, its gender markers ("(H/F)", "m/w/d") made spaces."""
+    return _GENDER.sub(" ", unicodedata.normalize("NFKC", title).casefold())
+
+
 def title_key(title: str) -> str:
     """The title compared for the same role: folded, gender markers dropped, words of a-z and
     0-9 separated by one space."""
-    marked = unicodedata.normalize("NFKC", title).casefold()
-    return slug.text_key(fold(_GENDER.sub(" ", marked)))
+    return slug.text_key(fold(ungendered(title)))
 
 
 def company_key(company: str) -> str:

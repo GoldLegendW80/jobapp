@@ -831,10 +831,12 @@ def opens_form(facts: Any, *, action: str = "click") -> bool:
     assistant) that may go ahead without the capability, as it sends no filled form: the page
     (FACTS_JS `entries`, every open shadow root, hidden fields too, a search box aside) holds no
     field with a written value or an attached file, and the clicked element and the element under
-    the click point are each an apply button (`_opener`). Anything unread fails: the agent then
-    names it to the gate as before. The caller also refuses it once the agent filled anything on
-    the lease (`actions.State.form_acted`), which a script's page may hide."""
-    if action != "click" or not isinstance(facts, dict):
+    the click point are each an apply button (`_opener`), and neither submits a form
+    (`submits_a_form`: a submit control of a form sends it, hidden inputs and a signed in
+    profile included, whatever fields it shows). Anything unread fails: the agent then names it to
+    the gate as before. The caller also refuses it once the agent filled anything on the lease
+    (`actions.State.form_acted`) or the person held its input, which a script's page may hide."""
+    if action != "click" or not isinstance(facts, dict) or submits_a_form(facts, "click"):
         return False
     entries = facts.get("entries")
     if not isinstance(entries, dict) or entries.get("cut") is not False:

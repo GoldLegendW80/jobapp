@@ -107,8 +107,8 @@ DESCRIPTIONS = {
     "and only that box of the site that asked takes it.",
     "apply_role_check": "On a site other than the posting's (the employer's careers page or "
     "board, a form an apply link led to), give the job title the page you read last shows, word "
-    "for word: the app says whether it is the posting's own role. Before the send there, or "
-    "apply_ready, the last title checked on that site must be the posting's.",
+    "for word: the app says whether it is the posting's own role. Before a send there, or "
+    "apply_ready, the title checked on that very page must be the posting's.",
 }
 
 

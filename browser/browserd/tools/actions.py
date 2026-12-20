@@ -387,6 +387,9 @@ class Tab:
     step_submit: bool = False
     # A35: that act with the capability submitted a form by itself (detect.submits_a_form).
     form_sent: bool = False
+    # A50: this call's click passed as an apply button that opens a form (`opens_form`): the
+    # click is watched for a send to the page's own site (`opening_click`).
+    opening: bool = False
     # Two browsers at once (2026-11-06): the lease's slot (chromium.Slot), its own contexts and
     # tabs; None with one browser, the lease's context is the person's own (persisted_context).
     slot: Any = None
@@ -969,12 +972,38 @@ class Tab:
         form opens it (`detect.opens_form`), until the agent's first act that fills the lease."""
         if not self.review or self.gate or self.state.form_acted or tool != "browser_click":
             return False
-        if not detect.opens_form(facts, action=action):
+        # A take over (an ask included) may have filled what the page no longer shows.
+        if self.input_epoch() != 0 or not detect.opens_form(facts, action=action):
             return False
         log.info(
             "lease %s: %s on an apply button with nothing filled, let through", self.lease_tag, tool
         )
+        self.opening = True
         return True
+
+    async def opening_click(self, act: Callable[[], Awaitable[Any]]) -> Any:
+        """A50: the click of an apply button `opens_form` let through, watched (tools/sends.py)
+        until the page settled: a request other than GET, HEAD or OPTIONS to the page's own site,
+        or a form's navigation, makes it a step that may have sent (`step_submit`), which the api
+        records as a possible send. A watch that cannot start counts as one."""
+        if not self.opening:
+            return await act()
+        watch: sends.Watch | None = None
+        try:
+            page = await self.page()
+            watch = sends.Watch(await self.home(), self.lease_tag, site=page.url)
+            await watch.start()
+        except Exception:
+            self.step_submit = True
+        try:
+            return await act()
+        finally:
+            if watch is not None:
+                watch.close()
+                if watch.sent:
+                    self.step_submit = True
+            if self.step_submit:
+                log.info("lease %s: the apply button's click may have sent", self.lease_tag)
 
     async def approach(self, locator: Any) -> None:
         """The paced way to an element: dwell, scroll into view, hover, a short pause."""
@@ -1289,12 +1318,16 @@ async def click(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     if no:
         return no
     tab.require_input()
-    await locator.click(
-        button=button,
-        click_count=2 if args.get("doubleClick") else 1,
-        timeout=ACTION_S * 1000,
-    )
-    return await tab.settle(await _here(tab))
+
+    async def act() -> dict[str, Any]:
+        await locator.click(
+            button=button,
+            click_count=2 if args.get("doubleClick") else 1,
+            timeout=ACTION_S * 1000,
+        )
+        return await tab.settle(await _here(tab))
+
+    return await tab.opening_click(act)
 
 
 # Round 2 (sweep of 2026-10-30, 14:42): the first click on Welcome to the Jungle's cookie
