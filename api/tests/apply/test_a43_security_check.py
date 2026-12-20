@@ -37,7 +37,8 @@ def test_the_rule_names_only_tools_and_kinds_the_agent_has() -> None:
 def test_the_rule_holds_in_every_mode() -> None:
     # Mode paragraphs ("When your first message has ...") come after the shared rules.
     assert PROMPT.index(RULE) < PROMPT.index("When your first message has review_first")
-    assert applier.APPLY_AGENT.system_prompt == applier.PROMPT
+    # A49's part for an item a score started follows PROMPT, whose rules it keeps.
+    assert applier.APPLY_AGENT.system_prompt.startswith(applier.PROMPT)
 
 
 CHECK_PAGE = (
