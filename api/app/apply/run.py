@@ -740,6 +740,8 @@ def prepare(
     )
     if application.mode is Mode.full_auto and getattr(known_adapter, "review_only", False):
         full_auto.hand_over(db, application, "unsupported_source", now)
+        if application.mode is Mode.full_auto:
+            return "to_assistant"  # A49: a score's item goes to the apply agent
     if application.mode is Mode.direct and getattr(known_adapter, "review_only", False):
         full_auto.hand_over(db, application, "review_only_site", now)
 

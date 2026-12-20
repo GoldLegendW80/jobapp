@@ -1203,9 +1203,22 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
     # The items it moves back are `ready` in their own mode again: the next tick decides them.
     await asyncio.to_thread(apply_resend.run, sessions_of(ctx), clock_of(ctx)())
     from app.apply import score_start
+    from app.jobs import liveness_check
 
-    # A48: what it starts is `queued`, filled from the next tick on.
-    await asyncio.to_thread(score_start.tick, sessions_of(ctx), clock_of(ctx)())
+    # A48: what it starts is `queued`, filled from the next tick on. A49: each posting's
+    # liveness check first, on this loop while the tick waits in its thread.
+    loop, now_s = asyncio.get_running_loop(), clock_of(ctx)()
+    checker = liveness_check.for_worker(ctx)
+
+    def check(user_id: uuid.UUID, posting_id: uuid.UUID) -> None:
+        found = liveness_check.ensure(checker, sessions_of(ctx), user_id, posting_id, now_s)
+        future = asyncio.run_coroutine_threadsafe(found, loop)
+        try:
+            future.result(liveness_check.BUDGET_S * 2)
+        finally:
+            future.cancel()
+
+    await asyncio.to_thread(score_start.tick, sessions_of(ctx), now_s, check=check)
     # Email dispatch belongs to the API process, whose send key the worker cannot hold.
     from app.apply.models import Application
 

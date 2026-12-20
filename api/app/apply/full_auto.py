@@ -269,12 +269,20 @@ def hand_over(
     """A Full auto item, or a one click Apply item (`direct`), becomes a review item (module
     docstring), in the caller's transaction. `keep_direct`: a stop the person clears in the live
     view (a sign in, a captcha, a missing answer) keeps a `direct` item direct, so it goes on and
-    sends by itself once the person is done (owner, 2026-11-01)."""
+    sends by itself once the person is done (owner, 2026-11-01). An item a score started never
+    goes to the person (`by_itself.hand_over`, A49)."""
     if application.mode is Mode.direct and keep_direct:
         return
     if application.mode not in (Mode.full_auto, Mode.direct):
         return
-    from app.apply import confirm
+    from app.apply import by_itself, confirm
+
+    if (
+        application.mode is Mode.full_auto
+        and by_score(db, application)
+        and by_itself.hand_over(db, application, code, now)
+    ):
+        return  # A49: nobody watches an item a score started
 
     if confirm.full_auto_agent(db, application):
         # A32: no adapter refills this form; its held session waits for the person's Confirm.
@@ -444,13 +452,15 @@ def before_gate(db: Session, application: Application, now: datetime) -> str | N
     """The refusals `decide` makes before the gate's own: the Like decided once already, too old,
     or Full auto off since before it. The check by model reads them too, to spare its call. A
     Like decided once more for each click of the gate handed back to the agent (A41,
-    `hand_back.decides_again`): that click led to a further step, the form is not sent yet."""
-    from app.apply import hand_back
+    `hand_back.decides_again`): that click led to a further step, the form is not sent yet; a
+    score once more for each corrections round (A49, `by_itself.decides_again`)."""
+    from app.apply import by_itself, hand_back
 
     if (
         _decided(db, application)
         and _moved_back(db, application) is None
         and not hand_back.decides_again(db, application)
+        and not by_itself.decides_again(db, application)
     ):
         return "authorisation_used"
     if now >= application.created_at + LIKE_VALID:
