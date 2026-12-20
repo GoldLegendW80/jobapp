@@ -7,6 +7,7 @@ review lease, A4's modelled Ashby form, fake checks; no browser, no model, no co
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import Any
@@ -15,6 +16,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import worker
 from app.apply import applier, assistant, by_itself, confirm, model_check, run, score_start
 from app.apply.caps_models import LikeMode
 from app.apply.models import Application, Mode, State
@@ -122,6 +124,36 @@ def test_a_check_that_cannot_tell_lets_the_start_go_on(
 
     wake(db, person_a)
     assert score_start.tick(factory, AT, stub_base=stub, check=broken) == 1
+
+
+class ClosedPage:
+    """The worker's liveness checker, its page saying the posting is closed."""
+
+    async def check(self, url: str | None) -> Finding:
+        return Finding(CLOSED, "closed_text", "Applications are no longer accepted.")
+
+
+class Pool:
+    async def enqueue_job(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def delete(self, *args: Any) -> None:
+        return None
+
+
+def test_the_worker_s_apply_tick_checks_the_posting_before_it_starts(
+    db: Session, factory: sessionmaker[Session], person_a: Person
+) -> None:
+    turn_on(db, person_a)
+    located(db, person_a)
+    rate(db, person_a.posting_id)
+    wake(db, person_a)
+    ctx = {"sessions": factory, "redis": Pool(), "clock": lambda: AT, "liveness": ClosedPage()}
+    asyncio.run(worker.apply_tick(ctx))
+    db.expire_all()
+    assert db.get(Job, person_a.posting_id).status is JobStatus.closed
+    assert marker(db, person_a, person_a.posting_id).outcome == "posting_closed"
+    assert applications(db, person_a) == []
 
 
 # --- 2: nobody is asked, nothing waits for the person ---------------------------------------
