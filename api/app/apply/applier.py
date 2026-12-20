@@ -750,6 +750,7 @@ class ApplySession:
     posting: dict[str, Any] = field(default_factory=dict, repr=False)
     roles: dict[str, tuple[str, bool]] = field(default_factory=dict, repr=False)
     applied_on: tuple[str, str] | None = None
+    posting_hosts: set[str] = field(default_factory=set, repr=False)  # where `navigate` led it
     # A38: the error of the last act's answer when a page did not load (NAVIGATION_LOST), else
     # "": a run the agent then reports failed is retried as an adapter's fill is.
     lost: str = ""
@@ -968,7 +969,12 @@ class ApplySession:
         return {"type": "image", "data": image, "mimeType": screenshot.MIME}, False
 
     async def navigate(self, url: str) -> tuple[str, bool]:
-        return await self.interact("browser_navigate", {"url": url[:2000]})
+        text, error = await self.interact("browser_navigate", {"url": url[:2000]})
+        posting = str(self.posting.get("url") or "")[:2000]
+        if not error and posting and url[:2000] == posting and self.url:
+            # A50: the posting's own address redirected (a short link, a canonical host).
+            self.posting_hosts.add(host_of(self.url))
+        return text, error
 
     async def interact(self, name: str, args: dict[str, Any]) -> tuple[str, bool]:
         """One act on the page, paced. browserd answers `submit_permit` for an act on a submit
@@ -1393,7 +1399,8 @@ class ApplySession:
     def role_refusal(self) -> str:
         """A50: before a send, or apply_ready: what the agent is told when the role checked on
         this very page (its address, query included) is another one, or when none was and the
-        page is off the posting's host or on a host where a role was checked; else ""."""
+        page is off the posting's host (its address's, or the one a navigation to that address
+        ended on) or on a host where a role was checked; else ""."""
         if not self.posting.get("title"):
             return ""
         here = host_of(self.url)
@@ -1403,8 +1410,8 @@ class ApplySession:
                 return ""
             title = plain(self.posting.get("title"), FIELD_MAX)
             return ANOTHER_ROLE.format(host=here, title=title)
-        posting_host = host_of(str(self.posting.get("url") or ""))
-        if here != posting_host or any(host_of(url) == here for url in self.roles):
+        own = {host_of(str(self.posting.get("url") or "")), *self.posting_hosts}
+        if here not in own or any(host_of(url) == here for url in self.roles):
             return ROLE_UNCHECKED.format(host=here or "an unknown site")
         return ""
 

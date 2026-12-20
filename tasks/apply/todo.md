@@ -677,10 +677,27 @@ employer's own form".
   tool `apply_role_check` and the session's rule before a send or `apply_ready`
   (`role_match.same_role`, `ApplySession.role_refusal`), the report's sentence. Tests:
   api/tests/apply/test_a50_employer_form.py.
+- Done, review round 1: a submit control of a form never opens it, hidden inputs only included
+  (`detect.opens_form` refuses whatever `detect.submits_a_form` marks; tests/ats_forms/a50/
+  hidden-post.html); no opener after a take over or an ask (the lease's input epoch); an opener's
+  click is watched (`Tab.opening_click`, `sends.Watch` with `site`): a POST to the page's own site
+  or a form's navigation answers `step_submit` (script-post.html). The role check holds for its
+  page's exact address, query included, and is needed on every page off the posting's host, links
+  included, and on any page of a host where a role was checked; the report names the checked page
+  of the last send (`ApplySession.applied_on`). `same_role` reads titles as parts between
+  separators: the employer's name as its whole run (after "at" or "chez" inside the role's part),
+  the place as whole comma separated parts, and the posting's own place, contract, mode and
+  employer are not its role. Tests: test_a50_opens_form.py, test_a50_employer_form.py,
+  test_a50_native.py.
 - Declared open points: a value only in a hidden input, a field in a frame, a select, a box or a
-  radio alone do not count as filled; a site that sends in one click under a plain "Apply" with
-  nothing on the page passes (the agent has not filled anything there). A title the employer
-  writes in other words or another language, or with a team or a level the listing left out, is
-  refused (the run fails, never another role). A check of the right role then a move to another
-  role's form on the same host is not seen until the next check. An employer whose board's name
-  differs from its own has no board address (the agent finds it from the employer's site).
+  radio alone do not count as filled; a site that sends in one click under a plain "Apply" by a
+  script to another site than the page's, or after the click's page settled, is not seen (to its
+  own site it is a possible send). A title the employer writes in other words or another
+  language, or with a team or a level the listing left out, or a place glued to the role with no
+  separator, is refused (the run fails, never another role); a form whose steps change its address
+  needs a check on each step. Toward a pass: a part of the page's title that is a whole part of
+  the posting's place or the employer's whole name though it reads as a level ("Data Engineer,
+  Lead" for the employer "Lead"). The page's own content changing under one address (a list
+  opening a role's form in a dialog) keeps its check. An employer whose board's name differs from
+  its own has no board address (the agent finds it from the employer's site). FACTS_JS reads
+  5,000 elements at most, then refuses: unchanged, to be measured on a large board in production.

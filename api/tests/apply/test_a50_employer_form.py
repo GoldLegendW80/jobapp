@@ -41,6 +41,8 @@ PAGES = {
     MANAGER: '- heading "Applied Robotics Engineering Manager" [level=1]\n'
     '- textbox "Full name" [ref=e7]\n- button "Submit application" [ref=e8]',
 }
+SHORT = "https://short.a50-jobs.test/p/4242"
+REDIRECTS = {SHORT: LISTING, SHORT + "/other": OTHER}
 GOES = {"e1": OTHER, "e3": OTHER, "e4": FORM, "e5": MANAGER}
 SENDS = frozenset({"e2", "e6", "e8"})
 POSTING = {"title": TITLE, "company": "Example Robotics", "url": LISTING, "location": "Paris"}
@@ -73,7 +75,7 @@ class Site:
             text = PAGES.get(self.page, "")
             return {"ok": True, "url": self.page, "title": "x", "snapshot": text}
         if name == "browser_navigate":
-            self.page = args["url"]
+            self.page = REDIRECTS.get(args["url"], args["url"])
             return {"ok": True, "url": self.page}
         if name == "browser_click" and ref in SENDS:
             if capability is None:
@@ -405,6 +407,23 @@ def test_another_address_of_the_posting_s_site_is_still_its_way() -> None:
         await open_and_read(one, "https://feed.a50-jobs.test/jobs/")
         assert one.role_refusal() == ""
         await open_and_read(one, BOARD)
+        assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host="jobs.a50-ats.test")
+
+    run(agent())
+
+
+def test_the_host_the_posting_s_own_address_ends_on_is_the_posting_s() -> None:
+    site = Site()
+    one = session(site)
+    one.posting["url"] = SHORT
+
+    async def agent() -> None:
+        await open_and_read(one, SHORT)  # redirected to the listing
+        assert one.url == LISTING
+        assert one.role_refusal() == ""
+        # Another address of the short host, redirected elsewhere, is not the posting's way.
+        await open_and_read(one, SHORT + "/other")
+        assert one.url == OTHER
         assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host="jobs.a50-ats.test")
 
     run(agent())
