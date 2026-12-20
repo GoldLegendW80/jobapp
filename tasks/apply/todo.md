@@ -694,16 +694,27 @@ task is the flow around an item a combined score started (`full_auto.by_score`).
   retries at most; the `apply_score_starts` row names the new application.
 - Done: refusals that clear with time (orchestrator, 2026-12-20, owner may change).
   `by_itself.WAITING` (`safety_ceiling`, `linkedin_daily`, `company_cap_role`, `paused_by_you`,
-  the administrator's `paused`, `submit_disabled`) start again too, `by_itself.WAITS_MAX` (7)
-  times, a count apart from the 3 retries so a long pause never eats them. Such an end marks the
-  person due (`score_start.wake`); a cap of the day (`by_itself.DAILY`) starts again from a day
-  after its end (the person stays due meanwhile), a pause's at the first tick once it is lifted
-  (`start_one` and the tick skip a paused person, the worker skips the starts while submissions
-  are stopped). The new item meets the same guard again at its decision (`caps.check`,
-  `full_auto`, the gate). The web says why a score item failed for each of these codes
-  (`FAILURES`, apply-state.ts).
+  the administrator's `paused`, `submit_disabled`) start again too. Such an end marks the person
+  due whatever ended it (`by_itself.woken`, from `run._end`). A cap of the day (`by_itself.DAILY`)
+  starts again from a day after its end (the person stays due meanwhile), a pause's
+  (`by_itself.PAUSES`) at the first tick once it is lifted (`start_one` and the tick skip a
+  paused person, the worker skips the starts while submissions are stopped), these
+  `by_itself.WAITS_MAX` (7) times, a count apart from the 3 retries so a long pause never eats
+  them. The person's cool down on a role at a company (`by_itself.COOL_DOWN`,
+  `company_cap_role`) waits for its own end, read from the caps at each look
+  (`caps.role_free_at`, `score_start.cool_down_end`), uncounted; `score_start._refusal` refuses
+  it before anything is spent while it holds, and the person stays due. A start again finds the
+  posting `cv_ready` or `staged` (`score_start.AGAIN`), where its own earlier item left it. The
+  new item meets the same guard again at its decision (`caps.check`, `full_auto`, the gate).
+- Done: what the page says. `FAILURES` (apply-state.ts) says only the cause of each code; the
+  api sends `starts_again_at` (`score_start.starts_again_at`: the posting's last application, a
+  score's item ended for a WAITING code with its starts left, the setting on and the posting
+  open at or above the threshold), and only then the page adds "The app tries again by itself"
+  with the time, or "when the pause is lifted".
+- Done: a fail closed read of the apply agent's capability, or a stop code it does not know,
+  ends `no_capability` (`applier.NO_CAPABILITY`), outside WAITING and PASSING.
 - Tests: tests/apply/test_a49_by_itself.py; tests/apply/test_a48_score_start.py (a refusal at the
   decision ends the item instead of the queue).
 - Planner defaults the owner may change: 3 retries after the first start; 20 liveness checks a
   tick, within 30 s; a retry waits for the next wake; 7 starts again after a refusal that clears
-  with time, a day after a cap of the day.
+  with time, a day after a cap of the day; a cool down's start again at its own end, uncounted.
