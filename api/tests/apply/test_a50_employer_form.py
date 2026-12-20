@@ -302,6 +302,19 @@ def test_the_title_checked_is_the_page_s_own() -> None:
     run(agent())
 
 
+def test_another_address_of_the_posting_s_site_is_still_its_way() -> None:
+    one = session(Site())
+
+    async def agent() -> None:
+        await open_and_read(one, LISTING + "?job=list")
+        await open_and_read(one, "https://feed.a50-jobs.test/jobs/")
+        assert not one.searching
+        await open_and_read(one, BOARD)
+        assert one.searching
+
+    run(agent())
+
+
 def test_the_posting_s_own_way_needs_no_check() -> None:
     """Before A50 the agent applied on the posting and wherever its links led; that stays, so an
     aggregator's redirect to the employer's form (A33) needs no check unless one said another

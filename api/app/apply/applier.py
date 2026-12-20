@@ -338,7 +338,7 @@ REVIEW_SUBMIT = (
 )
 # A50: the send on a site other than the posting's waits for the posting's role on that page.
 ROLE_UNCHECKED = (
-    "Refused: you opened another address than the posting's, so on {host} call apply_role_check "
+    "Refused: you opened another site than the posting's, so on {host} call apply_role_check "
     "with the job title this page shows first: you apply there only to the posting's own role."
 )
 ANOTHER_ROLE = (
@@ -743,8 +743,8 @@ class ApplySession:
     sent: str = ""  # apply_done's word on a send clicked (SENT_WORDS)
     # A50: the posting (title, company, url, location) and, per host, the last role checked
     # there (`role_check`: the page's address, the title it shows, whether it is the posting's).
-    # From the agent's first navigation to another address than the posting's (`searching`),
-    # every host needs the posting's role checked there before a send.
+    # From the agent's first navigation to another site than the posting's (`searching`), every
+    # host needs the posting's role checked there before a send.
     posting: dict[str, Any] = field(default_factory=dict, repr=False)
     roles: dict[str, tuple[str, str, bool]] = field(default_factory=dict, repr=False)
     searching: bool = False
@@ -966,7 +966,8 @@ class ApplySession:
         return {"type": "image", "data": image, "mimeType": screenshot.MIME}, False
 
     async def navigate(self, url: str) -> tuple[str, bool]:
-        if self.posting.get("title") and url.split("#")[0] != self.posting.get("url"):
+        posting_host = host_of(str(self.posting.get("url") or ""))
+        if self.posting.get("title") and host_of(url[:2000]) != posting_host:
             self.searching = True
         return await self.interact("browser_navigate", {"url": url[:2000]})
 
@@ -1009,7 +1010,12 @@ class ApplySession:
                     # A20: no capability in this mode: the gate clicks it on the person's Confirm.
                     said = REVIEW_CODE_SUBMIT if name == "browser_type_code" else REVIEW_SUBMIT
                     return json.dumps({"error": "submit_permit", "message": said}), True
-                if result.get("error") == "submit_permit" and (refusal := self.role_refusal()):
+                # A50: a code's send (a sign in) is not the application's: no role to check.
+                if (
+                    result.get("error") == "submit_permit"
+                    and name != "browser_type_code"
+                    and (refusal := self.role_refusal())
+                ):
                     return json.dumps({"error": "role_unchecked", "message": refusal}), True
                 if result.get("error") == "submit_permit":
                     after_the_arm = self.armed
@@ -1384,8 +1390,8 @@ class ApplySession:
 
     def role_refusal(self) -> str:
         """A50: before a send, or apply_ready: what the agent is told when the last role checked
-        on this page's host is another one, or, once the agent opened another address than the
-        posting's (`searching`), when none was checked there; else ""."""
+        on this page's host is another one, or, once the agent opened a page of another site than
+        the posting's itself (`searching`), when none was checked there; else ""."""
         here = host_of(self.url)
         checked = self.roles.get(here)
         if checked is not None and not checked[2]:
