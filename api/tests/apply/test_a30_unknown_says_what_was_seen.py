@@ -174,6 +174,9 @@ def before_the_wall(*acts: tuple[str, dict[str, Any]]) -> Any:
         for name, args in acts:
             await session.interact(name, args)
         await session.snapshot()
+        if session.role_refusal():
+            # A50: the aggregator's Apply led to the employer's form on another host.
+            session.role_check("Applied AI Engineer")
         await session.interact("browser_click", {"ref": "e7"})
         await session.ask_person("signin", "Sign in on careers.example.com, then give it back.")
         return applier.Ran(10, 2)
@@ -273,7 +276,7 @@ def test_a_form_sent_before_a_sign_in_page_is_refused_the_one_click(
 
 FILLED_BY_THE_SITE = {
     OFFER: APPLY_TO_WALL[OFFER],
-    FORM: '- heading "Apply: Robotics Engineer" [level=1]\n'
+    FORM: '- heading "Apply: Applied AI Engineer" [level=1]\n'
     '- textbox "Email" [ref=e3]: e2e-alex@example.org\n'
     '- button "Submit application" [ref=e7]',
     SIGN_IN: FORM_THEN_SIGN_IN[SIGN_IN],
