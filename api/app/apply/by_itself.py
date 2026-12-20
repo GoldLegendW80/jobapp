@@ -167,16 +167,10 @@ def corrections(db: Session, application_id: uuid.UUID, first: str) -> str | Non
     application = db.get(Application, application_id, populate_existing=True)
     if application is None or application.state is not State.filling:
         return None
-    last = db.scalar(
-        sa.select(ApplicationEvent.kind)
-        .where(
-            ApplicationEvent.application_id == application.id,
-            ApplicationEvent.user_id == application.user_id,
-        )
-        .order_by(ApplicationEvent.id.desc())
-        .limit(1)
-    )
-    if last != CORRECT:
+    from app.apply.applier import _last
+
+    asked, listed_at = _last(db, application, CORRECT), _last(db, application, "agent_ready")
+    if asked is None or listed_at is None or asked < listed_at:
         return None
     listed = confirm.fields_of(db, application) or {}
     fields = listed.get("fields") if isinstance(listed.get("fields"), list) else []

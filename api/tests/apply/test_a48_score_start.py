@@ -31,7 +31,6 @@ from tests.apply.test_a13_full_auto import (
     api,
     authorisations,
     job,
-    reviewed,
 )
 from tests.apply.test_start import rules
 from tests.identity.api_helpers import Api
@@ -522,18 +521,25 @@ def test_the_score_is_the_approval_end_to_end_on_the_fake_form_with_full_auto_of
     assert [c["what"] for c in form.gate_clicks] == ["submit"]
 
 
-def test_a_score_below_the_threshold_at_the_decision_goes_to_the_review_queue(
+def ended_by_itself(db: Session, app_id: uuid.UUID, code: str) -> None:
+    """A49: nobody watches an item a score started, so a refusal ends it, never the queue."""
+    found = application(db, app_id)
+    assert (found.state, found.mode, found.error_code) == (State.failed, Mode.full_auto, code)
+    assert "sent_to_review" not in [e.kind for e in events(db, app_id)]
+
+
+def test_a_score_below_the_threshold_at_the_decision_ends_it(
     db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
 ) -> None:
     turn_on(db, person_a)
     app_id = filled(db, factory, person_a, stub)
     turn_on_from(db, person_a, SCORE + 1)
     assert job(factory, stub, app_id, AT + HOUR)[0] == "score_below"
-    reviewed(db, app_id, "score_below")
+    ended_by_itself(db, app_id, "score_below")
     assert authorisations(db, app_id) == []
 
 
-def test_the_setting_turned_off_before_the_decision_sends_it_to_the_review_queue(
+def test_the_setting_turned_off_before_the_decision_ends_it(
     db: Session, factory: sessionmaker[Session], person_a: Person, stub: str
 ) -> None:
     turn_on(db, person_a)
@@ -541,7 +547,7 @@ def test_the_setting_turned_off_before_the_decision_sends_it_to_the_review_queue
     caps.save_settings(db, person_a.user_id, AT, paused=None, min_fit=None, score_apply=False)
     db.commit()
     assert job(factory, stub, app_id, AT + HOUR)[0] == "score_apply_off"
-    reviewed(db, app_id, "score_apply_off")
+    ended_by_itself(db, app_id, "score_apply_off")
 
 
 def test_an_e_mail_application_started_by_a_score_waits_for_the_person(
