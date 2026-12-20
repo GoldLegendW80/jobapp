@@ -657,3 +657,30 @@ combined score at or above the person's threshold is the approval, as a Like is 
 - Planner defaults the owner may change: postings already rated above the threshold when the
   setting is turned on, or when the threshold is lowered, start from the next apply tick; 5
   starts a tick.
+
+## A50: the apply agent opens landing pages and finds the employer's own form (issue #1028)
+
+Evidence, production, 14 to 20 December, from Apply by itself (A48): a job board's posting page
+with only "Postuler à cette offre" and no form, whose click Full auto's lease refused as a possible
+send; a listing whose apply link led to an Ashby form of another role; a security check with
+nothing to click; a sign in wall where the agent found the employer's own form. Branch
+`apply/A50-landing-and-employer-form`. SPEC-apply, "A landing page's apply button, and the
+employer's own form".
+
+- Done: browserd's review lease lets through a click on an apply button that sends no filled form
+  (`detect.opens_form`, FACTS_JS `entries` and `form_entries`, `Tab.opens_form`, `State.form_acted`);
+  a filled form's send, a send in one click and anything unread stay refused `submit_permit`.
+  Tests: api/tests/browser/test_a50_opens_form.py (the accept and refuse tables, the lease rule,
+  the acts that fill), test_a50_native.py (the invented pages of tests/ats_forms/a50/ on the
+  browser image).
+- Done: the agent's prompt (the employer's own form, `employer_boards`, the failed sentence), the
+  tool `apply_role_check` and the session's rule before a send or `apply_ready`
+  (`role_match.same_role`, `ApplySession.role_refusal`), the report's sentence. Tests:
+  api/tests/apply/test_a50_employer_form.py.
+- Declared open points: a value only in a hidden input, a field in a frame, a select, a box or a
+  radio alone do not count as filled; a site that sends in one click under a plain "Apply" with
+  nothing on the page passes (the agent has not filled anything there). A title the employer
+  writes in other words or another language, or with a team or a level the listing left out, is
+  refused (the run fails, never another role). A check of the right role then a move to another
+  role's form on the same host is not seen until the next check. An employer whose board's name
+  differs from its own has no board address (the agent finds it from the employer's site).

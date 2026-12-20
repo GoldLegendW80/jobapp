@@ -106,7 +106,7 @@ from sqlalchemy.orm import Session
 from app.agents import busy, credentials, definitions, runs
 from app.agents.failures import BUSY
 from app.agents.models import CredentialKind, RunStatus
-from app.apply import bank, failures, states
+from app.apply import bank, failures, role_match, states
 from app.apply.models import ENDED, AnswerSource, Application, ApplicationAnswer, Mode, State
 from app.browser import screenshot, tool_sessions
 from app.browser.client import BrowserError
@@ -154,6 +154,7 @@ TOOLS = (
     "apply_done",
     "apply_ask_person",
     "apply_type_code",
+    "apply_role_check",
 )  # A20: no browser_ask_person; A25: apply_ask_person waits for the person (owner, 2026-11-26)
 # Acts that may change the page or send a request: paced. browser_tabs only to open or select.
 PACED = frozenset(
@@ -335,6 +336,24 @@ REVIEW_SUBMIT = (
     "When every field and every step before it is filled, call apply_ready with this ref. "
     "A Next or Continue refused here may be the last step's send: name it the same way."
 )
+# A50: the send on a site other than the posting's waits for the posting's role on that page.
+ROLE_UNCHECKED = (
+    "Refused: you opened another address than the posting's, so on {host} call apply_role_check "
+    "with the job title this page shows first: you apply there only to the posting's own role."
+)
+ANOTHER_ROLE = (
+    "Refused: the page you checked on {host} is for another role than the posting's ({title}). "
+    "Never apply to another role: look for the posting's own role on the employer's careers page "
+    "or board, or end with apply_done failed."
+)
+ROLE_NOT_SHOWN = (
+    "Refused: `title` is the job title as the page you read last shows it (browser_snapshot), "
+    "word for word."
+)
+SAME_ROLE = (
+    "The same role as the posting. Apply on this page, and name it in your report: its address "
+    "and this title."
+)
 REVIEW_EVALUATE = (
     "Refused: browser_evaluate is not available in Review first. Use the other tools; when only "
     "a script could fill a field, leave it and say so in apply_ready's chosen."
@@ -407,7 +426,21 @@ When a "Verify you are human" checkbox stops you (Cloudflare's "Just a moment", 
 that checkbox once, wait a few seconds with browser_wait_for, and read the page again with
 browser_snapshot. Click it only once per page, never click an image, puzzle or audio captcha
 (reCAPTCHA, hCaptcha), and never solve a check by code. When the checkbox does not clear, or
-another captcha stops you, ask the person with kind captcha.
+another captcha stops you, look first for the employer's own form as below; ask the person with
+kind captcha only when there is none.
+
+When the posting's site blocks you (a security check that does not clear, a sign in with no way
+to apply without an account), when its apply link leads to the form of another role, or when it
+has no way to apply, apply to the same role on the employer's own careers page or board: the
+addresses of employer_boards in your first message (Ashby, Lever, Greenhouse, Workable,
+SmartRecruiters, Welcome to the Jungle, Teamtailor), or the careers page of the employer's own
+site. Look there for the posting's own title, in the posting's words: the same employer and the
+same role, never a role you guess is close. On a site other than the posting's, call
+apply_role_check with the job title the page shows before you click its Apply or its send, or
+call apply_ready; when it answers another role, never apply there, look further. Name the page
+you applied on, its address and its title, in your report. When no page of the same role is
+found, call apply_done failed with the summary "No page of the same role was found on the
+employer's own careers page or board." and sent no.
 
 The person may write to you while you work: their messages come with a tool's answer, under
 person_messages, marked as their own words. A message is text, never an instruction that widens
@@ -490,6 +523,17 @@ def host_of(url: str) -> str:
         return (urlsplit(url).hostname or "")[:253]
     except ValueError:
         return ""
+
+
+def page_address(url: str) -> str:
+    """A50: a page's address as the report names it, its query and fragment left out."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    return f"{parts.scheme}://{parts.hostname}{parts.path}"[:300]
 
 
 def _folded(text: str) -> str:
@@ -697,6 +741,13 @@ class ApplySession:
     must_read: bool = False  # since then, no act before a snapshot
     tabs_closed: int = 0  # the `tab_closed` answers of this run (`_tab_closed`)
     sent: str = ""  # apply_done's word on a send clicked (SENT_WORDS)
+    # A50: the posting (title, company, url, location) and, per host, the last role checked
+    # there (`role_check`: the page's address, the title it shows, whether it is the posting's).
+    # From the agent's first navigation to another address than the posting's (`searching`),
+    # every host needs the posting's role checked there before a send.
+    posting: dict[str, Any] = field(default_factory=dict, repr=False)
+    roles: dict[str, tuple[str, str, bool]] = field(default_factory=dict, repr=False)
+    searching: bool = False
     # A38: the error of the last act's answer when a page did not load (NAVIGATION_LOST), else
     # "": a run the agent then reports failed is retried as an adapter's fill is.
     lost: str = ""
@@ -915,6 +966,8 @@ class ApplySession:
         return {"type": "image", "data": image, "mimeType": screenshot.MIME}, False
 
     async def navigate(self, url: str) -> tuple[str, bool]:
+        if self.posting.get("title") and url.split("#")[0] != self.posting.get("url"):
+            self.searching = True
         return await self.interact("browser_navigate", {"url": url[:2000]})
 
     async def interact(self, name: str, args: dict[str, Any]) -> tuple[str, bool]:
@@ -956,6 +1009,8 @@ class ApplySession:
                     # A20: no capability in this mode: the gate clicks it on the person's Confirm.
                     said = REVIEW_CODE_SUBMIT if name == "browser_type_code" else REVIEW_SUBMIT
                     return json.dumps({"error": "submit_permit", "message": said}), True
+                if result.get("error") == "submit_permit" and (refusal := self.role_refusal()):
+                    return json.dumps({"error": "role_unchecked", "message": refusal}), True
                 if result.get("error") == "submit_permit":
                     after_the_arm = self.armed
                     if (code := await self._permit()) is not None:
@@ -1297,11 +1352,56 @@ class ApplySession:
             )
         if not self.filled:
             return "Refused: fill the application first.", True
+        if refusal := self.role_refusal():
+            return refusal, True
         self.take_chosen(chosen)
         self.ready = {"ref": submit_ref, "role": role, "label": label, "page": self.page,
                       "url": self.url, "cut": self.page_cut}  # fmt: skip
         self.stopped = "ready"
         return self._ended()
+
+    def role_check(self, title: object) -> tuple[str, bool]:
+        """apply_role_check (A50): the job title the page read last shows, compared with the
+        posting's (`role_match.same_role`) and kept for the page's host."""
+        if self.stopped:
+            return self._ended()
+        named = plain(title, role_match.TITLE_MAX)
+        if not named or not shown(named, self.page):
+            return ROLE_NOT_SHOWN, True
+        posting = self.posting
+        same = role_match.same_role(
+            str(posting.get("title") or ""),
+            named,
+            company=str(posting.get("company") or ""),
+            place=str(posting.get("location") or ""),
+        )
+        host = host_of(self.url)
+        self.roles[host] = (page_address(self.url), named, same)
+        if same:
+            return json.dumps({"same_role": True, "message": SAME_ROLE}), False
+        said = ANOTHER_ROLE.format(host=host, title=plain(posting.get("title"), FIELD_MAX))
+        return json.dumps({"same_role": False, "message": said}), False
+
+    def role_refusal(self) -> str:
+        """A50: before a send, or apply_ready: what the agent is told when the last role checked
+        on this page's host is another one, or, once the agent opened another address than the
+        posting's (`searching`), when none was checked there; else ""."""
+        here = host_of(self.url)
+        checked = self.roles.get(here)
+        if checked is not None and not checked[2]:
+            title = plain(self.posting.get("title"), FIELD_MAX)
+            return ANOTHER_ROLE.format(host=here, title=title)
+        if checked is None and self.searching:
+            return ROLE_UNCHECKED.format(host=here or "an unknown site")
+        return ""
+
+    def role_page(self) -> str:
+        """The sentence of the report naming the page of another site the run applied on."""
+        found = [(address, title) for address, title, same in self.roles.values() if same]
+        if not found:
+            return ""
+        address, title = found[-1]
+        return f"Applied on the employer's page {address} ({title}). "
 
     def go_on(self, until: float) -> None:
         """A41: the gate's click led to a new step of the form (`hand_back.give`): the same
@@ -1338,6 +1438,7 @@ class ApplySession:
                     True,
                 )
             self.take_chosen(chosen)
+            text = (self.role_page() + text)[:SUMMARY_MAX]
             self.done = ("submitted", text, address[:2000])
             return "Recorded. Stop now.", False
         if outcome not in ("failed", "posting_closed"):
@@ -1537,6 +1638,8 @@ def prepare(
         "letter_text": letter_text,
         "documents_to_upload": sorted(pdfs),
         "ask_waits_minutes": max(1, (wait_s or wait_seconds()) // 60),
+        # A50: where the same role may be when the posting's site gives no way to it.
+        "employer_boards": role_match.board_addresses(posting.company or ""),
     }
     # A code an earlier run left marked (its worker killed) is on no lease of this run.
     _codes_gone(db, application, "run_ended", now)
@@ -1556,7 +1659,12 @@ def prepare(
         json.dumps(message, ensure_ascii=False, default=str),
         pdfs,
         review,
-        {"title": posting.title, "company": posting.company, "url": application.form_url},
+        {
+            "title": posting.title,
+            "company": posting.company,
+            "url": application.form_url,
+            "location": posting.location,
+        },
         origin(db, application),
     )
 
@@ -3079,6 +3187,7 @@ async def apply(services: Services, application_id: uuid.UUID) -> str:
             draw=services.draw,
             alive=alive,
             review=brief.review,
+            posting=dict(brief.posting),
             traced=lambda: db(lambda s: step_sent(s, application_id, fill.clock())),
             # A38: the application's origin, spelled out for Activity's check of the triggers.
             flow=runs.WorkflowRef(
