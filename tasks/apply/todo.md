@@ -657,3 +657,36 @@ combined score at or above the person's threshold is the approval, as a Like is 
 - Planner defaults the owner may change: postings already rated above the threshold when the
   setting is turned on, or when the threshold is lowered, start from the next apply tick; 5
   starts a tick.
+
+## A49: apply by itself never waits on the person (issue #1027)
+
+Owner, 2026-12-20: "concentre toi sur la postulation automatique, fais la marcher 100% du temps".
+Branch `apply/A49-score-start-never-waits`. A50 (#1028) is the agent's way to the right form; this
+task is the flow around an item a combined score started (`full_auto.by_score`).
+
+- Done: closed first. `score_start.tick` runs the posting's liveness check (`check`, the worker's
+  `liveness_check.ensure`, as the Apply button's) before `start_one`; a posting it closed is
+  refused `posting_closed` under the locks, before any document is asked, and takes no start of
+  the tick (`CHECKS_MAX` checks a tick); a check that cannot tell, or fails, lets the start go on.
+- Done: nobody is asked (`by_itself.py`). The apply agent's first message says
+  `apply_by_itself`; `apply_ask_person` answers NOBODY_ASKED; the prompt's own part
+  (`applier.BY_ITSELF_PROMPT`, kept apart from PROMPT, which A50 changes) says to end `failed`
+  with one plain sentence where only the person could go on. `full_auto.hand_over` hands such an
+  item to `by_itself.hand_over`: never the review queue nor `needs_person`, `failed` with the code
+  (an e-mail application aside, hard rule 3).
+- Done: the send not named. The agent's run that filled the form and ended with no `apply_ready`,
+  nothing that may have sent it and no stop is asked once more in the same session
+  (`name_the_send`, event `by_itself_name_send`); the adapters' `submit_not_designated`, and a
+  site Full auto does not fill (`unsupported_source`), go once to the apply agent (A32's take
+  over, the adapters' rows dropped).
+- Done: a flagged check. `model_check_flagged` on the agent's item moves it back to `filling`
+  (event `by_itself_correct`, 2 rounds at most); its held session gives the flagged answers to the
+  agent (`correct_answers`), whose new `apply_ready` is checked and decided again
+  (`by_itself.decides_again`); still flagged, `failed`; nothing flagged is sent.
+- Done: retries. `score_start.eligible` and `start_one` start again a posting whose every
+  application was a score's that ended `failed` for a passing cause (`by_itself.PASSING`), 3
+  retries at most; the `apply_score_starts` row names the new application.
+- Tests: tests/apply/test_a49_by_itself.py; tests/apply/test_a48_score_start.py (a refusal at the
+  decision ends the item instead of the queue).
+- Planner defaults the owner may change: 3 retries after the first start; 20 liveness checks a
+  tick; a retry waits for the next wake.

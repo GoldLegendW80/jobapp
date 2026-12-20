@@ -15,7 +15,9 @@ person turns it on (`caps.save_settings`, `score_apply_since`).
    keyword fit) is at or above the threshold; at most `TICK_MAX` postings a tick, all persons
    together, the highest score first. The person stays due until each was looked at; a busy
    posting is skipped for this tick, and one whose start raised is logged and skipped (looked
-   at again at the next wake), so the rest of the apply tick always runs.
+   at again at the next wake), so the rest of the apply tick always runs. A49: each posting's
+   liveness check comes first (`check`, the worker's): a posting it closed is refused
+   `posting_closed` before anything is spent and the next pick takes its start.
 3. `start_one`, under the locks of a Like (`likes.on_like`): the posting looked at again, the
    setting on, the person's pause off, then the refusals of a Like (never apply on the company,
    the title or the posting's text, the same role under way) and the right to work (jobs J47),
@@ -27,7 +29,9 @@ person turns it on (`caps.save_settings`, `score_apply_since`).
    path, and one a guard let pass by is looked at again only when its combined score changed.
    Every check of Full auto then runs at the decision (`full_auto`): the threshold again
    (`score_below`), the setting still on (`score_apply_off`), and an e-mail application goes to
-   the person (`score_email`, hard rule 3).
+   the person (`score_email`, hard rule 3). A49: such an item never waits on the person
+   (`by_itself.py`), and one that ended `failed` for a passing cause is started again at a later
+   wake, `by_itself.RETRIES_MAX` times at most (`eligible`, `_refusal`).
 
 Logs carry ids and codes only.
 """
