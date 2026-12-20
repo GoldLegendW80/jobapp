@@ -668,6 +668,12 @@ task is the flow around an item a combined score started (`full_auto.by_score`).
   `liveness_check.ensure`, as the Apply button's) before `start_one`; a posting it closed is
   refused `posting_closed` under the locks, before any document is asked, and takes no start of
   the tick (`CHECKS_MAX` checks a tick); a check that cannot tell, or fails, lets the start go on.
+- Done: the apply tick's 60 s. The worker runs `score_start.tick` last in `apply_tick`, after the
+  fills, submits and Full auto decisions are queued, and not at all while submissions are stopped
+  (the setting off, the administrator's pause: the person stays due). Its checks have
+  `score_start.BUDGET_S` (30 s) on an injected monotonic clock: each check's wait is bound by the
+  time left, none begins and no start follows a check once it is spent, and the person stays due
+  for the next tick.
 - Done: nobody is asked (`by_itself.py`). The apply agent's first message says
   `apply_by_itself`; `apply_ask_person` answers NOBODY_ASKED; the prompt's own part
   (`applier.BY_ITSELF_PROMPT`, kept apart from PROMPT, which A50 changes) says to end `failed`
@@ -686,7 +692,18 @@ task is the flow around an item a combined score started (`full_auto.by_score`).
 - Done: retries. `score_start.eligible` and `start_one` start again a posting whose every
   application was a score's that ended `failed` for a passing cause (`by_itself.PASSING`), 3
   retries at most; the `apply_score_starts` row names the new application.
+- Done: refusals that clear with time (orchestrator, 2026-12-20, owner may change).
+  `by_itself.WAITING` (`safety_ceiling`, `linkedin_daily`, `company_cap_role`, `paused_by_you`,
+  the administrator's `paused`, `submit_disabled`) start again too, `by_itself.WAITS_MAX` (7)
+  times, a count apart from the 3 retries so a long pause never eats them. Such an end marks the
+  person due (`score_start.wake`); a cap of the day (`by_itself.DAILY`) starts again from a day
+  after its end (the person stays due meanwhile), a pause's at the first tick once it is lifted
+  (`start_one` and the tick skip a paused person, the worker skips the starts while submissions
+  are stopped). The new item meets the same guard again at its decision (`caps.check`,
+  `full_auto`, the gate). The web says why a score item failed for each of these codes
+  (`FAILURES`, apply-state.ts).
 - Tests: tests/apply/test_a49_by_itself.py; tests/apply/test_a48_score_start.py (a refusal at the
   decision ends the item instead of the queue).
 - Planner defaults the owner may change: 3 retries after the first start; 20 liveness checks a
-  tick; a retry waits for the next wake.
+  tick, within 30 s; a retry waits for the next wake; 7 starts again after a refusal that clears
+  with time, a day after a cap of the day.

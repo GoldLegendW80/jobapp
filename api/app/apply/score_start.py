@@ -17,7 +17,9 @@ person turns it on (`caps.save_settings`, `score_apply_since`).
    posting is skipped for this tick, and one whose start raised is logged and skipped (looked
    at again at the next wake), so the rest of the apply tick always runs. A49: each posting's
    liveness check comes first (`check`, the worker's): a posting it closed is refused
-   `posting_closed` before anything is spent and the next pick takes its start.
+   `posting_closed` before anything is spent and the next pick takes its start. The checks of a
+   tick stop when its `budget_s` is spent (the worker's BUDGET_S, inside the apply tick's 60 s):
+   the person stays due and the next tick goes on.
 3. `start_one`, under the locks of a Like (`likes.on_like`): the posting looked at again, the
    setting on, the person's pause off, then the refusals of a Like (never apply on the company,
    the title or the posting's text, the same role under way) and the right to work (jobs J47),
@@ -30,13 +32,15 @@ person turns it on (`caps.save_settings`, `score_apply_since`).
    Every check of Full auto then runs at the decision (`full_auto`): the threshold again
    (`score_below`), the setting still on (`score_apply_off`), and an e-mail application goes to
    the person (`score_email`, hard rule 3). A49: such an item never waits on the person
-   (`by_itself.py`), and one that ended `failed` for a passing cause is started again at a later
-   wake, `by_itself.RETRIES_MAX` times at most (`eligible`, `_refusal`).
+   (`by_itself.py`), and one that ended `failed` for a passing cause, or for a refusal that clears
+   with time, is started again at a later wake (`by_itself.again_at`, `eligible`, `_refusal`).
 
 Logs carry ids and codes only.
 """
 
 import logging
+import math
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -49,7 +53,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.apply import by_itself, caps, full_auto, guardrails, likes, service
 from app.apply.caps_models import ApplySettings, ScoreStart
-from app.apply.models import Application, ApplicationEvent, Mode, State
+from app.apply.models import Application, ApplicationEvent, Mode
 from app.documents import store
 from app.jobs import service as jobs_service
 from app.jobs.models import Job, JobStatus
@@ -59,14 +63,17 @@ logger = logging.getLogger(__name__)
 TICK_MAX = 5
 # A49: the liveness checks of one tick, a closed posting's included (it takes no start).
 CHECKS_MAX = 4 * TICK_MAX
+# The seconds of liveness checks the worker gives one tick: the apply tick ends at 60 s.
+BUDGET_S = 30.0
 CLOSED = "posting_closed"
 OPEN = (JobStatus.found, JobStatus.shortlisted)
 STARTED = "started"
 EVENT = full_auto.SCORE_EVENT
 UNRECORDED = "rules_unreadable"  # a passing failure: looked at again at the next wake
 # A49: the posting's liveness check before anything is spent (`jobs.liveness_check.ensure`, run
-# by the worker): it stores its finding and moves a closed posting to closed itself.
-Check = Callable[[uuid.UUID, uuid.UUID], None]
+# by the worker): it stores its finding and moves a closed posting to closed itself. Its third
+# argument is the seconds the tick has left, its wait's bound.
+Check = Callable[[uuid.UUID, uuid.UUID, float], None]
 
 
 def reason(data: Any) -> str:
@@ -106,9 +113,17 @@ class Pick:
     score: int
 
 
-def eligible(db: Session, user_id: uuid.UUID, threshold: int) -> list[Pick]:
+def eligible(db: Session, user_id: uuid.UUID, threshold: int, now: datetime) -> list[Pick]:
     """The person's open postings at or above `threshold` this path has not settled yet, the
     highest combined score first."""
+    return _eligible(db, user_id, threshold, now)[0]
+
+
+def _eligible(
+    db: Session, user_id: uuid.UUID, threshold: int, now: datetime
+) -> tuple[list[Pick], bool]:
+    """`eligible`, and whether a posting at or above `threshold` waits for its time to start
+    again (`by_itself.again_at`): the person then stays due."""
     rows = db.execute(
         sa.select(Job.id, Job.fit, Job.match)
         .where(
@@ -135,39 +150,49 @@ def eligible(db: Session, user_id: uuid.UUID, threshold: int) -> list[Pick]:
             )
         )
     )
-    picks = []
+    picks, waits = [], False
     for posting_id, fit, match in rows:
         if jobs_service.reading_scores(match) is None:
             continue
-        if posting_id in applied and not by_itself.retryable(applied[posting_id]):
-            continue
+        score = jobs_service.shown_score(fit, match)
+        if posting_id in applied:
+            again = by_itself.again_at(applied[posting_id])
+            if again is None:
+                continue
+            if again > now:
+                waits = waits or (score is not None and score >= threshold)
+                continue
         if posting_id in started and posting_id not in applied:
             continue
-        score = jobs_service.shown_score(fit, match)
         if score is None or score < threshold or seen.get(posting_id) == score:
             continue
         picks.append(Pick(posting_id, score))
     picks.sort(key=lambda pick: -pick.score)
-    return picks
+    return picks, waits
 
 
 def _applications(
     db: Session, user_id: uuid.UUID, posting_id: uuid.UUID | None = None
-) -> dict[uuid.UUID, list[tuple[State, str | None, bool]]]:
-    """Each posting's applications: state, code, and whether a score started it (A49)."""
+) -> dict[uuid.UUID, list[by_itself.Ended]]:
+    """Each posting's applications: state, code, whether a score started it, and its last
+    change (A49)."""
     scored = sa.exists().where(
         ApplicationEvent.application_id == Application.id,
         ApplicationEvent.user_id == user_id,
         ApplicationEvent.kind == EVENT,
     )
     query = sa.select(
-        Application.posting_id, Application.state, Application.error_code, scored
+        Application.posting_id,
+        Application.state,
+        Application.error_code,
+        scored,
+        Application.updated_at,
     ).where(Application.user_id == user_id)
     if posting_id is not None:
         query = query.where(Application.posting_id == posting_id)
-    found: dict[uuid.UUID, list[tuple[State, str | None, bool]]] = {}
-    for posting, state, code, by_score in db.execute(query):
-        found.setdefault(posting, []).append((state, code, bool(by_score)))
+    found: dict[uuid.UUID, list[by_itself.Ended]] = {}
+    for posting, state, code, by_score, at in db.execute(query):
+        found.setdefault(posting, []).append(by_itself.Ended(state, code, bool(by_score), at))
     return found
 
 
@@ -203,7 +228,7 @@ def _settle(
     )
 
 
-def _refusal(db: Session, user_id: uuid.UUID, posting: Job) -> str | None:
+def _refusal(db: Session, user_id: uuid.UUID, posting: Job, now: datetime) -> str | None:
     """The refusals of a Like, the right to work, and the open posting, under the locks."""
     if posting.status is JobStatus.skipped:
         return "passed"
@@ -212,7 +237,7 @@ def _refusal(db: Session, user_id: uuid.UUID, posting: Job) -> str | None:
     if posting.status not in OPEN or posting.outside_criteria:
         return "not_open"
     earlier = _applications(db, user_id, posting.id).get(posting.id)
-    if earlier and not by_itself.retryable(earlier):
+    if earlier and not by_itself.retryable(earlier, now):
         return "applied"
     rules = service._rules(db, user_id)
     if rules is None:
@@ -259,7 +284,7 @@ def start_one(
     if score is None:
         db.rollback()
         return None
-    code = _refusal(db, user_id, posting)
+    code = _refusal(db, user_id, posting, now)
     if code == UNRECORDED:
         db.rollback()
         return None
@@ -329,12 +354,10 @@ def _clear(db: Session, user_id: uuid.UUID, due_at: datetime) -> None:
     db.commit()
 
 
-def _checked(check: Check | None, user_id: uuid.UUID, posting_id: uuid.UUID) -> None:
+def _checked(check: Check, user_id: uuid.UUID, posting_id: uuid.UUID, left_s: float) -> None:
     """The liveness check; whatever it cannot tell, or any error of it, lets the start go on."""
-    if check is None:
-        return
     try:
-        check(user_id, posting_id)
+        check(user_id, posting_id, left_s)
     except Exception as exc:
         logger.warning(
             "apply.score_posting_not_checked",
@@ -348,15 +371,24 @@ def tick(
     most: int = TICK_MAX,
     stub_base: str | None = None,
     check: Check | None = None,
+    budget_s: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> int:
     """Step 2 of the module docstring; the number of postings started. `check` (A49): the
     posting's liveness check, before its start; a posting it found closed ends `posting_closed`
-    with nothing spent and takes no start of the tick, CHECKS_MAX checks a tick at most."""
+    with nothing spent and takes no start of the tick, CHECKS_MAX checks a tick at most.
+    `budget_s` on `clock`: no check begins, and no start follows a check, once it is spent; the
+    person stays due."""
+    began = clock()
+
+    def left_s() -> float:
+        return math.inf if budget_s is None else budget_s - (clock() - began)
+
     with sessions() as db:
         due = _due(db)
     left, count, checks = most, 0, CHECKS_MAX
     for user_id, due_at in due:
-        if left <= 0:
+        if left <= 0 or left_s() <= 0:
             break
         with sessions() as db:
             values = caps.settings_of(db, user_id)
@@ -365,16 +397,19 @@ def tick(
                 continue
             if values.paused:
                 continue  # due still: the next tick after the pause looks
-            picks = eligible(db, user_id, values.score_apply_from)
-        done = True
+            picks, waits = _eligible(db, user_id, values.score_apply_from, now)
+        done = not waits
         for pick in picks:
-            if left <= 0 or (check is not None and checks <= 0):
+            if left <= 0 or left_s() <= 0 or (check is not None and checks <= 0):
                 done = False
                 break
             left -= 1
             if check is not None:
                 checks -= 1
-                _checked(check, user_id, pick.posting_id)
+                _checked(check, user_id, pick.posting_id, left_s())
+                if left_s() <= 0:
+                    done = False  # a check the budget cut: the next tick checks it again
+                    break
             with sessions() as db:
                 try:
                     outcome = start_one(db, user_id, pick.posting_id, now, stub_base)

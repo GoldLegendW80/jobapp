@@ -741,7 +741,8 @@ def prepare(
     if application.mode is Mode.full_auto and getattr(known_adapter, "review_only", False):
         full_auto.hand_over(db, application, "unsupported_source", now)
         if application.mode is Mode.full_auto:
-            return "to_assistant"  # A49: a score's item goes to the apply agent
+            # A49: a score's item goes to the apply agent, unless it already was its item.
+            return "to_assistant" if application.state is State.queued else application.state.value
     if application.mode is Mode.direct and getattr(known_adapter, "review_only", False):
         full_auto.hand_over(db, application, "review_only_site", now)
 
@@ -1177,11 +1178,12 @@ def finish(
             now,
             keep_direct=result.state is State.needs_person and not result.review_reason,
         )
-    if result.review_reason and to is State.ready and application.error_code is None:
+    # The state after the hand over: a score's item handed to the apply agent is `queued` (A49).
+    if result.review_reason and application.state is State.ready and application.error_code is None:
         application.error_code = result.review_reason
     keep_reason(db, application)
     filled_any = counts["filled"] + counts["unverified"] > 0
-    if result.state in (State.ready, State.needs_person) and filled_any:
+    if application.state in (State.ready, State.needs_person) and filled_any:
         if posting.status in STAGE_FROM:
             jobs_service.set_status(
                 db,

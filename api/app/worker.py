@@ -1202,23 +1202,6 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
 
     # The items it moves back are `ready` in their own mode again: the next tick decides them.
     await asyncio.to_thread(apply_resend.run, sessions_of(ctx), clock_of(ctx)())
-    from app.apply import score_start
-    from app.jobs import liveness_check
-
-    # A48: what it starts is `queued`, filled from the next tick on. A49: each posting's
-    # liveness check first, on this loop while the tick waits in its thread.
-    loop, now_s = asyncio.get_running_loop(), clock_of(ctx)()
-    checker = liveness_check.for_worker(ctx)
-
-    def check(user_id: uuid.UUID, posting_id: uuid.UUID) -> None:
-        found = liveness_check.ensure(checker, sessions_of(ctx), user_id, posting_id, now_s)
-        future = asyncio.run_coroutine_threadsafe(found, loop)
-        try:
-            future.result(liveness_check.BUDGET_S * 2)
-        finally:
-            future.cancel()
-
-    await asyncio.to_thread(score_start.tick, sessions_of(ctx), now_s, check=check)
     # Email dispatch belongs to the API process, whose send key the worker cannot hold.
     from app.apply.models import Application
 
@@ -1261,7 +1244,36 @@ async def apply_tick(ctx: dict[str, Any]) -> int:
     from app.apply import site_profile
 
     queued += await site_profile.tick(ctx)
+    await _score_starts(ctx)
     return queued
+
+
+async def _score_starts(ctx: dict[str, Any]) -> None:
+    """A48's starts, last in the apply tick so its fills, submits and decisions are queued first;
+    none while submissions are stopped (the person stays due, A49). What it starts is `queued`,
+    filled from the next tick on. A49: each posting's liveness check first, on this loop while
+    the tick waits in its thread, all within `score_start.BUDGET_S`."""
+    from app.apply import admin, score_start
+    from app.jobs import liveness_check
+
+    if not getattr(ctx.get("settings"), "apply_submit_enabled", True):
+        return
+    if await admin.paused(ctx.get("redis")):
+        return
+    loop, now_s = asyncio.get_running_loop(), clock_of(ctx)()
+    checker = liveness_check.for_worker(ctx)
+
+    def check(user_id: uuid.UUID, posting_id: uuid.UUID, left_s: float) -> None:
+        found = liveness_check.ensure(checker, sessions_of(ctx), user_id, posting_id, now_s)
+        future = asyncio.run_coroutine_threadsafe(found, loop)
+        try:
+            future.result(max(0.0, min(liveness_check.BUDGET_S * 2, left_s)))
+        finally:
+            future.cancel()
+
+    await asyncio.to_thread(
+        score_start.tick, sessions_of(ctx), now_s, check=check, budget_s=score_start.BUDGET_S
+    )
 
 
 async def reset_fills_at_start(ctx: dict[str, Any]) -> int:

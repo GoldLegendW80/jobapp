@@ -120,6 +120,62 @@ const FAILURES: Record<string, string> = {
   navigation_timeout: "a page of the site took too long to load",
   anthropic_busy:
     "Anthropic was busy or rate limiting your credential each time the assistant tried, so try again in a few minutes",
+  // A49: an application by itself from a combined score ends here where others wait for you.
+  session_lost: "the browser session holding the form was lost",
+  busy: "the browser was busy with your other applications",
+  check_busy: "the check of the typed answers was busy",
+  agent_failed: "the assistant could not finish the form",
+  needs_person: "the form needed a step only you can do",
+  signin:
+    "the site asked you to sign in, which the assistant does not do for you",
+  captcha: "the site showed a captcha, which the assistant does not solve",
+  captcha_seen: "the site showed a captcha, which the assistant does not solve",
+  email_code: "the site sent a code by e-mail that only you can read",
+  forbidden: "the site refused access to its form",
+  required_left: "a required question had no answer the assistant could give",
+  fields_left: "a required question had no answer the assistant could give",
+  payment_requested: "the site asked for a payment",
+  submit_not_designated:
+    "the assistant could not identify the form's Submit button",
+  agent_designated: "the assistant chose the form's Submit button itself",
+  unsupported_source: "the app does not apply on this site by itself",
+  review_only_site: "the app does not apply on this site by itself",
+  company_site_unverified:
+    "the LinkedIn posting links to a site the app cannot match to its company",
+  model_check_flagged:
+    "the check of the typed answers still found a problem after the assistant corrected them",
+  model_check_failed: "the check of the typed answers could not run",
+  model_check_not_run: "the typed answers were not checked",
+  authorisation_used: "the approval of this submission was already used",
+  authorisation_invalid: "the approval of this submission was not valid",
+  authorisation_expired: "the approval of this submission had expired",
+  stale: "the form changed after its answers were approved",
+  documents_changed: "your CV or letter changed after the approval",
+  documents_review: "your CV or letter waits for your review",
+  score_below:
+    "the posting's combined score fell below your threshold to apply by itself",
+  score_apply_off:
+    "Apply by itself from a combined score was turned off after it started",
+  outside_criteria: "the posting is outside the criteria of your search",
+  work_permit:
+    "the posting asks for a right to work your profile does not say you have",
+  never_apply_text: "the posting's text mentions a term your rules exclude",
+  company_cap:
+    "your limit of applications for this company is reached, which you can change in Settings, Applying",
+  full_auto_company: "the app already applied to this company recently",
+  // Refusals that clear with time: the app starts these again by itself.
+  safety_ceiling:
+    "today's safety ceiling of submissions was reached, so the app tries again by itself on a later day",
+  linkedin_daily:
+    "LinkedIn's limit of applications in 24 hours was reached, so the app tries again by itself on a later day",
+  company_cap_role:
+    "you chose to wait before applying again to this role at this company, so the app tries again by itself on a later day",
+  paused_by_you:
+    "you paused automatic applications, so the app tries again by itself once you turn them back on in Settings, Applying",
+  paused:
+    "the administrator paused submissions, so the app tries again by itself once they resume",
+  submit_disabled:
+    "submissions were switched off on this server, so the app tries again by itself once they are back on",
 };
 
 const BLOCKED_BY_RULE =

@@ -240,7 +240,7 @@ def test_a_passed_an_applied_or_an_outside_criteria_posting_never_starts(
     db.execute(sa.update(Job).where(Job.id == outside).values(outside_criteria=["location"]))
     db.execute(sa.update(Job).where(Job.id == applied).values(status=JobStatus.applied))
     db.commit()
-    assert score_start.eligible(db, person_a.user_id, 0) == []
+    assert score_start.eligible(db, person_a.user_id, 0, AT) == []
     for posting_id in (passed, outside, applied):
         assert score_start.start_one(db, person_a.user_id, posting_id, AT, stub) in (
             "passed",
@@ -333,7 +333,7 @@ def test_an_overlapping_tick_keeps_the_start_and_its_kind(
     rate(db, person_a.posting_id)
     wake(db, person_a)
     # The second tick read the posting as eligible before the first one started it.
-    [late] = score_start.eligible(db, person_a.user_id, 85)
+    [late] = score_start.eligible(db, person_a.user_id, 85, AT)
     db.rollback()
     assert tick(factory, stub) == 1
     assert score_start.start_one(db, person_a.user_id, late.posting_id, AT, stub) == "applied"
@@ -453,9 +453,9 @@ def test_a_guard_that_lets_it_pass_by_is_looked_at_again_only_when_the_score_cha
     row = marker(db, person_a, person_a.posting_id)
     assert row is not None
     assert row.outcome == "never_apply_text"
-    assert score_start.eligible(db, person_a.user_id, 90) == []
+    assert score_start.eligible(db, person_a.user_id, 90, AT) == []
     rate(db, person_a.posting_id, match_={**RATED, "career": 100})
-    [pick] = score_start.eligible(db, person_a.user_id, 90)
+    [pick] = score_start.eligible(db, person_a.user_id, 90, AT)
     assert pick.score == scoring.blend(90, 100, 95)
 
 

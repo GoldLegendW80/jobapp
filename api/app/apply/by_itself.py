@@ -17,8 +17,14 @@ temps". Nobody watches an item `score_start` started (`full_auto.by_score`), so:
 - The apply agent's run of such an item has no one to ask (`applier`: `apply_ask_person` is
   refused, the first message says `apply_by_itself`), and when it filled the form without naming
   its send it is asked once more in the same session (`applier.name_again`).
-- `retryable`: an item that ended `failed` for a passing cause (`PASSING`) is started again by
-  `score_start` at a later wake, RETRIES_MAX times at most; a refusal by a rule stays settled.
+- `again_at`: an item that ended `failed` for a passing cause (`PASSING`) is started again by
+  `score_start` at a later wake, RETRIES_MAX times at most. One refused for a cause that clears
+  with time (`WAITING`; orchestrator, 2026-12-20) is started again WAITS_MAX times at most, a
+  count of its own, so a long pause never eats the retries: a daily cap's (`DAILY`) from a day
+  after its end, a pause's at the next wake, while `score_start` starts nothing during that
+  pause (the person's: `start_one`; the administrator's, or the setting off: the worker's apply
+  tick). The new item meets the same guard again at its decision. Any other refusal by a rule
+  stays settled.
 
 Events and logs carry ids, codes and counts, never a value.
 """
@@ -27,8 +33,8 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, NamedTuple
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
@@ -48,14 +54,28 @@ CORRECT = "by_itself_correct"  # the check by model's flags went back to the app
 TO_AGENT_EVENT = "by_itself_to_agent"  # the adapters' fill handed the form to the apply agent
 CORRECTIONS_MAX = 2
 RETRIES_MAX = 3
+WAITS_MAX = 7
 FLAGGED = "model_check_flagged"
 TO_AGENT = frozenset({"submit_not_designated", "unsupported_source", "review_only_site"})
 # Causes that pass: the browser or its session lost, the provider or the run slots busy, a rate
 # limit, the worker stopped. A refusal by a rule (a closed posting, never apply, one per company,
-# the right to work, the safety ceiling, the caps) is not among them.
+# the right to work, a cap of applications) is not among them, nor WAITING's.
 PASSING = failures.RETRYABLE | frozenset(
     {"session_lost", failures.ANTHROPIC_BUSY, "busy", "lease_ended", "check_busy"}
 )
+# Refusals at the decision or the gate that clear with time; a cap of the day waits a day.
+DAILY = frozenset({"safety_ceiling", "linkedin_daily", "company_cap_role"})
+WAITING = DAILY | frozenset({"paused_by_you", "paused", "submit_disabled"})
+WAIT = timedelta(days=1)
+
+
+class Ended(NamedTuple):
+    """One application of a posting, as `again_at` reads it."""
+
+    state: State
+    code: str | None
+    by_score: bool
+    at: datetime
 
 
 def _count(db: Session, application: Application, kind: str) -> int:
@@ -136,7 +156,12 @@ def hand_over(db: Session, application: Application, code: str | None, now: date
         return True
     if application.state in (State.queued, State.filling, State.needs_person, State.ready):
         application.needs = None
-        run._end(db, application, State.failed, code or "needs_person", now)
+        ended = run._end(db, application, State.failed, code or "needs_person", now)
+        if ended is State.failed and code in WAITING:
+            from app.apply import score_start
+
+            # Due from now on, so the start again needs no new search: `again_at` says when.
+            score_start.wake(db, application.user_id, now)
     return True
 
 
@@ -192,11 +217,22 @@ def corrections(db: Session, application_id: uuid.UUID, first: str) -> str | Non
     return json.dumps(message, ensure_ascii=False)
 
 
-def retryable(rows: list[tuple[State, str | None, bool]]) -> bool:
-    """A posting `score_start` started, read from all of its applications (state, code, started
-    by a score): each a score's that ended `failed` for a passing cause, RETRIES_MAX retries at
-    most."""
-    passing = all(
-        scored and state is State.failed and code in PASSING for state, code, scored in rows
-    )
-    return 0 < len(rows) <= RETRIES_MAX and passing
+def again_at(rows: list[Ended]) -> datetime | None:
+    """When a posting `score_start` started may start again, read from all of its applications:
+    each a score's that ended `failed` for a cause of PASSING or WAITING, within RETRIES_MAX and
+    WAITS_MAX; None for never (module docstring)."""
+    if not rows or not all(
+        row.by_score and row.state is State.failed and row.code in PASSING | WAITING for row in rows
+    ):
+        return None
+    waits = sum(row.code in WAITING for row in rows)
+    if len(rows) - waits > RETRIES_MAX or waits > WAITS_MAX:
+        return None
+    last = max(rows, key=lambda row: row.at)
+    return last.at + WAIT if last.code in DAILY else last.at
+
+
+def retryable(rows: list[Ended], now: datetime) -> bool:
+    """`again_at` has come."""
+    again = again_at(rows)
+    return again is not None and again <= now
