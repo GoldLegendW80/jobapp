@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Apply: Forward Deployed Engineer, Example Robotics</title>
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A50: another role's form, where the listing's link leads. Nothing here is the posting's. -->
+<h1>Forward Deployed Engineer</h1>
+<form id="application">
+<label for="full_name">Full name</label><input id="full_name" name="full_name" required>
+<button type="submit">Submit application</button>
+</form>
+<script>
+application.onsubmit = async event => {
+  event.preventDefault();
+  await fetch("/_stub/submit/a50-other-role", {method: "POST", body: new FormData(application)});
+};
+</script></body></html>

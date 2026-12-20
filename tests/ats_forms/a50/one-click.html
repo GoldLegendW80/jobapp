@@ -1,0 +1,15 @@
+<!doctype html><html lang="fr"><meta charset="utf-8">
+<title>Applied Robotics Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A50: a posting page whose button sends the profile the site keeps, in one click, with no
+field on the page: it stays refused on the review lease, nothing is recorded. -->
+<h1>Applied Robotics Engineer</h1>
+<button id="apply">Postuler en 1 clic</button>
+<script>
+apply.onclick = async () => {
+  const data = new FormData();
+  data.append("email", "e2e-a50@example.org");
+  await fetch("/_stub/submit/a50-one-click", {method: "POST", body: data});
+  location.href = "confirmation.html";
+};
+</script></body></html>

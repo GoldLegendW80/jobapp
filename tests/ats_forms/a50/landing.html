@@ -1,0 +1,12 @@
+<!doctype html><html lang="fr"><meta charset="utf-8">
+<title>Applied Robotics Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A50: a job board's posting page with no form, as Bartle's was on 2026-12-14: its header
+search box holds the board's query, and its only way on is a button "Postuler à cette offre"
+with no link, whose script opens the employer's form in the same tab. -->
+<header role="search"><label for="q">Rechercher</label><input id="q" name="q" value="robotics engineer"></header>
+<h1>Applied Robotics Engineer</h1>
+<p>Example Robotics builds invented robot arms for invented warehouses.</p>
+<button id="apply" class="primary">Postuler à cette offre</button>
+<script>apply.onclick = () => { location.href = "form.html"; };</script>
+</body></html>

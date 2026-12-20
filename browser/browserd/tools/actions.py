@@ -84,6 +84,13 @@ AGENT_ACTS = frozenset({
     "browser_click", "browser_type", "browser_press_key", "browser_select_option",
     "browser_check", "browser_file_upload", "browser_evaluate", "browser_type_code",
 })  # fmt: skip
+# A50: the agent's acts that may fill the page (a key but those that move or close), so its
+# apply buttons no longer pass as opening a form (`State.form_acted`).
+FILLING = AGENT_ACTS - {"browser_click"}
+KEYS_THAT_WRITE_NOTHING = frozenset({
+    "Escape", "Tab", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp", "ArrowLeft",
+    "ArrowRight",
+})  # fmt: skip
 # A47: a tab a page opened during the apply agent's turn becomes the agent's tab (`follow`): after
 # an act of these that the page answered, or before a read; the agent's own tab choice drops it.
 FOLLOWED_AFTER = AGENT_ACTS - {"browser_type_code"}  # its answer is the app's fixed words (A25)
@@ -330,6 +337,9 @@ class State:
     # A47: the tabs a page opened on the agent's lease while the person did not hold its input,
     # each with the lease's input epoch then, until `follow` takes the last one or drops them.
     opened: list[tuple[Any, int]] = field(default_factory=list, repr=False)
+    # A50: the apply agent typed, chose, ticked, uploaded or ran a script on this lease: from then
+    # on no apply button passes as opening a form (`detect.opens_form`), whatever the page shows.
+    form_acted: bool = False
 
     def drop_code(self) -> None:
         self.code, self.code_host = None, ""
@@ -348,6 +358,7 @@ class State:
         self.stopped_kind, self.route_logged = "", 0
         self.page = self.guarded = self.chooser = None
         self.opened = []
+        self.form_acted = False
         self.native_context = self.native_cdp = self.scope = None
         self.crashed = self.reopened = self.closed = None
         self.lean = False
@@ -916,6 +927,8 @@ class Tab:
                 self.step_submit = True
                 log.info("lease %s: %s on a submit element, a step", self.lease_tag, tool)
                 return None
+            if code == "submit" and self.opens_form(facts, action, tool):
+                return None
             if code != "credential" and self.gate:
                 # The capability: the api read the emergency stop off just before this call.
                 self.submitted = True
@@ -950,6 +963,18 @@ class Tab:
             return None
         log.warning("lease %s: %s refused: %s", self.lease_tag, tool, code)
         return refused(code)
+
+    def opens_form(self, facts: Any, action: str, tool: str) -> bool:
+        """A50: on the review lease, without the capability, an apply button that sends no filled
+        form opens it (`detect.opens_form`), until the agent's first act that fills the lease."""
+        if not self.review or self.gate or self.state.form_acted or tool != "browser_click":
+            return False
+        if not detect.opens_form(facts, action=action):
+            return False
+        log.info(
+            "lease %s: %s on an apply button with nothing filled, let through", self.lease_tag, tool
+        )
+        return True
 
     async def approach(self, locator: Any) -> None:
         """The paced way to an element: dwell, scroll into view, hover, a short pause."""
@@ -1079,6 +1104,12 @@ async def _run(
                 tab.discovery = True
             if tab.agent and tab.gate and name in AGENT_ACTS:
                 await tab.watch_sends()
+            if (
+                tab.agent
+                and name in FILLING
+                and not (name == "browser_press_key" and args.get("key") in KEYS_THAT_WRITE_NOTHING)
+            ):
+                tab.state.form_acted = True
             try:
                 result = await TOOLS[name](tab, args)
             finally:
