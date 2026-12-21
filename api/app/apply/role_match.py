@@ -72,7 +72,7 @@ JOB_NOUNS = frozenset(
      "recruiter", "writer", "editor", "assistant", "intern", "internship", "apprentice",
      "trainee", "operator", "advisor", "adviser", "tester", "hacker", "agent", "nurse",
      "teacher", "professor", "lecturer", "tutor", "coach", "trainer", "instructor", "educator",
-     "clerk", "cashier", "cook", "waiter", "waitress", "bartender", "barista", "doctor",
+     "clerk", "cashier", "waiter", "waitress", "bartender", "barista", "doctor",
      "physician", "pharmacist", "therapist", "psychologist", "dentist", "lawyer", "attorney",
      "paralegal", "secretary", "receptionist", "planner", "buyer", "marketer", "strategist",
      "producer", "animator", "illustrator", "photographer", "translator", "interpreter",
@@ -125,7 +125,7 @@ DETERMINERS = JOINING_WORDS | frozenset(
     {"an", "our", "your", "my", "their", "its", "his", "her", "this", "that", "become", "join",
      "new", "devenir", "rejoindre", "un", "une", "nos", "vos", "notre", "votre", "mon", "ma",
      "mes", "ses", "leur", "leurs", "ce", "cet", "cette", "ein", "eine", "einen", "unser",
-     "unsere", "ihr", "ihre", "werden", "als", "member", "staff"}
+     "unsere", "ihr", "ihre", "werden", "als"}
 )  # fmt: skip
 QUALIFIED_BY = frozenset({"of", "de", "du", "des"})
 # What a form or a posting's page writes ahead of the role it applies to: "Apply for <title>",
