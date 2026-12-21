@@ -774,15 +774,32 @@ employer's own form".
   test_a50_employer_form.py (the closed posting's redirect to the board, `?gh_jid=43`, the wizard
   of the posting's site in both modes, a similar job, the jumps), test_a50_opens_form.py;
   test_a19_applier.py applies again unchanged.
+- Done, review round 4: a page that lists roles (`applier.lists_roles`: two lines or more of role
+  link, frames included, whose names read as job titles) never joins the trail (not by a click,
+  `apply_role_check` or the landing) and passes nothing on, the posting's own exact address
+  aside (its similar jobs); the landing joins only when its heading names no other role; a route
+  fragment (`#/jobs/42`, `#!/jobs/42`) is part of the address (`applier.address_of`);
+  `browser_evaluate` is a jump; an act that fails after it may have touched the page leaves it
+  unchecked. `JOB_NOUNS` is wider (agent, nurse, teacher, infirmier, Mitarbeiter, ...), with
+  German compounds (`GLUED_NOUNS`) and nouns that name a job only when qualified
+  (`QUALIFIED_NOUNS`: member, staff, partner, associate, fellow); a heading is read after an
+  apply lead ("Apply for", "Postuler :", "Candidature :", `role_match.APPLY_LEAD`). Tests:
+  test_a50_employer_form.py (the probes (a) to (e) in both modes, the route, the list table, the
+  posting's similar jobs, the expired ad's landing, a script, a failed click, the heading tables).
 - Declared open points: a value only in a hidden input, a field in a frame, a select, a box or a
   radio alone do not count as filled; a site that sends in one click under a plain "Apply" by a
   script to another site than the page's, or after the click's page settled, is not seen (to its
   own site it is a possible send). A title the employer writes in other words or another language,
   or with a team or a level the listing left out, or a place glued to the role with no separator,
   is refused (the run fails, never another role). A heading that names the posting's role with
-  other words ("Apply for Data Engineer") ends the trail: the agent checks the title the page
-  shows. A heading of another role with no job's noun nor the posting's last role word ("Growth
-  Hacker" for "Data Engineer") keeps it; so does a role shown only in the page's body. On the
+  other words than a lead of `APPLY_LEAD` ("Apply for the Data Engineer role") ends the trail:
+  the agent checks the title the page shows. A heading of another role with no job's noun nor
+  the posting's last role word keeps the trail on a page reached from a page that lists no roles
+  (a wizard, the posting's own page with its similar jobs); so does a role shown only in the
+  page's body. A board whose roles are buttons, cards or headings rather than links, or that
+  shows one role link only, is not read as a list. A wizard's step that holds two role links (a
+  footer of jobs) is read as one: the next step needs a check, and a step shows no title, so the
+  run fails there. On the
   review lease, a wizard's Next on an unchecked page is not held (only the send the gate makes and
   `apply_ready` are). "Remote Data Engineer" is refused for "Data Engineer" (a mode word ahead of
   the role is a role word). The opener's watch does not count a send to the page's own site in a

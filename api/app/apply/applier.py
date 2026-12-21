@@ -349,10 +349,10 @@ REVIEW_SUBMIT = (
 ROLE_UNCHECKED = (
     "Refused: this page on {host} is not checked for the posting's role. A page is checked when "
     "it is the posting's own address, when you checked its title, or when you reached it by your "
-    "own click from a checked page of the same site and its heading names no other role. You came "
-    "here by browser_navigate, a tab or another site, or its heading names another role: check "
-    "the title on this page, call apply_role_check with the job title this page shows, then act "
-    "again, or go back to a checked page and click your way here. You apply only to the "
+    "own click from a checked page of the same site that lists no roles and its heading names no "
+    "other role. You came here by browser_navigate, a tab, a script or another site, from a "
+    "list of roles, or its heading names another role: check the title on this page, call "
+    "apply_role_check with the job title this page shows, then act again. You apply only to the "
     "posting's own role."
 )
 ANOTHER_ROLE = (
@@ -451,10 +451,12 @@ SmartRecruiters, Welcome to the Jungle, Teamtailor), or the careers page of the 
 site. Look there for the posting's own title, in the posting's words: the same employer and the
 same role, never a role you guess is close. The posting's own address is checked, and so is
 each page you reach from a checked page by your own click on the same site, until a page's heading
-names another role. On any other page (one you opened with browser_navigate or a tab, one on
-another site, one an apply link led you to on another site), call apply_role_check with the job
-title the page shows before you click its send or call apply_ready: a check holds for that page and
-for the pages you then reach from it by your own clicks on the same site. When it answers another
+names another role. A page that lists roles (a board, a careers page, a list of jobs) passes
+nothing on: on the role's page you open from it, call apply_role_check. On any other page (one you
+opened with browser_navigate, a tab or a script, one on another site, one an apply link led you to
+on another site, one you reached from a list of roles), call apply_role_check with the job title
+the page shows before you click its send or call apply_ready: a check holds for that page and for
+the pages you then reach from it by your own clicks on the same site. When it answers another
 role, never apply there, look further. Name the page you applied on, its address and its title,
 in your report. When no page of the same role is found, call apply_done failed with the summary
 "No page of the same role was found on the employer's own careers page or board." and sent no.

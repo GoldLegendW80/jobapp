@@ -27,6 +27,11 @@ way, hold every one of them and no other word. Anything else is another role, fa
 may try (Ashby, Lever, Greenhouse, Workable, SmartRecruiters, Welcome to the Jungle, Teamtailor),
 built from the employer's name in the forms those systems use.
 
+`names_another_role` reads a page's main heading after a lead of APPLY_LEAD ("Apply for",
+"Postuler :"): a job's noun of JOB_NOUNS, a German compound ending in one of GLUED_NOUNS, or one
+of QUALIFIED_NOUNS used as a job's ("Member of Technical Staff", not "Become a member") makes it
+read as a job title.
+
 Declared open points (each toward a refusal, so a failed run, never another role): a title the
 employer writes in another language or other words than the listing ("ML Engineer" for "Machine
 Learning Engineer"); a team, a level or a reference number the listing left out; a place written

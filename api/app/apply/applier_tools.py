@@ -105,11 +105,12 @@ DESCRIPTIONS = {
     "button that sends it when the form has one: the app types the code there once, sends it "
     "and answers only whether the site took it (taken) or kept its box (kept). You never see it, "
     "and only that box of the site that asked takes it.",
-    "apply_role_check": "On a page off the checked trail (one you opened with browser_navigate "
-    "or a tab, one on another site than the page you clicked from, one whose heading names "
-    "another role), give the job title the page you read last shows, word for word: the app says "
-    "whether it is the posting's own role. Before a send there, or apply_ready, the page must be "
-    "checked; the pages you then reach from it by your own clicks on the same site are too.",
+    "apply_role_check": "On a page off the checked trail (one you opened with browser_navigate, "
+    "a tab or a script, one on another site than the page you clicked from, one you reached from "
+    "a list of roles, one whose heading names another role), give the job title the page you "
+    "read last shows, word for word: the app says whether it is the posting's own role. Before a "
+    "send there, or apply_ready, the page must be checked; the pages you then reach from it by "
+    "your own clicks on the same site are too, unless it lists roles.",
 }
 
 
