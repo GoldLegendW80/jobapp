@@ -170,10 +170,12 @@ ACTING = PACED | {"browser_hover"}  # a hover moves the pointer only: not paced
 RECORDED = frozenset(
     {"browser_type", "browser_select_option", "browser_check", "browser_file_upload"}
 )
-# A50: the acts after which the page reached starts a new unchecked trail (not a click's).
+# A50: the acts after which the page reached starts a new unchecked trail (not a click's); a
+# script may move the page as a typed address does.
 JUMPS = frozenset(
-    {"browser_navigate", "browser_navigate_back", "browser_navigate_forward", "browser_tabs"}
-)
+    {"browser_navigate", "browser_navigate_back", "browser_navigate_forward", "browser_tabs",
+     "browser_evaluate"}
+)  # fmt: skip
 # A30: the acts that may put something in a form, counted when sent whatever the page answered.
 FORM_ACTS = RECORDED | {"browser_press_key", "browser_evaluate", "browser_type_code"}
 # A38 round 1: the acts that may press a control (browserd judges each with
@@ -578,16 +580,22 @@ Address = tuple[str, str, frozenset[tuple[str, str]]]
 
 def address_of(url: str) -> Address | None:
     """A50: an http(s) address as a page is matched: its host, its path decoded without trailing
-    slashes, its query's name=value pairs; its scheme and fragment left out. None for another
-    address."""
+    slashes, its query's name=value pairs; its scheme left out. A fragment that is a route (it
+    starts with "/" or "!": `#/jobs/42`) is part of the path, its own query's pairs with the
+    query's; any other fragment (`#apply`) is left out. None for another address."""
     try:
         parts = urlsplit(url)
-        pairs = frozenset(parse_qsl(parts.query, keep_blank_values=True))
+        route, _, asked = parts.fragment.partition("?")
+        route = unquote(route).rstrip("/")
+        routed = route[:1] in ("/", "!") and route != "!"
+        query = f"{parts.query}&{asked}" if routed else parts.query
+        pairs = frozenset(parse_qsl(query, keep_blank_values=True))
     except ValueError:
         return None
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return None
-    return parts.hostname, unquote(parts.path).rstrip("/"), pairs
+    path = unquote(parts.path).rstrip("/")
+    return parts.hostname, f"{path}#{route}" if routed else path, pairs
 
 
 def same_page(url: str, checked: Address) -> bool:
@@ -721,6 +729,28 @@ def _unquote(text: str, raw: bool = False) -> str:
     return text[: NAME_READ + 1] if raw else plain(text, FIELD_MAX)
 
 
+def lists_roles(page: str, posting: dict[str, Any]) -> bool:
+    """A50: the snapshot, its frames included, holds two lines or more of role link whose names
+    read as job titles (`role_match.reads_as_role` against the posting's title, which counts):
+    a page that lists roles, a board."""
+    title = str(posting.get("title") or "")
+    found = {
+        "company": str(posting.get("company") or ""),
+        "place": str(posting.get("location") or ""),
+    }
+    nouns = role_match.job_nouns(title, **found)
+    links = 0
+    for line in page.splitlines():
+        match = _LINE.match(line)
+        if not match or match["role"] != "link" or not match["name"]:
+            continue
+        if role_match.reads_as_role(_unquote(match["name"]), title, nouns=nouns, **found):
+            links += 1
+            if links >= 2:
+                return True
+    return False
+
+
 def main_heading(page: str, title: str) -> str:
     """A50: the snapshot's first heading of level 1, else the page's title."""
     for line in page.splitlines():
@@ -822,6 +852,9 @@ class ApplySession:
     # the current page's (False off the trail).
     trail: dict[Address, tuple[str, str] | None] = field(default_factory=dict, repr=False)
     status: tuple[str, str] | bool | None = False
+    # The current page lists roles (`lists_roles`), the posting's own address aside: it never
+    # joins the trail and passes nothing on to the pages its clicks reach.
+    listing: bool = False
     # How the next page change came: the agent's own act, or "jump" (a typed address, a tab, a
     # closed tab), which starts a new unchecked trail; so does the person's hand (`must_read`).
     moved_by: str = "act"
@@ -882,7 +915,7 @@ class ApplySession:
             return None
         self.page, self.url, self.title, self.page_cut = "", "", "", True
         self.opened = None
-        self.moved_by, self.status = "jump", False
+        self.moved_by, self.status, self.listing = "jump", False, False
         if self.phase == "fill":  # after the gate's click the list is the one the person sent
             self.filled.clear()
         self.tabs_closed += 1
@@ -1053,9 +1086,11 @@ class ApplySession:
         posting = str(self.posting.get("url") or "")[:2000]
         if not error and not self.landed and posting and url[:2000] == posting:
             # A50: the posting's address redirected (a short link, a canonical host): the landing
-            # passes for itself alone, never for the pages under its path.
+            # passes for itself alone, never for the pages under its path, and only when it lists
+            # no roles and its heading names no other role (an expired ad sent to another role).
             self.landed = True
-            if (landing := address_of(self.url)) is not None:
+            landing = address_of(self.url)
+            if landing is not None and not self.listing and not self._names_another_role():
                 self.trail.setdefault(landing, None)
                 if self._last_check(landing) is not False:
                     self.status = self.trail[landing]
@@ -1134,6 +1169,8 @@ class ApplySession:
             await self._code_used(name, result)
             said = result.get("error")
             self.lost = str(said) if not result.get("ok") and said in NAVIGATION_LOST else ""
+            if not result.get("ok") and said not in REFUSED_FIRST and name in PRESSING | JUMPS:
+                self.status = False  # the page may have moved: unchecked until it is read
             if (closed := self._tab_closed(result)) is not None:
                 return closed, True
             if not result.get("ok"):
@@ -1481,7 +1518,9 @@ class ApplySession:
         self.roles[self.url] = (named, same)
         self.status = False
         if same and (here := address_of(self.url)) is not None:
-            self.status = self.trail[here] = (page_address(self.url), named)
+            self.status = (page_address(self.url), named)
+            if not self.listing:
+                self.trail[here] = self.status
         if same:
             return json.dumps({"same_role": True, "message": SAME_ROLE}), False
         said = ANOTHER_ROLE.format(
@@ -1489,43 +1528,63 @@ class ApplySession:
         )
         return json.dumps({"same_role": False, "message": said}), False
 
-    def _last_check(self, here: Address) -> bool | None:
-        """A50: whether the last role check made on the address `here` named the posting's role;
-        None with no check there."""
-        for checked, (_, same) in reversed(self.roles.items()):
+    def _check_of(self, here: Address) -> tuple[str, bool] | None:
+        """A50: the last role check made on the address `here` (the title, whether it named the
+        posting's role); None with no check there."""
+        for checked, found in reversed(self.roles.items()):
             if address_of(checked) == here:
-                return same
+                return found
         return None
+
+    def _last_check(self, here: Address) -> bool | None:
+        found = self._check_of(here)
+        return None if found is None else found[1]
+
+    def _names_another_role(self) -> bool:
+        return role_match.names_another_role(
+            main_heading(self.page, self.title),
+            str(self.posting.get("title") or ""),
+            company=str(self.posting.get("company") or ""),
+            place=str(self.posting.get("location") or ""),
+        )
 
     def _follow(self, before: str) -> None:
         """A50: the page just read on the checked trail (`status`): a checked address itself, or
         one with more query pairs whose main heading names no other role, or a page the agent's
         own act reached from a checked page of the same host whose main heading names no other
-        role (then on the trail with that page's origin). A page whose last check named another
-        role is off it."""
+        role (then on the trail with that page's origin). A page that lists roles (`listing`)
+        never joins the trail: it is checked only by its own check or as an address of the
+        trail, and its clicks pass nothing on. A page whose last check named another role is
+        off it."""
         moved_by, self.moved_by = self.moved_by, "act"
-        came_from, self.status = self.status, False
+        came_from = False if self.listing else self.status
+        self.status, self.listing = False, False
         here = address_of(self.url)
-        if here is None or self._last_check(here) is False:
+        if here is None:
+            return
+        posting = address_of(str(self.posting.get("url") or ""))
+        self.listing = here != posting and lists_roles(self.page, self.posting)
+        check = self._check_of(here)
+        if check is not None and not check[1]:
             return
         checked = dict(self.trail)
-        if (posting := address_of(str(self.posting.get("url") or ""))) is not None:
+        if posting is not None:
             checked[posting] = None
         if here in checked:
             self.status = checked[here]
             return
-        if role_match.names_another_role(
-            main_heading(self.page, self.title),
-            str(self.posting.get("title") or ""),
-            company=str(self.posting.get("company") or ""),
-            place=str(self.posting.get("location") or ""),
-        ):
+        if self.listing and check is not None:
+            self.status = (page_address(self.url), check[0])
+            return
+        if self._names_another_role():
             return
         for key, origin in checked.items():
             if same_page(self.url, key):
                 self.status = origin
                 return
-        if moved_by == "act" and came_from is not False and host_of(before) == here[0]:
+        if self.listing or moved_by != "act" or came_from is False:
+            return
+        if host_of(before) == here[0]:
             self.status = self.trail[here] = came_from
 
     def role_refusal(self) -> str:

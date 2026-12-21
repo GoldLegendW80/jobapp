@@ -862,23 +862,48 @@ def test_the_page_address_drops_its_query() -> None:
     assert applier.page_address("not an address") == ""
 
 
-def test_a_click_from_a_checked_page_carries_its_check_into_the_report() -> None:
+def test_a_click_from_a_checked_page_carries_its_check_into_the_report(trail: None) -> None:
+    site = Site()
+    one = session(site)
+
+    async def agent() -> None:
+        await open_and_read(one, WIZARD)  # a typed address: not the posting's
+        said(one.role_check(TITLE))
+        await one.interact("browser_click", {"ref": "e10"})
+        await one.interact("browser_click", {"ref": "e11"})
+        _, error = await one.interact("browser_click", {"ref": "e6"})
+        assert not error
+
+    run(agent())
+    assert site.received == [STEP_2]
+    one.read.add(STEP_2)
+    assert one.finish("submitted", "Sent the form.", STEP_2) == ("Recorded. Stop now.", False)
+    assert one.done is not None
+    assert one.done[1].startswith(
+        f"Applied on the employer's page {CAREERS}/apply/step-2 ({TITLE})."
+    )
+
+
+def test_a_check_on_a_board_passes_nothing_to_the_role_its_click_opens() -> None:
+    """Review round 4: a page that lists roles never joins the trail, so its check holds for
+    itself alone; the posting's own role a click then opens is checked on its own page."""
     site = Site()
     one = session(site)
 
     async def agent() -> None:
         await open_and_read(one, BOARD)
         said(one.role_check(TITLE))
+        assert one.role_refusal() == ""  # the board itself, by its own check
         await one.interact("browser_click", {"ref": "e4"})  # its heading is the posting's title
-        _, error = await one.interact("browser_click", {"ref": "e6"})
-        assert not error
+        assert one.url == FORM
+        refused = said_error(await one.interact("browser_click", {"ref": "e6"}))
+        assert refused["error"] == "role_unchecked"
+        await one.snapshot()
+        await open_and_read(one, BOARD)
+        assert one.role_refusal() == ""  # read again, the board keeps its own check
 
     run(agent())
-    assert site.received == [FORM]
-    one.read.add(FORM)
-    assert one.finish("submitted", "Sent the form.", FORM) == ("Recorded. Stop now.", False)
-    assert one.done is not None
-    assert one.done[1].startswith(f"Applied on the employer's page {FORM} ({TITLE}).")
+    assert site.received == []
 
 
 # --- the checked trail (review round 3) -------------------------------------------------------
@@ -927,7 +952,8 @@ def test_a_closed_posting_s_redirect_to_the_board_passes_no_other_role(trail: No
     async def agent() -> None:
         await open_and_read(one, CLOSED)
         assert one.url == BOARD
-        assert one.role_refusal() == ""
+        # A landing that lists roles is not checked (review round 4).
+        assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host="jobs.a50-ats.test")
         await one.interact("browser_click", {"ref": "e5"})
         assert one.url == MANAGER
         refused = said_error(await one.interact("browser_click", {"ref": "e8"}))
@@ -967,6 +993,7 @@ def test_a_closed_posting_s_board_leads_by_a_click_to_the_right_role(trail: None
         await open_and_read(one, CLOSED)
         await one.interact("browser_click", {"ref": "e4"})
         assert one.url == FORM
+        assert said(one.role_check(TITLE))["same_role"] is True
         _, error = await one.interact("browser_click", {"ref": "e6"})
         assert not error
 
@@ -1003,8 +1030,8 @@ def test_another_gh_jid_on_the_posting_s_path_is_another_role(trail: None) -> No
 def test_a_check_on_a_board_of_no_query_passes_no_gh_jid_of_another_role(
     trail: None, how: str
 ) -> None:
-    """The board's list shows the posting's title, so its check is true; a page of the same
-    path with more query pairs passes only when its heading names no other role."""
+    """The board's list shows the posting's title, so its check is true; it holds for the board
+    alone (review round 4): no page of its path with more query pairs inherits it."""
     site = Site()
     one = session(site)
 
@@ -1019,7 +1046,7 @@ def test_a_check_on_a_board_of_no_query_passes_no_gh_jid_of_another_role(
         refused = said_error(await one.interact("browser_click", {"ref": "e8"}))
         assert refused["error"] == "role_unchecked"
         await open_and_read(one, GH + "?gh_jid=42")
-        assert one.role_refusal() == ""  # the posting's own title is its heading
+        assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host=CAREERS[8:])
 
     run(agent())
     assert site.received == []
@@ -1165,7 +1192,6 @@ def test_the_trail_goes_on_from_a_page_whose_check_was_the_posting_s(trail: None
         "Stagiaire marketing",
         "Werkstudent IT",
         "Product Owner",
-        "Apply for Applied Robotics Engineer",
         "Senior Data Scientist",
         "Lead Developer",
         "Directeur commercial",
@@ -1215,6 +1241,7 @@ def test_a_heading_that_names_another_role_ends_the_trail(heading: str) -> None:
         "Coordonnées",
         "Step 2: Documents",
         "Join our team",
+        "Apply for Applied Robotics Engineer",
     ],
 )
 def test_a_heading_of_no_other_role_keeps_the_trail(heading: str) -> None:

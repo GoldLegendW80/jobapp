@@ -70,17 +70,81 @@ JOB_NOUNS = frozenset(
      "ceo", "cto", "cfo", "coo", "consultant", "specialist", "expert", "administrator",
      "technician", "coordinator", "representative", "executive", "accountant", "auditor",
      "recruiter", "writer", "editor", "assistant", "intern", "internship", "apprentice",
-     "trainee", "operator", "advisor", "adviser", "tester", "ingenieur", "ingenieure",
-     "developpeur", "developpeuse", "architecte", "analyste", "consultante", "chef",
-     "responsable", "directeur", "directrice", "technicien", "technicienne", "commercial",
-     "commerciale", "charge", "chargee", "conseiller", "conseillere", "gestionnaire",
-     "comptable", "juriste", "assistante", "stagiaire", "alternant", "alternante", "alternance",
-     "apprenti", "apprentie", "vendeur", "vendeuse", "redacteur", "redactrice", "concepteur",
-     "conceptrice", "auditeur", "auditrice", "acheteur", "acheteuse", "recruteur", "recruteuse",
-     "coordinateur", "coordinatrice", "administrateur", "administratrice", "operateur",
-     "operatrice", "entwickler", "entwicklerin", "leiter", "leiterin", "berater", "beraterin",
-     "werkstudent", "praktikant", "praktikantin"}
+     "trainee", "operator", "advisor", "adviser", "tester", "hacker", "agent", "nurse",
+     "teacher", "professor", "lecturer", "tutor", "coach", "trainer", "instructor", "educator",
+     "clerk", "cashier", "cook", "waiter", "waitress", "bartender", "barista", "doctor",
+     "physician", "pharmacist", "therapist", "psychologist", "dentist", "lawyer", "attorney",
+     "paralegal", "secretary", "receptionist", "planner", "buyer", "marketer", "strategist",
+     "producer", "animator", "illustrator", "photographer", "translator", "interpreter",
+     "mechanic", "electrician", "plumber", "welder", "carpenter", "machinist", "technologist",
+     "economist", "statistician", "mathematician", "physicist", "chemist", "biologist",
+     "supervisor", "superintendent", "foreman", "worker", "courier", "salesperson", "evangelist",
+     "librarian", "curator", "treasurer", "actuary", "underwriter", "broker", "banker", "trader",
+     "investigator", "inspector", "surveyor", "caregiver", "housekeeper", "cleaner", "janitor",
+     "ingenieur", "ingenieure", "developpeur", "developpeuse", "architecte", "analyste",
+     "consultante", "chef", "responsable", "directeur", "directrice", "technicien",
+     "technicienne", "commercial", "commerciale", "charge", "chargee", "conseiller",
+     "conseillere", "gestionnaire", "comptable", "juriste", "assistante", "stagiaire",
+     "alternant", "alternante", "alternance", "apprenti", "apprentie", "vendeur", "vendeuse",
+     "redacteur", "redactrice", "concepteur", "conceptrice", "auditeur", "auditrice", "acheteur",
+     "acheteuse", "recruteur", "recruteuse", "coordinateur", "coordinatrice", "administrateur",
+     "administratrice", "operateur", "operatrice", "infirmier", "infirmiere", "professeur",
+     "professeure", "enseignant", "enseignante", "formateur", "formatrice", "educateur",
+     "educatrice", "medecin", "pharmacien", "pharmacienne", "avocat", "avocate", "secretaire",
+     "collaborateur", "collaboratrice", "animateur", "animatrice", "serveur", "serveuse",
+     "cuisinier", "cuisiniere", "caissier", "caissiere", "livreur", "livreuse", "magasinier",
+     "magasiniere", "preparateur", "preparatrice", "ouvrier", "ouvriere", "mecanicien",
+     "mecanicienne", "electricien", "electricienne", "graphiste", "traducteur", "traductrice",
+     "notaire", "controleur", "controleuse", "inspecteur", "inspectrice", "superviseur",
+     "superviseuse", "soignant", "soignante", "entwickler", "entwicklerin", "leiter", "leiterin",
+     "berater", "beraterin", "werkstudent", "werkstudentin", "praktikant", "praktikantin",
+     "mitarbeiter", "mitarbeiterin", "ingenieurin", "techniker", "technikerin", "referent",
+     "referentin", "sachbearbeiter", "sachbearbeiterin", "fachkraft", "kaufmann", "kauffrau",
+     "verkaufer", "verkauferin", "lehrer", "lehrerin", "pfleger", "pflegerin", "arzt", "arztin",
+     "elektriker", "elektrikerin", "mechaniker", "mechanikerin", "buchhalter", "buchhalterin",
+     "assistent", "assistentin", "managerin"}
 )  # fmt: skip
+# German glues a job's noun to its field ("Softwareentwickler", "Projektleiterin"): a word that
+# ends with one of these after three letters or more reads as a job title too.
+GLUED_NOUNS = frozenset(
+    {"entwickler", "entwicklerin", "leiter", "leiterin", "berater", "beraterin", "ingenieur",
+     "ingenieurin", "manager", "managerin", "mitarbeiter", "mitarbeiterin", "techniker",
+     "technikerin", "referent", "referentin", "sachbearbeiter", "sachbearbeiterin", "fachkraft",
+     "kaufmann", "kauffrau", "verkaufer", "verkauferin", "lehrer", "lehrerin", "pfleger",
+     "pflegerin", "elektriker", "mechaniker", "buchhalter", "buchhalterin", "assistent",
+     "assistentin", "praktikant", "praktikantin", "werkstudent", "werkstudentin"}
+)  # fmt: skip
+# Nouns a form's step or a site's menu also uses ("Become a member", "Our partners", "Staff
+# only"): one reads as a job title only in the singular, after a word that is no determiner
+# ("Business Partner", "Technical Staff") or before "of" ("Member of Technical Staff").
+QUALIFIED_NOUNS = frozenset(
+    {"member", "staff", "partner", "associate", "fellow", "advocate", "membre", "partenaire",
+     "associe", "associee", "mitglied", "partnerin"}
+)  # fmt: skip
+DETERMINERS = JOINING_WORDS | frozenset(
+    {"an", "our", "your", "my", "their", "its", "his", "her", "this", "that", "become", "join",
+     "new", "devenir", "rejoindre", "un", "une", "nos", "vos", "notre", "votre", "mon", "ma",
+     "mes", "ses", "leur", "leurs", "ce", "cet", "cette", "ein", "eine", "einen", "unser",
+     "unsere", "ihr", "ihre", "werden", "als", "member", "staff"}
+)  # fmt: skip
+QUALIFIED_BY = frozenset({"of", "de", "du", "des"})
+# What a form or a posting's page writes ahead of the role it applies to: "Apply for <title>",
+# "Postuler : <title>", "Candidature au poste de <title>", "Bewerbung als <title>". The heading
+# is read as the title after it.
+APPLY_LEAD = re.compile(
+    r"^\W*(?:"
+    r"(?:apply(?:\s+now)?|applying|application|job\s+application)\s+(?:for|to)\b"
+    r"(?:\s+(?:the|this))?(?:\s+(?:job|role|position|post)\b)?(?:\s+of\b)?"
+    r"|apply(?:\s+now)?\s*:"
+    r"|(?:postuler|postulez|candidater|candidature|je\s+postule)\b"
+    r"(?:\s+(?:[aà]|au|pour|en\s+tant\s+que)\b)?"
+    r"(?:\s*(?:(?:l['\u2019]\s*|cette\s+|une\s+)?offre|(?:(?:ce|le)\s+)?poste)\b)?"
+    r"(?:\s+(?:de|d['\u2019]))?"
+    r"|(?:bewerbung|jetzt\s+bewerben|bewerben)\b(?:\s+(?:als|f[uü]r|auf)\b)?"
+    r"(?:\s+(?:die|eine)\s+stelle(?:\s+als)?\b)?"
+    r")\s*:?",
+    re.IGNORECASE,
+)
 # A hyphen inside a word ("Full-Stack") joins it; one between spaces or at an end cuts.
 SEPARATORS = re.compile(r"[,;|/()\[\]{}:\u00b7\u2022\u2013\u2014]|(?:^|\s)-+(?:\s|$)")
 
@@ -164,20 +228,51 @@ def same_role(posting_title: str, page_title: str, *, company: str = "", place: 
     return shown == wanted
 
 
-def reads_as_role(heading: str, posting_title: str, *, company: str = "", place: str = "") -> bool:
-    """A heading reads as a job title when one of its words, a plural's "s" aside, is a job's
-    noun (JOB_NOUNS) or the last word of a role part of the posting's title ("Engineer" of
-    "Data Engineer", "Growth" of "Head of Growth")."""
-    nouns = JOB_NOUNS | {part[-1] for part in role_words(posting_title, company, place) if part}
-    return any(word in nouns or word.removesuffix("s") in nouns for word in words_of(heading))
+def job_nouns(posting_title: str, company: str = "", place: str = "") -> frozenset[str]:
+    """JOB_NOUNS and the last word of each role part of the posting's title ("Engineer" of "Data
+    Engineer", "Growth" of "Head of Growth")."""
+    own = {part[-1] for part in role_words(posting_title, company, place) if part}
+    return JOB_NOUNS | own
+
+
+def _names_a_job(words: list[str], at: int, nouns: frozenset[str]) -> bool:
+    word = words[at]
+    if word in nouns or word.removesuffix("s") in nouns:
+        return True
+    if any(len(word) >= len(end) + 3 and word.endswith(end) for end in GLUED_NOUNS):
+        return True
+    if word not in QUALIFIED_NOUNS:
+        return False
+    before = words[at - 1] if at else ""
+    after = words[at + 1] if at + 1 < len(words) else ""
+    return bool(before and before not in DETERMINERS) or after in QUALIFIED_BY
+
+
+def reads_as_role(
+    heading: str, posting_title: str, *, company: str = "", place: str = "",
+    nouns: frozenset[str] | None = None,
+) -> bool:  # fmt: skip
+    """A heading reads as a job title when one of its words is a job's noun: one of `job_nouns`
+    (a plural's "s" aside), a German compound ending in one of GLUED_NOUNS, or one of
+    QUALIFIED_NOUNS where it names a job."""
+    found = nouns if nouns is not None else job_nouns(posting_title, company, place)
+    words = words_of(heading)
+    return any(_names_a_job(words, at, found) for at in range(len(words)))
+
+
+def after_apply_lead(heading: str) -> str:
+    """The heading without a lead of APPLY_LEAD ("Apply for", "Postuler :")."""
+    return APPLY_LEAD.sub("", (heading or "")[:TITLE_MAX], count=1)
 
 
 def names_another_role(
     heading: str, posting_title: str, *, company: str = "", place: str = ""
 ) -> bool:
-    """A page's main heading reads as a job title (`reads_as_role`) that `same_role` refuses
-    against the posting's: a page the checked trail does not reach by a click."""
+    """A page's main heading, read after a lead of APPLY_LEAD, reads as a job title
+    (`reads_as_role`) that `same_role` refuses against the posting's: a page the checked trail
+    does not reach by a click."""
     found = {"company": company, "place": place}
+    heading = after_apply_lead(heading)
     return reads_as_role(heading, posting_title, **found) and not same_role(
         posting_title, heading, **found
     )
