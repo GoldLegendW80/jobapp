@@ -1,7 +1,7 @@
 """The tools One click Apply's agent has beside B20's browser set (A19, app/apply/applier.py),
 registered with `app.agents.tools.register` (worker only: this module imports the Claude Agent
 SDK): the upload of the documents placed on its lease, `apply_done`, `apply_ready` (A20),
-`apply_ask_person` and `apply_type_code` (A25). The browser set is
+`apply_ask_person` and `apply_type_code` (A25), `apply_role_check` (A50). The browser set is
 `app/browser/finder_tools.py`'s, shared through `tool_sessions` and imported by the run itself
 (`applier.RuntimeApplier`), never at the worker's start: it imports the finder, whose sweep
 agents the agents queue's timeout must not count (agents/catalog.py SWEEP_AGENTS).
@@ -14,7 +14,7 @@ from typing import Any
 from claude_agent_sdk import SdkMcpTool, tool
 
 from app.agents import tools as app_tools
-from app.apply import applier
+from app.apply import applier, role_match
 
 NO_APPLICATION = "This run applies to nothing. Stop now."
 REF = {"type": "string", "pattern": "^e[0-9]+$"}  # as REF
@@ -78,6 +78,10 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     ),
     # A25: the code the person gave in the app, typed by browserd into the box named.
     "apply_type_code": _object({"ref": REF, "submit": REF}, ("ref",)),
+    # A50: the job title a page off the checked trail shows, compared with the posting's.
+    "apply_role_check": _object(
+        {"title": {"type": "string", "maxLength": role_match.TITLE_MAX}}, ("title",)
+    ),
 }
 DESCRIPTIONS = {
     "browser_file_upload": "Upload documents placed on this browser (cv.pdf, letter.pdf) to the "
@@ -101,6 +105,12 @@ DESCRIPTIONS = {
     "button that sends it when the form has one: the app types the code there once, sends it "
     "and answers only whether the site took it (taken) or kept its box (kept). You never see it, "
     "and only that box of the site that asked takes it.",
+    "apply_role_check": "On a page off the checked trail (one you opened with browser_navigate, "
+    "a tab or a script, one on another site than the page you clicked from, one you reached from "
+    "a list of roles, one whose heading names another role), give the job title the page you "
+    "read last shows, word for word: the app says whether it is the posting's own role. Before a "
+    "send there, or apply_ready, the page must be checked; the pages you then reach from it by "
+    "your own clicks on the same site are too, unless it lists roles.",
 }
 
 
@@ -118,6 +128,8 @@ def _factory(name: str) -> app_tools.Factory:
                 text, error = session.ready_at(args.get("submit_ref"), args.get("chosen"))
             elif name == "apply_ask_person":
                 text, error = await session.ask_person(args.get("kind"), args.get("sentence"))
+            elif name == "apply_role_check":
+                text, error = session.role_check(args.get("title"))
             elif name == "apply_type_code":
                 text, error = await session.type_code(args.get("ref"), args.get("submit"))
             else:

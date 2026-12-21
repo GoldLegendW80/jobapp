@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Apply: Applied Robotics Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A50: the employer's form behind the landing page's button. Its send says "Postuler", the
+word of the landing's button: once a field is filled the review lease refuses it, so the gate
+clicks it; the script sends everything to /_stub/submit/a50-form. -->
+<h1>Applied Robotics Engineer</h1>
+<form id="application">
+<label for="full_name">Full name</label><input id="full_name" name="full_name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" required>
+<button type="submit">Postuler</button>
+<p id="problem" role="alert"></p>
+</form>
+<script>
+application.onsubmit = async event => {
+  event.preventDefault();
+  const response = await fetch("/_stub/submit/a50-form", {method: "POST", body: new FormData(application)});
+  if (response.ok) location.href = "confirmation.html";
+  else problem.textContent = "The application could not be sent.";
+};
+</script></body></html>

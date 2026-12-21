@@ -718,3 +718,103 @@ task is the flow around an item a combined score started (`full_auto.by_score`).
 - Planner defaults the owner may change: 3 retries after the first start; 20 liveness checks a
   tick, within 30 s; a retry waits for the next wake; 7 starts again after a refusal that clears
   with time, a day after a cap of the day; a cool down's start again at its own end, uncounted.
+
+## A50: the apply agent opens landing pages and finds the employer's own form (issue #1028)
+
+Evidence, production, 14 to 20 December, from Apply by itself (A48): a job board's posting page
+with only "Postuler à cette offre" and no form, whose click Full auto's lease refused as a possible
+send; a listing whose apply link led to an Ashby form of another role; a security check with
+nothing to click; a sign in wall where the agent found the employer's own form. Branch
+`apply/A50-landing-and-employer-form`. SPEC-apply, "A landing page's apply button, and the
+employer's own form".
+
+- Done: browserd's review lease lets through a click on an apply button that sends no filled form
+  (`detect.opens_form`, FACTS_JS `entries` and `form_entries`, `Tab.opens_form`, `State.form_acted`);
+  a filled form's send, a send in one click and anything unread stay refused `submit_permit`.
+  Tests: api/tests/browser/test_a50_opens_form.py (the accept and refuse tables, the lease rule,
+  the acts that fill), test_a50_native.py (the invented pages of tests/ats_forms/a50/ on the
+  browser image).
+- Done: the agent's prompt (the employer's own form, `employer_boards`, the failed sentence), the
+  tool `apply_role_check` and the session's rule before a send or `apply_ready`
+  (`role_match.same_role`, `ApplySession.role_refusal`), the report's sentence. Tests:
+  api/tests/apply/test_a50_employer_form.py.
+- Done, review round 1: a submit control of a form never opens it, hidden inputs only included
+  (`detect.opens_form` refuses whatever `detect.submits_a_form` marks; tests/ats_forms/a50/
+  hidden-post.html); no opener after a take over or an ask (the lease's input epoch); an opener's
+  click is watched (`Tab.opening_click`, `sends.Watch` with `site`): a POST to the page's own site
+  or a form's navigation answers `step_submit` (script-post.html). The role check holds for its
+  page's exact address, query included, and is needed on every page off the posting's host, links
+  included, and on any page of a host where a role was checked; the report names the checked page
+  of the last send (`ApplySession.applied_on`). `same_role` reads titles as parts between
+  separators: the employer's name as its whole run (after "at" or "chez" inside the role's part),
+  the place as whole comma separated parts, and the posting's own place, contract, mode and
+  employer are not its role. Tests: test_a50_opens_form.py, test_a50_employer_form.py,
+  test_a50_native.py.
+- Done, review round 2: the posting's way is its address and the address a navigation to it
+  ended on, with the pages under either path (`applier.way_of`, `under`): another page of those
+  hosts (an application system's board, another role, another employer) needs its own check.
+  A mode or contract word counts as decoration only in a role part's trailing run
+  (`role_match.role_of`: "Site Reliability", "Hybrid Cloud", "Full Stack" are role words). On the
+  review lease, a typing, a choice, a tick or an upload on a page that needs the check is refused
+  `role_unchecked`, a sign in's or an account's form aside (`applier.sign_in_page`). The opener's
+  watch counts a request to the page's own site only with a form's or a JSON body, a beacon or a
+  ping aside (`sends.carries_form`). Tests: test_a50_employer_form.py, test_a50_opens_form.py.
+- Done, review round 3 (the orchestrator's decision, replacing round 2's posting's way and fill
+  hold): the checked trail. Checked pages: the posting's exact address, the exact address its first
+  navigation landed on (for itself alone), a page whose title `apply_role_check` found the
+  posting's, and a page the agent's own act reached from a checked page of the same host whose main
+  heading (h1, else the document's title) names no other role (`role_match.names_another_role`: a
+  job's noun of `JOB_NOUNS` or the last word of the posting's role, and `same_role` refuses it).
+  Exact: the same host and path, the page's query holding every name=value pair of the checked
+  one's (`applier.same_page`); with more pairs, only when its heading names no other role (a
+  board's check passes no other `gh_jid`). A typed address, a back or forward, a tab, the person's
+  hands or a click off the host start an unchecked trail (`ApplySession.moved_by`, `JUMPS`). Only
+  the send and `apply_ready` wait (`role_unchecked`); `sign_in_page` and the fill hold are gone.
+  The opener's watch counts a plain text and an untyped body (`sends.carries_form`). Tests:
+  test_a50_employer_form.py (the closed posting's redirect to the board, `?gh_jid=43`, the wizard
+  of the posting's site in both modes, a similar job, the jumps), test_a50_opens_form.py;
+  test_a19_applier.py applies again unchanged.
+- Done, review round 4: a page that lists roles (`applier.lists_roles`: two lines or more of role
+  link, frames included, whose names read as job titles) never joins the trail (not by a click,
+  `apply_role_check` or the landing) and passes nothing on, the posting's own exact address
+  aside (its similar jobs); the landing joins only when its heading names no other role; a route
+  fragment (`#/jobs/42`, `#!/jobs/42`) is part of the address (`applier.address_of`);
+  `browser_evaluate` is a jump; an act that fails after it may have touched the page leaves it
+  unchecked. `JOB_NOUNS` is wider (agent, nurse, teacher, infirmier, Mitarbeiter, ...), with
+  German compounds (`GLUED_NOUNS`) and nouns that name a job only when qualified
+  (`QUALIFIED_NOUNS`: member, staff, partner, associate, fellow); a heading is read after an
+  apply lead ("Apply for", "Postuler :", "Candidature :", `role_match.APPLY_LEAD`). Tests:
+  test_a50_employer_form.py (the probes (a) to (e) in both modes, the route, the list table, the
+  posting's similar jobs, the expired ad's landing, a script, a failed click, the heading tables).
+- Done, review round 5: the posting's own address is exempt from the list rule only while a
+  heading of its page (any level, frames included) names the posting's role
+  (`applier.shows_role`): a closed posting that shows the employer's open roles on its own
+  address passes nothing on. A read that shows a list takes its address off the trail (a board
+  that joined it before its iframe or its jobs loaded). `chief` is a job's noun ("Chief of
+  Staff"); `role_unchecked` names the way back again (a checked page that lists no roles, then
+  clicks). Tests: test_a50_employer_form.py (P1, P1b, P2, P2b in both modes, the heading table of
+  `shows_role`, the posting's own address as a list).
+- Declared open points: a value only in a hidden input, a field in a frame, a select, a box or a
+  radio alone do not count as filled; a site that sends in one click under a plain "Apply" by a
+  script to another site than the page's, or after the click's page settled, is not seen (to its
+  own site it is a possible send). A title the employer writes in other words or another language,
+  or with a team or a level the listing left out, or a place glued to the role with no separator,
+  is refused (the run fails, never another role). A heading that names the posting's role with
+  other words than a lead of `APPLY_LEAD` ("Apply for the Data Engineer role") ends the trail:
+  the agent checks the title the page shows. A heading of another role with no job's noun nor
+  the posting's last role word keeps the trail on a page reached from a page that lists no roles
+  (a wizard, the posting's own page with its similar jobs); so does a role shown only in the
+  page's body. A board whose roles are buttons, cards or headings rather than links, or that
+  shows one role link only, is not read as a list. A wizard's step that holds two role links (a
+  footer of jobs) is read as one: the next step needs a check, and a step shows no title, so the
+  run fails there. On the
+  review lease, a wizard's Next on an unchecked page is not held (only the send the gate makes and
+  `apply_ready` are). "Remote Data Engineer" is refused for "Data Engineer" (a mode word ahead of
+  the role is a role word). The opener's watch does not count a send to the page's own site in a
+  body of another declared type (application/octet-stream, an image). Toward a pass: a part of the
+  page's title that is a whole part of the posting's place or the employer's whole name though it
+  reads as a level ("Data Engineer, Lead" for the employer "Lead"). The page's own content changing
+  under one address (a list opening a role's form in a dialog) keeps its check. An employer whose
+  board's name differs from its own has no board address (the agent finds it from the employer's
+  site). FACTS_JS reads 5,000 elements at most, then refuses: unchanged, to be measured on a large
+  board in production.

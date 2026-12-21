@@ -84,6 +84,13 @@ AGENT_ACTS = frozenset({
     "browser_click", "browser_type", "browser_press_key", "browser_select_option",
     "browser_check", "browser_file_upload", "browser_evaluate", "browser_type_code",
 })  # fmt: skip
+# A50: the agent's acts that may fill the page (a key but those that move or close), so its
+# apply buttons no longer pass as opening a form (`State.form_acted`).
+FILLING = AGENT_ACTS - {"browser_click"}
+KEYS_THAT_WRITE_NOTHING = frozenset({
+    "Escape", "Tab", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp", "ArrowLeft",
+    "ArrowRight",
+})  # fmt: skip
 # A47: a tab a page opened during the apply agent's turn becomes the agent's tab (`follow`): after
 # an act of these that the page answered, or before a read; the agent's own tab choice drops it.
 FOLLOWED_AFTER = AGENT_ACTS - {"browser_type_code"}  # its answer is the app's fixed words (A25)
@@ -330,6 +337,9 @@ class State:
     # A47: the tabs a page opened on the agent's lease while the person did not hold its input,
     # each with the lease's input epoch then, until `follow` takes the last one or drops them.
     opened: list[tuple[Any, int]] = field(default_factory=list, repr=False)
+    # A50: the apply agent typed, chose, ticked, uploaded or ran a script on this lease: from then
+    # on no apply button passes as opening a form (`detect.opens_form`), whatever the page shows.
+    form_acted: bool = False
 
     def drop_code(self) -> None:
         self.code, self.code_host = None, ""
@@ -348,6 +358,7 @@ class State:
         self.stopped_kind, self.route_logged = "", 0
         self.page = self.guarded = self.chooser = None
         self.opened = []
+        self.form_acted = False
         self.native_context = self.native_cdp = self.scope = None
         self.crashed = self.reopened = self.closed = None
         self.lean = False
@@ -376,6 +387,9 @@ class Tab:
     step_submit: bool = False
     # A35: that act with the capability submitted a form by itself (detect.submits_a_form).
     form_sent: bool = False
+    # A50: this call's click passed as an apply button that opens a form (`opens_form`): the
+    # click is watched for a send to the page's own site (`opening_click`).
+    opening: bool = False
     # Two browsers at once (2026-11-06): the lease's slot (chromium.Slot), its own contexts and
     # tabs; None with one browser, the lease's context is the person's own (persisted_context).
     slot: Any = None
@@ -916,6 +930,8 @@ class Tab:
                 self.step_submit = True
                 log.info("lease %s: %s on a submit element, a step", self.lease_tag, tool)
                 return None
+            if code == "submit" and self.opens_form(facts, action, tool):
+                return None
             if code != "credential" and self.gate:
                 # The capability: the api read the emergency stop off just before this call.
                 self.submitted = True
@@ -950,6 +966,44 @@ class Tab:
             return None
         log.warning("lease %s: %s refused: %s", self.lease_tag, tool, code)
         return refused(code)
+
+    def opens_form(self, facts: Any, action: str, tool: str) -> bool:
+        """A50: on the review lease, without the capability, an apply button that sends no filled
+        form opens it (`detect.opens_form`), until the agent's first act that fills the lease."""
+        if not self.review or self.gate or self.state.form_acted or tool != "browser_click":
+            return False
+        # A take over (an ask included) may have filled what the page no longer shows.
+        if self.input_epoch() != 0 or not detect.opens_form(facts, action=action):
+            return False
+        log.info(
+            "lease %s: %s on an apply button with nothing filled, let through", self.lease_tag, tool
+        )
+        self.opening = True
+        return True
+
+    async def opening_click(self, act: Callable[[], Awaitable[Any]]) -> Any:
+        """A50: the click of an apply button `opens_form` let through, watched (tools/sends.py)
+        until the page settled: a request other than GET, HEAD or OPTIONS to the page's own site,
+        or a form's navigation, makes it a step that may have sent (`step_submit`), which the api
+        records as a possible send. A watch that cannot start counts as one."""
+        if not self.opening:
+            return await act()
+        watch: sends.Watch | None = None
+        try:
+            page = await self.page()
+            watch = sends.Watch(await self.home(), self.lease_tag, site=page.url)
+            await watch.start()
+        except Exception:
+            self.step_submit = True
+        try:
+            return await act()
+        finally:
+            if watch is not None:
+                watch.close()
+                if watch.sent:
+                    self.step_submit = True
+            if self.step_submit:
+                log.info("lease %s: the apply button's click may have sent", self.lease_tag)
 
     async def approach(self, locator: Any) -> None:
         """The paced way to an element: dwell, scroll into view, hover, a short pause."""
@@ -1079,6 +1133,12 @@ async def _run(
                 tab.discovery = True
             if tab.agent and tab.gate and name in AGENT_ACTS:
                 await tab.watch_sends()
+            if (
+                tab.agent
+                and name in FILLING
+                and not (name == "browser_press_key" and args.get("key") in KEYS_THAT_WRITE_NOTHING)
+            ):
+                tab.state.form_acted = True
             try:
                 result = await TOOLS[name](tab, args)
             finally:
@@ -1258,12 +1318,16 @@ async def click(tab: Tab, args: dict[str, Any]) -> dict[str, Any]:
     if no:
         return no
     tab.require_input()
-    await locator.click(
-        button=button,
-        click_count=2 if args.get("doubleClick") else 1,
-        timeout=ACTION_S * 1000,
-    )
-    return await tab.settle(await _here(tab))
+
+    async def act() -> dict[str, Any]:
+        await locator.click(
+            button=button,
+            click_count=2 if args.get("doubleClick") else 1,
+            timeout=ACTION_S * 1000,
+        )
+        return await tab.settle(await _here(tab))
+
+    return await tab.opening_click(act)
 
 
 # Round 2 (sweep of 2026-10-30, 14:42): the first click on Welcome to the Jungle's cookie

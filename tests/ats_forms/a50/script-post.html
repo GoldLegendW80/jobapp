@@ -1,0 +1,17 @@
+<!doctype html><html lang="fr"><meta charset="utf-8">
+<title>Applied Robotics Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A50: a posting page whose plain "Postuler" button, in no form, sends the profile the site
+keeps by a script's POST: the click passes as an opener, and its answer says it may have sent
+(`step_submit`), so the run records a possible send. -->
+<h1>Applied Robotics Engineer</h1>
+<button type="button" id="apply">Postuler</button>
+<p id="done" role="status"></p>
+<script>
+apply.onclick = async () => {
+  const data = new FormData();
+  data.append("email", "e2e-a50@example.org");
+  await fetch("/_stub/submit/a50-script-post", {method: "POST", body: data});
+  done.textContent = "Candidature envoyée";
+};
+</script></body></html>

@@ -17,6 +17,12 @@ so does a context that is not the one watched (a Chromium started again). Openin
 loading pages with GET send nothing. Every answer of the lease from then on says so (`sent`,
 actions.run): never reset, so the api reads at the run's end whatever came after the act.
 
+A50: on Review first's lease, the click of an apply button that opens a form
+(`actions.Tab.opening_click`) is watched alone, for a request to the page's own site (`site_of`)
+that carries a form or JSON (`carries_form`), or a form: a landing page's analytics to another
+site, a beacon or a ping, and a request of no such body send nothing of the person's; a send to
+another site than the page's, or in a body of another type, is not seen there.
+
 Declared open points: a WebSocket's or a WebRTC channel's messages are not read; a form
 submitted with GET by a script into a new tab, or inside a cross site frame that was not one when
 the watch began, is not seen (its POST is); a request a page makes after the api's last read of
@@ -27,6 +33,7 @@ import asyncio
 import contextlib
 import logging
 from typing import Any
+from urllib.parse import urlsplit
 
 from browserd import chromium
 
@@ -34,6 +41,9 @@ log = logging.getLogger("browserd")
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FORM_REASONS = frozenset({"formSubmissionGet", "formSubmissionPost"})
+FORM_BODIES = frozenset(
+    {"application/x-www-form-urlencoded", "multipart/form-data", "application/json", "text/plain"}
+)
 ATTACH_S = 5.0
 
 
@@ -53,12 +63,46 @@ def form_asked(params: Any) -> bool:
     return not isinstance(reason, str) or reason in FORM_REASONS
 
 
-class Watch:
-    """The sends of one lease's context, from `start` until `close`."""
+def carries_form(request: Any) -> bool:
+    """A50: the request's body is a form's, JSON, plain text or of no type (its content type),
+    and it is no beacon nor a link's ping (resource type `ping`); one whose type or headers
+    cannot be read counts."""
+    try:
+        kind = request.resource_type
+        headers = request.headers
+    except Exception:
+        return True
+    if not isinstance(kind, str) or not isinstance(headers, dict):
+        return True
+    if kind.lower() == "ping":
+        return False
+    media = next(
+        (value for name, value in headers.items() if str(name).lower() == "content-type"), None
+    )
+    if not isinstance(media, str):
+        return True
+    media = media.split(";", 1)[0].strip().lower()
+    return not media or media in FORM_BODIES or media.endswith("+json")
 
-    def __init__(self, context: Any, lease_tag: str = "") -> None:
+
+def site_of(url: Any) -> str | None:
+    """A50: the last two labels of an address's host ("example.org" for "api.example.org"), a
+    site as near as browserd reads one without the public suffix list; None when unread."""
+    try:
+        host = urlsplit(url).hostname if isinstance(url, str) else None
+    except ValueError:
+        host = None
+    return ".".join(host.rstrip(".").split(".")[-2:]) if host else None
+
+
+class Watch:
+    """The sends of one lease's context, from `start` until `close`; with `site` (A50), the
+    requests to that address's site only (`site_of`, one unread counts), forms anywhere."""
+
+    def __init__(self, context: Any, lease_tag: str = "", site: str | None = None) -> None:
         self.context = context
         self.lease_tag = lease_tag
+        self.site = None if site is None else site_of(site) or ""
         self.sent = False
         self.sessions: list[Any] = []
         self.closed = False
@@ -84,8 +128,17 @@ class Watch:
             await self._attach(page)
 
     def _request(self, request: Any) -> None:
-        if sends(request):
+        if sends(request) and self._own(request) and (self.site is None or carries_form(request)):
             self.saw("request")
+
+    def _own(self, request: Any) -> bool:
+        if self.site is None:
+            return True
+        try:
+            site = site_of(request.url)
+        except Exception:
+            return True
+        return not self.site or site is None or site == self.site
 
     def _page(self, page: Any) -> None:
         if chromium.own_tab(page):
@@ -133,7 +186,14 @@ class Watch:
         sessions, self.sessions = self.sessions, []
         for session in sessions:
             with contextlib.suppress(Exception):
-                asyncio.ensure_future(session.detach())  # noqa: RUF006
+                detached = asyncio.ensure_future(session.detach())
+                # A tab that navigated away took its session: its detach fails, unlogged.
+                detached.add_done_callback(_retrieved)
+
+
+def _retrieved(task: "asyncio.Future[Any]") -> None:
+    if not task.cancelled():
+        task.exception()
 
 
 def _closed(page: Any) -> bool:

@@ -320,6 +320,40 @@ FACTS_JS = (
     const sendAfter = at >= 0 && after.slice(at + 1).some(n => sends(n) && visible(n));
     return {later_step: later, fields, required_boxes: boxes, send_after: sendAfter, cut: entries.length > 300 || after.length >= 300};
   };
+  // A50: an entry of a form a person fills; and one that holds what was written or attached.
+  const unwritten = ["hidden", "submit", "button", "image", "reset"];
+  const entry = n => tag(n) === "INPUT" ? !unwritten.includes(kindOf(n)) : ["TEXTAREA", "SELECT"].includes(tag(n)) ||
+    get(n, "isContentEditable") === true || call(n, "getAttribute", "role") === "textbox";
+  const holds = n => {
+    if (tag(n) === "INPUT") {
+      const kind = kindOf(n);
+      if (kind === "file") { const files = get(n, "files"); return !files || files.length > 0; }
+      if ([...unwritten, "checkbox", "radio", "range", "color"].includes(kind)) return false;
+      return text(get(n, "value")).trim() !== "";
+    }
+    if (tag(n) === "TEXTAREA") return text(get(n, "value")).trim() !== "";
+    if (tag(n) === "SELECT") return false;
+    if (get(n, "isContentEditable") !== true && call(n, "getAttribute", "role") !== "textbox") return false;
+    return text(get(n, "textContent")).trim() !== "";
+  };
+  const searching = n => kindOf(n) === "search" || call(n, "getAttribute", "role") === "searchbox" ||
+    !!closest(n, "[role=search], search");
+  // Hidden entries count: a wizard keeps an earlier step's values out of sight. Open shadow roots too.
+  const filledOf = () => {
+    let filled = 0, seen = 0;
+    const roots = [document];
+    for (let r = 0; r < roots.length; r++) {
+      const walker = call(document, "createTreeWalker", roots[r], NodeFilter.SHOW_ELEMENT);
+      while (walker.nextNode()) {
+        const n = walker.currentNode;
+        if (++seen > 5000) return {filled, cut: true};
+        const inner = get(n, "shadowRoot");
+        if (inner) roots.push(inner);
+        if (holds(n) && !searching(n)) filled++;
+      }
+    }
+    return {filled, cut: false};
+  };
   const describe = (el, page) => {
     const target = closest(el, clickable) || el;
     const control = (tag(target) === "LABEL" && target.control) ? target.control : target;
@@ -363,6 +397,9 @@ FACTS_JS = (
       call(n, "getAttribute", "aria-label"), call(n, "getAttribute", "placeholder"),
       ...Array.from(get(n, "labels") || []).map(l => l.textContent)].filter(Boolean).join(" ").toLowerCase();
     const fields = form ? Array.from(ofForm("elements")).slice(0, 300) : [];
+    const editables = form ? Array.from(call(form, "querySelectorAll", "[contenteditable], [role=textbox]")).slice(0, 300) : [];
+    const formEntries = fields.length >= 300 || editables.length >= 300 ? -1 :
+      fields.filter(entry).length + editables.filter(entry).length;
     // Conservative supported shapes only. The discovery context runs page JavaScript
     // (Tab.begin_discovery): this DOM inspection is not proof that handlers cannot run.
     const all = [], walker = call(document, "createTreeWalker", document, NodeFilter.SHOW_ELEMENT);
@@ -379,6 +416,7 @@ FACTS_JS = (
       typed: !!(get(control, "hasAttribute") && call(control, "hasAttribute", "type")),
       role: (call(control, "getAttribute", "role") || "").toLowerCase(),
       in_form: !!form,
+      form_entries: formEntries,
       in_control: !!(up(control) && closest(up(control), "a, button, [role=button], [role=link]")),
       names: names.slice(0, 60),
       selector_hit: selectorHit,
@@ -406,6 +444,7 @@ FACTS_JS = (
       secret: isSecret(control),
     };
     if (page) { try { out.wizard = wizard(control, form); } catch (e) { out.wizard = null; } }
+    if (page) { try { out.entries = filledOf(); } catch (e) { out.entries = null; } }
     return out;
   };
   const facts = describe(el, true);
@@ -768,6 +807,71 @@ FINISH_WORDS = frozenset({"finish", "done", "terminer", "terminez", "fertig"})
 def says_agent_send(names: list[str]) -> bool:
     tokens = _glued(names)
     return _starts(tokens, AGENT_SEND_STEMS) or any(t in FINISH_WORDS for t in tokens)
+
+
+# A50: on the review lease, the apply button of a landing page opens the form; it sends nothing,
+# as nothing is filled yet. Its names hold a word of applying and none of a send, a confirm, a
+# last step or a send in one click; any other word of SUBMIT_STEMS keeps it refused.
+OPEN_STEMS = ("apply", "postul", "candidater", "candidatez")
+NOT_OPEN_STEMS = (
+    tuple(s for s in SUBMIT_STEMS if s not in OPEN_STEMS)
+    + CONFIRM_VERBS
+    + PROFILE_STEMS
+    + AGENT_SEND_STEMS
+)
+ONE_CLICK_WORDS = frozenset(
+    {"clic", "clics", "click", "clicks", "oneclick", "express", "instant", "instantly", "quick",
+     "quickly", "rapide", "immediate", "immediately", "immediatement"}
+)  # fmt: skip
+STRUCTURE_KEYS = ("selector_hit", "selector_error", "custom_submit", "holds_submit")
+
+
+def opens_form(facts: Any, *, action: str = "click") -> bool:
+    """A50: a click on the review lease (`apply_review`: Review first, Full auto and the score's
+    assistant) that may go ahead without the capability, as it sends no filled form: the page
+    (FACTS_JS `entries`, every open shadow root, hidden fields too, a search box aside) holds no
+    field with a written value or an attached file, and the clicked element and the element under
+    the click point are each an apply button (`_opener`), and neither submits a form
+    (`submits_a_form`: a submit control of a form sends it, hidden inputs and a signed in
+    profile included, whatever fields it shows). Anything unread fails: the agent then names it to
+    the gate as before. The caller also refuses it once the agent filled anything on the lease
+    (`actions.State.form_acted`) or the person held its input, which a script's page may hide."""
+    if action != "click" or not isinstance(facts, dict) or submits_a_form(facts, "click"):
+        return False
+    entries = facts.get("entries")
+    if not isinstance(entries, dict) or entries.get("cut") is not False:
+        return False
+    filled = entries.get("filled")
+    if not isinstance(filled, int) or isinstance(filled, bool) or filled != 0:
+        return False
+    targets = [facts, *([facts["point"]] if "point" in facts else [])]
+    return all(_opener(target) for target in targets)
+
+
+def _opener(target: Any) -> bool:
+    """An apply button: no structure of a send (a selector of the lease, a submit typed custom
+    element, a wrapper of a submit), the send of no form holding an entry a person fills, plain
+    names (`plain_name`) that say apply and nothing of NOT_OPEN_STEMS, FINISH_WORDS or
+    ONE_CLICK_WORDS; or, under the point, an element that submits nothing itself."""
+    if not isinstance(target, dict) or not isinstance(target.get("names"), list):
+        return False
+    if any(target.get(key) is not False for key in STRUCTURE_KEYS):
+        return False
+    if target.get("in_form") is not False:
+        entries = target.get("form_entries")
+        if target.get("in_form") is not True or not isinstance(entries, int):
+            return False
+        if isinstance(entries, bool) or entries != 0:
+            return False
+    names = [n for n in target["names"] if isinstance(n, str) and n.strip()]
+    if not _submits(target, "click"):
+        return True
+    if not names or len(names) > NAMES_MAX or not all(plain_name(n[:NAME_MAX]) for n in names):
+        return False
+    tokens = _glued(names)
+    if not _starts(tokens, OPEN_STEMS) or _starts(tokens, NOT_OPEN_STEMS):
+        return False
+    return not any(token in FINISH_WORDS or token in ONE_CLICK_WORDS for token in tokens)
 
 
 def _submits(facts: dict[str, Any], action: str) -> bool:

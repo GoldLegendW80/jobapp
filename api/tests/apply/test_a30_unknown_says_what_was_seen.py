@@ -47,7 +47,7 @@ from tests.identity.api_helpers import Api
 
 SAID, WAITED, MAY = send_doubt.SAID_NOT_SENT, send_doubt.WAITED_AT_WALL, send_doubt.MAY_HAVE_SENT
 APPLY_TO_WALL = {
-    OFFER: '- heading "Robotics Engineer, Example Robotics" [level=1]\n- button "Apply" [ref=e2]',
+    OFFER: '- heading "Applied AI Engineer, Example Robotics" [level=1]\n- button "Apply" [ref=e2]',
     WALL: '- heading "Create an account to apply" [level=1]\n'
     '- textbox "Email" [ref=e3]\n- textbox "Password" [ref=e4]\n'
     '- button "Create account" [ref=e5]',
@@ -149,7 +149,7 @@ def test_the_case_is_the_run_s_own_record(
 FORM = "https://careers.example.com/jobs/42/apply"
 SIGN_IN = "https://careers.example.com/jobs/42/sign-in"
 FORM_THEN_SIGN_IN = {
-    FORM: '- heading "Apply: Robotics Engineer" [level=1]\n'
+    FORM: '- heading "Apply: Applied AI Engineer" [level=1]\n'
     '- textbox "Email" [ref=e3]\n- radio "I may work in this country" [ref=e4]\n'
     '- button "Submit application" [ref=e7]',
     SIGN_IN: '- heading "Sign in to finish your application" [level=1]\n'
@@ -174,6 +174,9 @@ def before_the_wall(*acts: tuple[str, dict[str, Any]]) -> Any:
         for name, args in acts:
             await session.interact(name, args)
         await session.snapshot()
+        if session.role_refusal():
+            # A50: the aggregator's Apply led to the employer's form on another host.
+            session.role_check("Applied AI Engineer")
         await session.interact("browser_click", {"ref": "e7"})
         await session.ask_person("signin", "Sign in on careers.example.com, then give it back.")
         return applier.Ran(10, 2)
@@ -273,7 +276,7 @@ def test_a_form_sent_before_a_sign_in_page_is_refused_the_one_click(
 
 FILLED_BY_THE_SITE = {
     OFFER: APPLY_TO_WALL[OFFER],
-    FORM: '- heading "Apply: Robotics Engineer" [level=1]\n'
+    FORM: '- heading "Apply: Applied AI Engineer" [level=1]\n'
     '- textbox "Email" [ref=e3]: e2e-alex@example.org\n'
     '- button "Submit application" [ref=e7]',
     SIGN_IN: FORM_THEN_SIGN_IN[SIGN_IN],

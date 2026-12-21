@@ -32,16 +32,16 @@ VERIFY = "https://careers.example.com/jobs/42/verify"
 ALREADY = '- text "You applied to this posting already."'
 
 LINK_TO_NOWHERE = {
-    OFFER: '- heading "Robotics Engineer, Example Robotics" [level=1]\n'
+    OFFER: '- heading "Applied AI Engineer, Example Robotics" [level=1]\n'
     '- link "See the offer on the partner site" [ref=e1]',
-    ELSEWHERE: '- heading "Robotics Engineer" [level=1]\n'
+    ELSEWHERE: '- heading "Applied AI Engineer" [level=1]\n'
     '- paragraph: "This offer is shown here for information only."',
 }
 # A <button> with no type is a submit for browserd, inside a form or not (`detect._submits`).
-BUTTON = {OFFER: '- heading "Robotics Engineer, Example Robotics" [level=1]\n'
+BUTTON = {OFFER: '- heading "Applied AI Engineer, Example Robotics" [level=1]\n'
           '- button "Apply" [ref=e2]'}  # fmt: skip
 ACCOUNT_WALL = {
-    POSTING: '- heading "Robotics Engineer" [level=1]\n- link "Apply" [ref=e1]',
+    POSTING: '- heading "Applied AI Engineer" [level=1]\n- link "Apply" [ref=e1]',
     WALL: '- heading "Create an account to apply" [level=1]\n'
     '- textbox "Email" [ref=e3]\n- textbox "Password" [ref=e4]\n'
     '- button "Create account" [ref=e5]',

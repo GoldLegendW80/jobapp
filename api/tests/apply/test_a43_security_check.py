@@ -17,7 +17,8 @@ RULE = (
     "Turnstile), click that checkbox once, wait a few seconds with browser_wait_for, and read "
     "the page again with browser_snapshot. Click it only once per page, never click an image, "
     "puzzle or audio captcha (reCAPTCHA, hCaptcha), and never solve a check by code. When the "
-    "checkbox does not clear, or another captcha stops you, ask the person with kind captcha."
+    "checkbox does not clear, or another captcha stops you, look first for the employer's own "
+    "form as below; ask the person with kind captcha only when there is none."
 )
 
 

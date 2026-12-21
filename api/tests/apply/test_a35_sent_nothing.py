@@ -12,6 +12,7 @@ shares with browserd (A34's table, row 14), compared on every character."""
 
 from __future__ import annotations
 
+import json
 import sys
 import uuid
 from pathlib import Path
@@ -147,7 +148,9 @@ def test_anything_else_after_the_arm_stays_maybe_sent(
     if case == "no_report":
 
         async def cut(session: applier.ApplySession, message: str) -> applier.Ran:
-            await session.navigate(OFFER)
+            # The posting's own address (the board opens OFFER whatever it is given): a page of
+            # another site the agent opens itself would need its role checked first (A50).
+            await session.navigate(json.loads(message)["posting"]["url"])
             await session.snapshot()
             await session.interact("browser_click", {"ref": "e2"})
             return applier.Ran(10, 2, stopped="time_limit")

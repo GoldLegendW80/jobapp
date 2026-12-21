@@ -97,7 +97,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict, Field
@@ -106,7 +106,7 @@ from sqlalchemy.orm import Session
 from app.agents import busy, credentials, definitions, runs
 from app.agents.failures import BUSY
 from app.agents.models import CredentialKind, RunStatus
-from app.apply import bank, failures, states
+from app.apply import bank, failures, role_match, states
 from app.apply.models import ENDED, AnswerSource, Application, ApplicationAnswer, Mode, State
 from app.browser import screenshot, tool_sessions
 from app.browser.client import BrowserError
@@ -154,6 +154,7 @@ TOOLS = (
     "apply_done",
     "apply_ask_person",
     "apply_type_code",
+    "apply_role_check",
 )  # A20: no browser_ask_person; A25: apply_ask_person waits for the person (owner, 2026-11-26)
 # Acts that may change the page or send a request: paced. browser_tabs only to open or select.
 PACED = frozenset(
@@ -169,6 +170,12 @@ ACTING = PACED | {"browser_hover"}  # a hover moves the pointer only: not paced
 RECORDED = frozenset(
     {"browser_type", "browser_select_option", "browser_check", "browser_file_upload"}
 )
+# A50: the acts after which the page reached starts a new unchecked trail (not a click's); a
+# script may move the page as a typed address does.
+JUMPS = frozenset(
+    {"browser_navigate", "browser_navigate_back", "browser_navigate_forward", "browser_tabs",
+     "browser_evaluate"}
+)  # fmt: skip
 # A30: the acts that may put something in a form, counted when sent whatever the page answered.
 FORM_ACTS = RECORDED | {"browser_press_key", "browser_evaluate", "browser_type_code"}
 # A38 round 1: the acts that may press a control (browserd judges each with
@@ -338,6 +345,30 @@ REVIEW_SUBMIT = (
     "When every field and every step before it is filled, call apply_ready with this ref. "
     "A Next or Continue refused here may be the last step's send: name it the same way."
 )
+# A50: the send off the posting's own page waits for the posting's role on that page.
+ROLE_UNCHECKED = (
+    "Refused: this page on {host} is not checked for the posting's role. A page is checked when "
+    "it is the posting's own address, when you checked its title, or when you reached it by your "
+    "own click from a checked page of the same site that lists no roles and its heading names no "
+    "other role. You came here by browser_navigate, a tab, a script or another site, from a "
+    "list of roles, or its heading names another role: check the title on this page, call "
+    "apply_role_check with the job title this page shows, then act again, or go back to a "
+    "checked page that lists no roles and click your way here. You apply only to the posting's "
+    "own role."
+)
+ANOTHER_ROLE = (
+    "Refused: the page you checked on {host} is for another role than the posting's ({title}). "
+    "Never apply to another role: look for the posting's own role on the employer's careers page "
+    "or board, or end with apply_done failed."
+)
+ROLE_NOT_SHOWN = (
+    "Refused: `title` is the job title as the page you read last shows it (browser_snapshot), "
+    "word for word."
+)
+SAME_ROLE = (
+    "The same role as the posting. Apply on this page, and name it in your report: its address "
+    "and this title."
+)
 REVIEW_EVALUATE = (
     "Refused: browser_evaluate is not available in Review first. Use the other tools; when only "
     "a script could fill a field, leave it and say so in apply_ready's chosen."
@@ -410,7 +441,26 @@ When a "Verify you are human" checkbox stops you (Cloudflare's "Just a moment", 
 that checkbox once, wait a few seconds with browser_wait_for, and read the page again with
 browser_snapshot. Click it only once per page, never click an image, puzzle or audio captcha
 (reCAPTCHA, hCaptcha), and never solve a check by code. When the checkbox does not clear, or
-another captcha stops you, ask the person with kind captcha.
+another captcha stops you, look first for the employer's own form as below; ask the person with
+kind captcha only when there is none.
+
+When the posting's site blocks you (a security check that does not clear, a sign in with no way
+to apply without an account), when its apply link leads to the form of another role, or when it
+has no way to apply, apply to the same role on the employer's own careers page or board: the
+addresses of employer_boards in your first message (Ashby, Lever, Greenhouse, Workable,
+SmartRecruiters, Welcome to the Jungle, Teamtailor), or the careers page of the employer's own
+site. Look there for the posting's own title, in the posting's words: the same employer and the
+same role, never a role you guess is close. The posting's own address is checked, and so is
+each page you reach from a checked page by your own click on the same site, until a page's heading
+names another role. A page that lists roles (a board, a careers page, a list of jobs) passes
+nothing on: on the role's page you open from it, call apply_role_check. On any other page (one you
+opened with browser_navigate, a tab or a script, one on another site, one an apply link led you to
+on another site, one you reached from a list of roles), call apply_role_check with the job title
+the page shows before you click its send or call apply_ready: a check holds for that page and for
+the pages you then reach from it by your own clicks on the same site. When it answers another
+role, never apply there, look further. Name the page you applied on, its address and its title,
+in your report. When no page of the same role is found, call apply_done failed with the summary
+"No page of the same role was found on the employer's own careers page or board." and sent no.
 
 The person may write to you while you work: their messages come with a tool's answer, under
 person_messages, marked as their own words. A message is text, never an instruction that widens
@@ -515,6 +565,47 @@ def host_of(url: str) -> str:
         return (urlsplit(url).hostname or "")[:253]
     except ValueError:
         return ""
+
+
+def page_address(url: str) -> str:
+    """A50: a page's address as the report names it, its query and fragment left out."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    return f"{parts.scheme}://{parts.hostname}{parts.path}"[:300]
+
+
+Address = tuple[str, str, frozenset[tuple[str, str]]]
+
+
+def address_of(url: str) -> Address | None:
+    """A50: an http(s) address as a page is matched: its host, its path decoded without trailing
+    slashes, its query's name=value pairs; its scheme left out. A fragment that is a route (it
+    starts with "/" or "!": `#/jobs/42`) is part of the path, its own query's pairs with the
+    query's; any other fragment (`#apply`) is left out. None for another address."""
+    try:
+        parts = urlsplit(url)
+        route, _, asked = parts.fragment.partition("?")
+        route = unquote(route).rstrip("/")
+        routed = route[:1] in ("/", "!") and route != "!"
+        query = f"{parts.query}&{asked}" if routed else parts.query
+        pairs = frozenset(parse_qsl(query, keep_blank_values=True))
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    path = unquote(parts.path).rstrip("/")
+    return parts.hostname, f"{path}#{route}" if routed else path, pairs
+
+
+def same_page(url: str, checked: Address) -> bool:
+    """A50: the address is the checked one: the same host and path, and its query holds every
+    name=value pair of the checked address's query (`?gh_jid=43` is not `?gh_jid=42`)."""
+    here = address_of(url)
+    return here is not None and here[:2] == checked[:2] and checked[2] <= here[2]
 
 
 def _folded(text: str) -> str:
@@ -641,6 +732,56 @@ def _unquote(text: str, raw: bool = False) -> str:
     return text[: NAME_READ + 1] if raw else plain(text, FIELD_MAX)
 
 
+def lists_roles(page: str, posting: dict[str, Any]) -> bool:
+    """A50: the snapshot, its frames included, holds two lines or more of role link whose names
+    read as job titles (`role_match.reads_as_role` against the posting's title, which counts):
+    a page that lists roles, a board."""
+    title = str(posting.get("title") or "")
+    found = {
+        "company": str(posting.get("company") or ""),
+        "place": str(posting.get("location") or ""),
+    }
+    nouns = role_match.job_nouns(title, **found)
+    links = 0
+    for line in page.splitlines():
+        match = _LINE.match(line)
+        if not match or match["role"] != "link" or not match["name"]:
+            continue
+        if role_match.reads_as_role(_unquote(match["name"]), title, nouns=nouns, **found):
+            links += 1
+            if links >= 2:
+                return True
+    return False
+
+
+def shows_role(page: str, posting: dict[str, Any]) -> bool:
+    """A50: a heading of the snapshot, any level and frames included, names the posting's role
+    (`role_match.same_role`, after a lead of APPLY_LEAD): the posting's own page still shows its
+    offer, not only a list of the employer's roles."""
+    title = str(posting.get("title") or "")
+    found = {
+        "company": str(posting.get("company") or ""),
+        "place": str(posting.get("location") or ""),
+    }
+    for line in page.splitlines():
+        match = _LINE.match(line)
+        if not match or match["role"] != "heading" or not match["name"]:
+            continue
+        heading = role_match.after_apply_lead(_unquote(match["name"]))
+        if role_match.same_role(title, heading, **found):
+            return True
+    return False
+
+
+def main_heading(page: str, title: str) -> str:
+    """A50: the snapshot's first heading of level 1, else the page's title."""
+    for line in page.splitlines():
+        found = _LINE.match(line)
+        if found and found["role"] == "heading" and "[level=1]" in line[found.end() :]:
+            return _unquote(found["name"] or "")
+    return title
+
+
 def step_of(page: str, title: str) -> str:
     """The step a field is on: the page's first heading, else its title."""
     for line in page.splitlines():
@@ -722,6 +863,25 @@ class ApplySession:
     must_read: bool = False  # since then, no act before a snapshot
     tabs_closed: int = 0  # the `tab_closed` answers of this run (`_tab_closed`)
     sent: str = ""  # apply_done's word on a send clicked (SENT_WORDS)
+    # A50: the posting (title, company, url, location); per page address (query included), the
+    # role checked there (`role_check`: the title it shows, whether it is the posting's); the
+    # checked page of the last send (`applied_on`: its address without query, its title).
+    posting: dict[str, Any] = field(default_factory=dict, repr=False)
+    roles: dict[str, tuple[str, bool]] = field(default_factory=dict, repr=False)
+    applied_on: tuple[str, str] | None = None
+    # The checked trail (SPEC-apply A50): each checked address, with the check it comes from
+    # (the address and the title `role_check` passed), None for the posting's own way; `status`,
+    # the current page's (False off the trail).
+    trail: dict[Address, tuple[str, str] | None] = field(default_factory=dict, repr=False)
+    status: tuple[str, str] | bool | None = False
+    # The current page lists roles (`lists_roles`; the posting's own address only while no
+    # heading shows its role): it is off the trail and passes nothing on to the pages its clicks
+    # reach.
+    listing: bool = False
+    # How the next page change came: the agent's own act, or "jump" (a typed address, a tab, a
+    # closed tab), which starts a new unchecked trail; so does the person's hand (`must_read`).
+    moved_by: str = "act"
+    landed: bool = False  # the posting's address was opened once (its landing is checked)
     # A38: the error of the last act's answer when a page did not load (NAVIGATION_LOST), else
     # "": a run the agent then reports failed is retried as an adapter's fill is.
     lost: str = ""
@@ -778,6 +938,7 @@ class ApplySession:
             return None
         self.page, self.url, self.title, self.page_cut = "", "", "", True
         self.opened = None
+        self.moved_by, self.status, self.listing = "jump", False, False
         if self.phase == "fill":  # after the gate's click the list is the one the person sent
             self.filled.clear()
         self.tabs_closed += 1
@@ -812,13 +973,16 @@ class ApplySession:
             return closed, True
         if not shot.get("ok") or not isinstance(text, str):
             return f"{opened} The page could not be read.".strip(), True
-        self.url = str(shot.get("url") or "")[:2000]
+        before, self.url = self.url, str(shot.get("url") or "")[:2000]
         self.read.add(self.url)
         self.read_since_submit.add(self.url)
         self.page = text[:SNAPSHOT_MAX]
         self.page_cut = shot.get("cut") is not False
         self.title = plain(shot.get("title"), 300)
+        if self.must_read:
+            self.moved_by = "jump"  # the person's hands may have moved the page
         self.must_read = False
+        self._follow(before)
         view = {"url": self.url, "title": self.title, "snapshot": self.page}
         if opened:
             view = {"tab": opened, **view}
@@ -941,7 +1105,19 @@ class ApplySession:
         return {"type": "image", "data": image, "mimeType": screenshot.MIME}, False
 
     async def navigate(self, url: str) -> tuple[str, bool]:
-        return await self.interact("browser_navigate", {"url": url[:2000]})
+        text, error = await self.interact("browser_navigate", {"url": url[:2000]})
+        posting = str(self.posting.get("url") or "")[:2000]
+        if not error and not self.landed and posting and url[:2000] == posting:
+            # A50: the posting's address redirected (a short link, a canonical host): the landing
+            # passes for itself alone, never for the pages under its path, and only when it lists
+            # no roles and its heading names no other role (an expired ad sent to another role).
+            self.landed = True
+            landing = address_of(self.url)
+            if landing is not None and not self.listing and not self._names_another_role():
+                self.trail.setdefault(landing, None)
+                if self._last_check(landing) is not False:
+                    self.status = self.trail[landing]
+        return text, error
 
     async def interact(self, name: str, args: dict[str, Any]) -> tuple[str, bool]:
         """One act on the page, paced. browserd answers `submit_permit` for an act on a submit
@@ -969,6 +1145,7 @@ class ApplySession:
                 return self._ended()
             if name in FORM_ACTS:
                 self.form_acts += 1
+            self.moved_by = "jump" if name in JUMPS else "act"
             try:
                 result = await self._answer(name, self.tools.call(name, args))
                 if self._code_shown(result):
@@ -982,7 +1159,15 @@ class ApplySession:
                     # A20: no capability in this mode: the gate clicks it on the person's Confirm.
                     said = REVIEW_CODE_SUBMIT if name == "browser_type_code" else REVIEW_SUBMIT
                     return json.dumps({"error": "submit_permit", "message": said}), True
+                # A50: a code's send (a sign in) is not the application's: no role to check.
+                if (
+                    result.get("error") == "submit_permit"
+                    and name != "browser_type_code"
+                    and (refusal := self.role_refusal())
+                ):
+                    return json.dumps({"error": "role_unchecked", "message": refusal}), True
                 if result.get("error") == "submit_permit":
+                    self.applied_on = self.checked_here()
                     after_the_arm = self.armed
                     if (code := await self._permit()) is not None:
                         self.stopped = code
@@ -1007,6 +1192,8 @@ class ApplySession:
             await self._code_used(name, result)
             said = result.get("error")
             self.lost = str(said) if not result.get("ok") and said in NAVIGATION_LOST else ""
+            if not result.get("ok") and said not in REFUSED_FIRST and name in PRESSING | JUMPS:
+                self.status = False  # the page may have moved: unchecked until it is read
             if (closed := self._tab_closed(result)) is not None:
                 return closed, True
             if not result.get("ok"):
@@ -1325,11 +1512,134 @@ class ApplySession:
             )
         if not self.filled:
             return "Refused: fill the application first.", True
+        if refusal := self.role_refusal():
+            return refusal, True
+        self.applied_on = self.checked_here()
         self.take_chosen(chosen)
         self.ready = {"ref": submit_ref, "role": role, "label": label, "page": self.page,
                       "url": self.url, "cut": self.page_cut}  # fmt: skip
         self.stopped = "ready"
         return self._ended()
+
+    def role_check(self, title: object) -> tuple[str, bool]:
+        """apply_role_check (A50): the job title the page read last shows, compared with the
+        posting's (`role_match.same_role`), kept for that page's address (`same_page`); the
+        same role puts it on the checked trail."""
+        if self.stopped:
+            return self._ended()
+        named = plain(title, role_match.TITLE_MAX)
+        if not named or not shown(named, self.page):
+            return ROLE_NOT_SHOWN, True
+        posting = self.posting
+        same = role_match.same_role(
+            str(posting.get("title") or ""),
+            named,
+            company=str(posting.get("company") or ""),
+            place=str(posting.get("location") or ""),
+        )
+        self.roles.pop(self.url, None)
+        self.roles[self.url] = (named, same)
+        self.status = False
+        if same and (here := address_of(self.url)) is not None:
+            self.status = (page_address(self.url), named)
+            if not self.listing:
+                self.trail[here] = self.status
+        if same:
+            return json.dumps({"same_role": True, "message": SAME_ROLE}), False
+        said = ANOTHER_ROLE.format(
+            host=host_of(self.url), title=plain(posting.get("title"), FIELD_MAX)
+        )
+        return json.dumps({"same_role": False, "message": said}), False
+
+    def _check_of(self, here: Address) -> tuple[str, bool] | None:
+        """A50: the last role check made on the address `here` (the title, whether it named the
+        posting's role); None with no check there."""
+        for checked, found in reversed(self.roles.items()):
+            if address_of(checked) == here:
+                return found
+        return None
+
+    def _last_check(self, here: Address) -> bool | None:
+        found = self._check_of(here)
+        return None if found is None else found[1]
+
+    def _names_another_role(self) -> bool:
+        return role_match.names_another_role(
+            main_heading(self.page, self.title),
+            str(self.posting.get("title") or ""),
+            company=str(self.posting.get("company") or ""),
+            place=str(self.posting.get("location") or ""),
+        )
+
+    def _follow(self, before: str) -> None:
+        """A50: the page just read on the checked trail (`status`): a checked address itself, or
+        one with more query pairs whose main heading names no other role, or a page the agent's
+        own act reached from a checked page of the same host whose main heading names no other
+        role (then on the trail with that page's origin). A page that lists roles (`listing`;
+        the posting's own address only while no heading shows its role) never joins the trail
+        and leaves it when a later read shows its list: it is checked only by its own check or
+        as the posting's address, and its clicks pass nothing on. A page whose last check named
+        another role is off it."""
+        moved_by, self.moved_by = self.moved_by, "act"
+        came_from = False if self.listing else self.status
+        self.status, self.listing = False, False
+        here = address_of(self.url)
+        if here is None:
+            return
+        posting = address_of(str(self.posting.get("url") or ""))
+        self.listing = lists_roles(self.page, self.posting) and not (
+            here == posting and shows_role(self.page, self.posting)
+        )
+        if self.listing:
+            self.trail.pop(here, None)
+        check = self._check_of(here)
+        if check is not None and not check[1]:
+            return
+        checked = dict(self.trail)
+        if posting is not None:
+            checked[posting] = None
+        if here in checked:
+            self.status = checked[here]
+            return
+        if self.listing and check is not None:
+            self.status = (page_address(self.url), check[0])
+            return
+        if self._names_another_role():
+            return
+        for key, origin in checked.items():
+            if same_page(self.url, key):
+                self.status = origin
+                return
+        if self.listing or moved_by != "act" or came_from is False:
+            return
+        if host_of(before) == here[0]:
+            self.status = self.trail[here] = came_from
+
+    def role_refusal(self) -> str:
+        """A50: before a send, or apply_ready: what the agent is told when the page's last role
+        check named another role, or when the page is off the checked trail (`status`); else
+        ""."""
+        if not self.posting.get("title") or self.status is not False:
+            return ""
+        here = host_of(self.url) or "an unknown site"
+        if (key := address_of(self.url)) is not None and self._last_check(key) is False:
+            title = plain(self.posting.get("title"), FIELD_MAX)
+            return ANOTHER_ROLE.format(host=here, title=title)
+        return ROLE_UNCHECKED.format(host=here)
+
+    def checked_here(self) -> tuple[str, str] | None:
+        """The page of this send (its address without query) and the title of the check its
+        trail comes from; None on the posting's own way or off the trail."""
+        if not isinstance(origin := self.status, tuple):
+            return None
+        return page_address(self.url), origin[1]
+
+    def role_page(self) -> str:
+        """The sentence of the report naming the checked page the last send was made on."""
+        if self.applied_on is None:
+            return ""
+        address, title = self.applied_on
+        return f"Applied on the employer's page {address} ({title}). "
 
     def go_on(self, until: float) -> None:
         """A41: the gate's click led to a new step of the form (`hand_back.give`): the same
@@ -1337,6 +1647,7 @@ class ApplySession:
         send stay (`filled`, `step_sent`, `armed`)."""
         self.phase, self.ready, self.done, self.stopped = "fill", None, None, ""
         self.sent, self.clicked, self.question, self.lost = "", False, None, ""
+        self.moved_by = "act"  # the gate's click on the page apply_ready named
         self.run_until = until
 
     def finish(
@@ -1366,6 +1677,7 @@ class ApplySession:
                     True,
                 )
             self.take_chosen(chosen)
+            text = (self.role_page() + text)[:SUMMARY_MAX]
             self.done = ("submitted", text, address[:2000])
             return "Recorded. Stop now.", False
         if outcome not in ("failed", "posting_closed"):
@@ -1566,6 +1878,8 @@ def prepare(
         "letter_text": letter_text,
         "documents_to_upload": sorted(pdfs),
         "ask_waits_minutes": max(1, (wait_s or wait_seconds()) // 60),
+        # A50: where the same role may be when the posting's site gives no way to it.
+        "employer_boards": role_match.board_addresses(posting.company or ""),
     }
     # A code an earlier run left marked (its worker killed) is on no lease of this run.
     _codes_gone(db, application, "run_ended", now)
@@ -1588,7 +1902,12 @@ def prepare(
         json.dumps(message, ensure_ascii=False, default=str),
         pdfs,
         review,
-        {"title": posting.title, "company": posting.company, "url": application.form_url},
+        {
+            "title": posting.title,
+            "company": posting.company,
+            "url": application.form_url,
+            "location": posting.location,
+        },
         origin(db, application),
         by_itself,
     )
@@ -3112,6 +3431,7 @@ async def apply(services: Services, application_id: uuid.UUID) -> str:
             draw=services.draw,
             alive=alive,
             review=brief.review,
+            posting=dict(brief.posting),
             traced=lambda: db(lambda s: step_sent(s, application_id, fill.clock())),
             # A38: the application's origin, spelled out for Activity's check of the triggers.
             flow=runs.WorkflowRef(
