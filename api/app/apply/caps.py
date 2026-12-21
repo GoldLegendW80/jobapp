@@ -63,7 +63,7 @@ import json
 import unicodedata
 import uuid
 import zoneinfo
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from typing import Any
@@ -525,6 +525,37 @@ def check(db: Session, application: Application, now: datetime) -> str | None:
     if sum(o.at >= today for o in others) >= values.safety_ceiling:
         return "safety_ceiling"
     return None
+
+
+def role_free_at(
+    db: Session,
+    user_id: uuid.UUID,
+    company: str,
+    title: str,
+    sites: Iterable[tuple[str, str]],
+    now: datetime,
+) -> datetime | None:
+    """The first moment `check` lets the role `title` at `company` pass the person's
+    `same_role_days` cool down (`company_cap_role`), read from the caps as a decision at `now`
+    reads them; None when no cool down holds at `now`. `sites`: each (ats, form_url) the company
+    is read with, any of them matching a cap names it (A49, `score_start`)."""
+    named = [(cap, cap_names(cap)) for cap in caps_of(db, user_id) if cap.same_role_days]
+    names = [company_names(company, ats, url) for ats, url in sites]
+    caps = [(cap, capped) for cap, capped in named if any(same_company(capped, n) for n in names)]
+    if not caps:
+        return None
+    longest = max(cap.same_role_days or 0 for cap, _ in caps)
+    others = counted(db, user_id, now, now - timedelta(days=longest + 2), deciding=True)
+    role = guardrails.title_key(title)
+    # `check` still refuses a click exactly `same_role_days` days ago: free a moment after.
+    free = [
+        o.at + timedelta(days=cap.same_role_days or 0, microseconds=1)
+        for cap, capped in caps
+        for o in others
+        if o.role == role and same_company(capped, o.names)
+    ]
+    found = max(free, default=None)
+    return found if found is not None and found > now else None
 
 
 # --- the caps the person edits -------------------------------------------------------------------

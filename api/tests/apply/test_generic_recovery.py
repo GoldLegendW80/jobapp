@@ -287,7 +287,10 @@ def test_frame_review_handover_is_persisted_under_the_existing_finish_lock(
         run.full_auto.service, "_event", lambda *args, **kwargs: events.append(kwargs)
     )
     empty = SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: []))
-    db = SimpleNamespace(execute=lambda *args: empty, add_all=lambda *args: None)
+    # `scalar`: no `score_started` event, so a Full auto item is a Like's (A49).
+    db = SimpleNamespace(
+        execute=lambda *args: empty, add_all=lambda *args: None, scalar=lambda *args: None
+    )
     result = run.Result(
         state,
         needs="field_left" if state is State.needs_person else None,

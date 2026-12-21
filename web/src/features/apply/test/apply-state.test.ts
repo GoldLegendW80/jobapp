@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { formatDateTime } from "@/lib/format";
 import { fakeAnswer, fakeApplication, leftAnswer } from "@/test/apply";
 
 import { cancelKindOf } from "../helpers/apply-section-rules";
@@ -177,6 +178,106 @@ describe("phaseOf and what each phase reads", () => {
     expect(statusLine({ ...fakeApplication("needs_person"), needs })).toContain(
       sentence,
     );
+  });
+});
+
+describe("an application by itself that ended failed (A49)", () => {
+  const CODES = [
+    "session_lost",
+    "busy",
+    "check_busy",
+    "agent_failed",
+    "needs_person",
+    "signin",
+    "captcha",
+    "captcha_seen",
+    "email_code",
+    "forbidden",
+    "required_left",
+    "fields_left",
+    "payment_requested",
+    "submit_not_designated",
+    "agent_designated",
+    "unsupported_source",
+    "review_only_site",
+    "company_site_unverified",
+    "model_check_flagged",
+    "model_check_failed",
+    "model_check_not_run",
+    "authorisation_used",
+    "authorisation_invalid",
+    "authorisation_expired",
+    "stale",
+    "documents_changed",
+    "documents_review",
+    "score_below",
+    "score_apply_off",
+    "outside_criteria",
+    "work_permit",
+    "never_apply_text",
+    "company_cap",
+    "full_auto_company",
+    "safety_ceiling",
+    "linkedin_daily",
+    "company_cap_role",
+    "paused_by_you",
+    "paused",
+    "submit_disabled",
+    "no_capability",
+  ];
+
+  it.each(CODES)("says why for %s, with no dash", (code) => {
+    const line = statusLine(fakeApplication("failed", { error_code: code }));
+    expect(line).toMatch(/^The last attempt failed: .+\. Nothing was sent\.$/);
+    expect(line).not.toMatch(SEPARATOR);
+  });
+
+  it("promises nothing when the api says nothing starts it again", () => {
+    // A One click Apply run stopped by the administrator's pause: nobody starts it again.
+    expect(
+      statusLine(
+        fakeApplication("failed", {
+          mode: "direct",
+          error_code: "paused",
+          starts_again_at: null,
+        }),
+      ),
+    ).toBe(
+      "The last attempt failed: the administrator paused submissions. Nothing was sent.",
+    );
+    expect(
+      statusLine(fakeApplication("failed", { error_code: "safety_ceiling" })),
+    ).toBe(
+      "The last attempt failed: today's safety ceiling of submissions was reached. Nothing was sent.",
+    );
+  });
+
+  it("says when the app tries again only when the api sends starts_again_at", () => {
+    const at = "2026-12-21T09:30:00Z";
+    expect(
+      statusLine(
+        fakeApplication("failed", {
+          mode: "full_auto",
+          error_code: "safety_ceiling",
+          starts_again_at: at,
+        }),
+      ),
+    ).toBe(
+      `The last attempt failed: today's safety ceiling of submissions was reached. Nothing was sent. The app tries again by itself from ${formatDateTime(at)}.`,
+    );
+    for (const code of ["paused_by_you", "paused", "submit_disabled"]) {
+      const line = statusLine(
+        fakeApplication("failed", {
+          mode: "full_auto",
+          error_code: code,
+          starts_again_at: at,
+        }),
+      );
+      expect(line).toMatch(
+        / Nothing was sent\. The app tries again by itself when the pause is lifted\.$/,
+      );
+      expect(line).not.toMatch(SEPARATOR);
+    }
   });
 });
 

@@ -658,6 +658,67 @@ combined score at or above the person's threshold is the approval, as a Like is 
   setting is turned on, or when the threshold is lowered, start from the next apply tick; 5
   starts a tick.
 
+## A49: apply by itself never waits on the person (issue #1027)
+
+Owner, 2026-12-20: "concentre toi sur la postulation automatique, fais la marcher 100% du temps".
+Branch `apply/A49-score-start-never-waits`. A50 (#1028) is the agent's way to the right form; this
+task is the flow around an item a combined score started (`full_auto.by_score`).
+
+- Done: closed first. `score_start.tick` runs the posting's liveness check (`check`, the worker's
+  `liveness_check.ensure`, as the Apply button's) before `start_one`; a posting it closed is
+  refused `posting_closed` under the locks, before any document is asked, and takes no start of
+  the tick (`CHECKS_MAX` checks a tick); a check that cannot tell, or fails, lets the start go on.
+- Done: the apply tick's 60 s. The worker runs `score_start.tick` last in `apply_tick`, after the
+  fills, submits and Full auto decisions are queued, and not at all while submissions are stopped
+  (the setting off, the administrator's pause: the person stays due). Its checks have
+  `score_start.BUDGET_S` (30 s) on an injected monotonic clock: each check's wait is bound by the
+  time left, none begins and no start follows a check once it is spent, and the person stays due
+  for the next tick.
+- Done: nobody is asked (`by_itself.py`). The apply agent's first message says
+  `apply_by_itself`; `apply_ask_person` answers NOBODY_ASKED; the prompt's own part
+  (`applier.BY_ITSELF_PROMPT`, kept apart from PROMPT, which A50 changes) says to end `failed`
+  with one plain sentence where only the person could go on. `full_auto.hand_over` hands such an
+  item to `by_itself.hand_over`: never the review queue nor `needs_person`, `failed` with the code
+  (an e-mail application aside, hard rule 3).
+- Done: the send not named. The agent's run that filled the form and ended with no `apply_ready`,
+  nothing that may have sent it and no stop is asked once more in the same session
+  (`name_the_send`, event `by_itself_name_send`); the adapters' `submit_not_designated`, and a
+  site Full auto does not fill (`unsupported_source`), go once to the apply agent (A32's take
+  over, the adapters' rows dropped).
+- Done: a flagged check. `model_check_flagged` on the agent's item moves it back to `filling`
+  (event `by_itself_correct`, 2 rounds at most); its held session gives the flagged answers to the
+  agent (`correct_answers`), whose new `apply_ready` is checked and decided again
+  (`by_itself.decides_again`); still flagged, `failed`; nothing flagged is sent.
+- Done: retries. `score_start.eligible` and `start_one` start again a posting whose every
+  application was a score's that ended `failed` for a passing cause (`by_itself.PASSING`), 3
+  retries at most; the `apply_score_starts` row names the new application.
+- Done: refusals that clear with time (orchestrator, 2026-12-20, owner may change).
+  `by_itself.WAITING` (`safety_ceiling`, `linkedin_daily`, `company_cap_role`, `paused_by_you`,
+  the administrator's `paused`, `submit_disabled`) start again too. Such an end marks the person
+  due whatever ended it (`by_itself.woken`, from `run._end`). A cap of the day (`by_itself.DAILY`)
+  starts again from a day after its end (the person stays due meanwhile), a pause's
+  (`by_itself.PAUSES`) at the first tick once it is lifted (`start_one` and the tick skip a
+  paused person, the worker skips the starts while submissions are stopped), these
+  `by_itself.WAITS_MAX` (7) times, a count apart from the 3 retries so a long pause never eats
+  them. The person's cool down on a role at a company (`by_itself.COOL_DOWN`,
+  `company_cap_role`) waits for its own end, read from the caps at each look
+  (`caps.role_free_at`, `score_start.cool_down_end`), uncounted; `score_start._refusal` refuses
+  it before anything is spent while it holds, and the person stays due. A start again finds the
+  posting `cv_ready` or `staged` (`score_start.AGAIN`), where its own earlier item left it. The
+  new item meets the same guard again at its decision (`caps.check`, `full_auto`, the gate).
+- Done: what the page says. `FAILURES` (apply-state.ts) says only the cause of each code; the
+  api sends `starts_again_at` (`score_start.starts_again_at`: the posting's last application, a
+  score's item ended for a WAITING code with its starts left, the setting on and the posting
+  open at or above the threshold), and only then the page adds "The app tries again by itself"
+  with the time, or "when the pause is lifted".
+- Done: a fail closed read of the apply agent's capability, or a stop code it does not know,
+  ends `no_capability` (`applier.NO_CAPABILITY`), outside WAITING and PASSING.
+- Tests: tests/apply/test_a49_by_itself.py; tests/apply/test_a48_score_start.py (a refusal at the
+  decision ends the item instead of the queue).
+- Planner defaults the owner may change: 3 retries after the first start; 20 liveness checks a
+  tick, within 30 s; a retry waits for the next wake; 7 starts again after a refusal that clears
+  with time, a day after a cap of the day; a cool down's start again at its own end, uncounted.
+
 ## A50: the apply agent opens landing pages and finds the employer's own form (issue #1028)
 
 Evidence, production, 14 to 20 December, from Apply by itself (A48): a job board's posting page
