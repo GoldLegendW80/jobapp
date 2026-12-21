@@ -34,6 +34,8 @@ export const applicationSchema = z.object({
   offers_assistant: z.boolean().optional(),
   // Agents A15: a queued application whose credential waits for its usage limit's reset.
   resumes_at: z.string().nullable().optional(),
+  // A49: when Apply by itself starts this failed item's posting again; null when it will not.
+  starts_again_at: z.string().nullable().optional(),
 });
 export type Application = z.infer<typeof applicationSchema>;
 

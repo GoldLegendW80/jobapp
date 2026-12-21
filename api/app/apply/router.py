@@ -130,6 +130,9 @@ class ApplicationOut(BaseModel):
     # Agents A15: a queued application whose person's credential waits for the reset of its
     # Claude session or spend limit starts again then (`resumes_at`, limits.held_until).
     resumes_at: datetime | None = None
+    # A49: "Apply by itself" starts this failed item's posting again then (a pause's: once it is
+    # lifted); None when nothing will (`score_start.starts_again_at`).
+    starts_again_at: datetime | None = None
 
 
 class QuestionOut(BaseModel):
@@ -331,6 +334,7 @@ def start_application(
 
 @router.get("/api/applications", response_model=ApplicationList)
 def list_applications(
+    request: Request,
     user: CurrentUser,
     db: Db,
     posting_id: uuid.UUID | None = None,
@@ -338,7 +342,15 @@ def list_applications(
 ) -> ApplicationList:
     """The caller's applications, newest first, optionally of one posting."""
     found = service.list_applications(db, user.id, posting_id, limit)
-    return ApplicationList(items=[ApplicationOut.model_validate(a) for a in found])
+    now = deps.clock(request)
+    return ApplicationList(
+        items=[
+            ApplicationOut.model_validate(a).model_copy(
+                update={"starts_again_at": score_start.starts_again_at(db, a, now)}
+            )
+            for a in found
+        ]
+    )
 
 
 @router.get("/api/applications/{application_id}", response_model=ApplicationDetail, responses=_404)
@@ -353,7 +365,11 @@ def read_application(
     held = application.state is State.held
     doubt = send_doubt.doubt_of(db, application)
     return ApplicationDetail(
-        **{**_out(application), "resumes_at": resumes_at(db, application, deps.clock(request))},
+        **{
+            **_out(application),
+            "resumes_at": resumes_at(db, application, deps.clock(request)),
+            "starts_again_at": score_start.starts_again_at(db, application, deps.clock(request)),
+        },
         events=[EventOut.model_validate(e) for e in timeline],
         question=_question(db, application),
         chat=[ChatOut.model_validate(line) for line in _chat(db, application)],
