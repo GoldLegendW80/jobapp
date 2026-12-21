@@ -818,8 +818,10 @@ class ApplySession:
     roles: dict[str, tuple[str, bool]] = field(default_factory=dict, repr=False)
     applied_on: tuple[str, str] | None = None
     # The checked trail (SPEC-apply A50): each checked address, with the check it comes from
-    # (the address and the title `role_check` passed), None for the posting's own way.
+    # (the address and the title `role_check` passed), None for the posting's own way; `status`,
+    # the current page's (False off the trail).
     trail: dict[Address, tuple[str, str] | None] = field(default_factory=dict, repr=False)
+    status: tuple[str, str] | bool | None = False
     # How the next page change came: the agent's own act, or "jump" (a typed address, a tab, a
     # closed tab), which starts a new unchecked trail; so does the person's hand (`must_read`).
     moved_by: str = "act"
@@ -880,7 +882,7 @@ class ApplySession:
             return None
         self.page, self.url, self.title, self.page_cut = "", "", "", True
         self.opened = None
-        self.moved_by = "jump"
+        self.moved_by, self.status = "jump", False
         if self.phase == "fill":  # after the gate's click the list is the one the person sent
             self.filled.clear()
         self.tabs_closed += 1
@@ -1055,6 +1057,8 @@ class ApplySession:
             self.landed = True
             if (landing := address_of(self.url)) is not None:
                 self.trail.setdefault(landing, None)
+                if self._last_check(landing) is not False:
+                    self.status = self.trail[landing]
         return text, error
 
     async def interact(self, name: str, args: dict[str, Any]) -> tuple[str, bool]:
@@ -1475,8 +1479,9 @@ class ApplySession:
         )
         self.roles.pop(self.url, None)
         self.roles[self.url] = (named, same)
+        self.status = False
         if same and (here := address_of(self.url)) is not None:
-            self.trail[here] = (page_address(self.url), named)
+            self.status = self.trail[here] = (page_address(self.url), named)
         if same:
             return json.dumps({"same_role": True, "message": SAME_ROLE}), False
         said = ANOTHER_ROLE.format(
@@ -1484,55 +1489,53 @@ class ApplySession:
         )
         return json.dumps({"same_role": False, "message": said}), False
 
-    def _last_check(self, url: str) -> bool | None:
-        """A50: whether the last role check made on the page at `url` named the posting's role;
+    def _last_check(self, here: Address) -> bool | None:
+        """A50: whether the last role check made on the address `here` named the posting's role;
         None with no check there."""
         for checked, (_, same) in reversed(self.roles.items()):
-            if (key := address_of(checked)) is not None and same_page(url, key):
+            if address_of(checked) == here:
                 return same
         return None
 
-    def _check(self, url: str) -> tuple[str, str] | bool | None:
-        """A50: the page at `url` on the checked trail: the check its entry comes from (None on
-        the posting's own way); False when it is off the trail or its last check named another
-        role."""
-        if self._last_check(url) is False:
-            return False
-        posting = address_of(str(self.posting.get("url") or ""))
-        if posting is not None and same_page(url, posting):
-            return None
-        for key, origin in self.trail.items():
-            if same_page(url, key):
-                return origin
-        return False
-
     def _follow(self, before: str) -> None:
-        """A50: a page the agent reached by its own act from a checked page of the same host is
-        checked too, with that page's origin, unless its main heading names another role."""
+        """A50: the page just read on the checked trail (`status`): a checked address itself, or
+        one with more query pairs whose main heading names no other role, or a page the agent's
+        own act reached from a checked page of the same host whose main heading names no other
+        role (then on the trail with that page's origin). A page whose last check named another
+        role is off it."""
         moved_by, self.moved_by = self.moved_by, "act"
+        came_from, self.status = self.status, False
         here = address_of(self.url)
-        if moved_by != "act" or here is None or self.url == before or host_of(before) != here[0]:
+        if here is None or self._last_check(here) is False:
             return
-        if (origin := self._check(before)) is False or self._check(self.url) is not False:
+        checked = dict(self.trail)
+        if (posting := address_of(str(self.posting.get("url") or ""))) is not None:
+            checked[posting] = None
+        if here in checked:
+            self.status = checked[here]
             return
-        posting = self.posting
         if role_match.names_another_role(
             main_heading(self.page, self.title),
-            str(posting.get("title") or ""),
-            company=str(posting.get("company") or ""),
-            place=str(posting.get("location") or ""),
+            str(self.posting.get("title") or ""),
+            company=str(self.posting.get("company") or ""),
+            place=str(self.posting.get("location") or ""),
         ):
             return
-        self.trail.setdefault(here, origin)
+        for key, origin in checked.items():
+            if same_page(self.url, key):
+                self.status = origin
+                return
+        if moved_by == "act" and came_from is not False and host_of(before) == here[0]:
+            self.status = self.trail[here] = came_from
 
     def role_refusal(self) -> str:
         """A50: before a send, or apply_ready: what the agent is told when the page's last role
-        check named another role, or when the page is off the checked trail (`_check`); else
+        check named another role, or when the page is off the checked trail (`status`); else
         ""."""
-        if not self.posting.get("title") or self._check(self.url) is not False:
+        if not self.posting.get("title") or self.status is not False:
             return ""
         here = host_of(self.url) or "an unknown site"
-        if self._last_check(self.url) is False:
+        if (key := address_of(self.url)) is not None and self._last_check(key) is False:
             title = plain(self.posting.get("title"), FIELD_MAX)
             return ANOTHER_ROLE.format(host=here, title=title)
         return ROLE_UNCHECKED.format(host=here)
@@ -1540,8 +1543,7 @@ class ApplySession:
     def checked_here(self) -> tuple[str, str] | None:
         """The page of this send (its address without query) and the title of the check its
         trail comes from; None on the posting's own way or off the trail."""
-        origin = self._check(self.url)
-        if origin is False or origin is None:
+        if not isinstance(origin := self.status, tuple):
             return None
         return page_address(self.url), origin[1]
 

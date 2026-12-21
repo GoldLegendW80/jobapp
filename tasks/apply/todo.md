@@ -759,20 +759,37 @@ employer's own form".
   `role_unchecked`, a sign in's or an account's form aside (`applier.sign_in_page`). The opener's
   watch counts a request to the page's own site only with a form's or a JSON body, a beacon or a
   ping aside (`sends.carries_form`). Tests: test_a50_employer_form.py, test_a50_opens_form.py.
+- Done, review round 3 (the orchestrator's decision, replacing round 2's posting's way and fill
+  hold): the checked trail. Checked pages: the posting's exact address, the exact address its first
+  navigation landed on (for itself alone), a page whose title `apply_role_check` found the
+  posting's, and a page the agent's own act reached from a checked page of the same host whose main
+  heading (h1, else the document's title) names no other role (`role_match.names_another_role`: a
+  job's noun of `JOB_NOUNS` or the last word of the posting's role, and `same_role` refuses it).
+  Exact: the same host and path, the page's query holding every name=value pair of the checked
+  one's (`applier.same_page`); with more pairs, only when its heading names no other role (a
+  board's check passes no other `gh_jid`). A typed address, a back or forward, a tab, the person's
+  hands or a click off the host start an unchecked trail (`ApplySession.moved_by`, `JUMPS`). Only
+  the send and `apply_ready` wait (`role_unchecked`); `sign_in_page` and the fill hold are gone.
+  The opener's watch counts a plain text and an untyped body (`sends.carries_form`). Tests:
+  test_a50_employer_form.py (the closed posting's redirect to the board, `?gh_jid=43`, the wizard
+  of the posting's site in both modes, a similar job, the jumps), test_a50_opens_form.py;
+  test_a19_applier.py applies again unchanged.
 - Declared open points: a value only in a hidden input, a field in a frame, a select, a box or a
   radio alone do not count as filled; a site that sends in one click under a plain "Apply" by a
   script to another site than the page's, or after the click's page settled, is not seen (to its
-  own site it is a possible send). A title the employer writes in other words or another
-  language, or with a team or a level the listing left out, or a place glued to the role with no
-  separator, is refused (the run fails, never another role); a form whose steps change its address
-  needs a check on each step, unless they stay under the posting's own address. "Remote Data
-  Engineer" is refused for "Data Engineer" (a mode word ahead of the role is a role word). On the
-  review lease, a click that chooses (a radio by browser_click) is not held before the check, and a
-  sign in's form exemption lets a profile's e-mail or name reach an account's form of an unchecked
-  role (no application is sent there: `apply_ready` stays held). The opener's watch does not count a
-  send to the page's own site in a body of another type (text/plain, a blob). Toward a pass: a part of the page's title that is a whole part of
-  the posting's place or the employer's whole name though it reads as a level ("Data Engineer,
-  Lead" for the employer "Lead"). The page's own content changing under one address (a list
-  opening a role's form in a dialog) keeps its check. An employer whose board's name differs from
-  its own has no board address (the agent finds it from the employer's site). FACTS_JS reads
-  5,000 elements at most, then refuses: unchanged, to be measured on a large board in production.
+  own site it is a possible send). A title the employer writes in other words or another language,
+  or with a team or a level the listing left out, or a place glued to the role with no separator,
+  is refused (the run fails, never another role). A heading that names the posting's role with
+  other words ("Apply for Data Engineer") ends the trail: the agent checks the title the page
+  shows. A heading of another role with no job's noun nor the posting's last role word ("Growth
+  Hacker" for "Data Engineer") keeps it; so does a role shown only in the page's body. On the
+  review lease, a wizard's Next on an unchecked page is not held (only the send the gate makes and
+  `apply_ready` are). "Remote Data Engineer" is refused for "Data Engineer" (a mode word ahead of
+  the role is a role word). The opener's watch does not count a send to the page's own site in a
+  body of another declared type (application/octet-stream, an image). Toward a pass: a part of the
+  page's title that is a whole part of the posting's place or the employer's whole name though it
+  reads as a level ("Data Engineer, Lead" for the employer "Lead"). The page's own content changing
+  under one address (a list opening a role's form in a dialog) keeps its check. An employer whose
+  board's name differs from its own has no board address (the agent finds it from the employer's
+  site). FACTS_JS reads 5,000 elements at most, then refuses: unchanged, to be measured on a large
+  board in production.

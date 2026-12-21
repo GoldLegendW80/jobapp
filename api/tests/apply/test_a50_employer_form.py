@@ -517,7 +517,7 @@ def test_the_host_the_posting_s_own_address_ends_on_is_the_posting_s() -> None:
         await open_and_read(one, SHORT)  # redirected to the listing
         assert one.url == LISTING
         assert one.role_refusal() == ""
-        # Another address of the short host, redirected elsewhere, is not the posting's way.
+        # Another address of the short host, redirected elsewhere, is not on the checked trail.
         await open_and_read(one, SHORT + "/other")
         assert one.url == OTHER
         assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host="jobs.a50-ats.test")
@@ -560,7 +560,7 @@ def test_a_redirect_to_a_shared_host_names_no_other_role_to_the_gate() -> None:
     async def agent() -> None:
         await open_and_read(one, AGGREGATOR)
         _, error = await one.interact("browser_type", {"ref": "e7", "text": "Adaline Example"})
-        assert not error  # the landing page is the posting's way
+        assert not error  # the landing page is checked
         await open_and_read(one, BOARD)
         await one.interact("browser_click", {"ref": "e5"})
         await one.snapshot()
@@ -894,8 +894,10 @@ TRAIL_PAGES = {
     GH + "?gh_jid=42": f'- heading "{TITLE}" [level=1]\n'
     '- link "Applied Robotics Engineering Manager" [ref=e9]\n'
     '- button "Submit application" [ref=e6]',
+    GH + "?gh_jid=42&tab=apply": f'- heading "{TITLE}" [level=1]',
     GH + "?gh_jid=43": PAGES[MANAGER],
-    GH: PAGES[BOARD],
+    GH: '- heading "Open roles at Example Robotics" [level=1]\n'
+    f'- link "{TITLE}" [ref=e13]\n- link "Applied Robotics Engineering Manager" [ref=e9]',
     WIZARD: f'- heading "{TITLE}" [level=1]\n- link "Apply" [ref=e10]\n'
     '- link "Applied Robotics Engineering Manager" [ref=e12]',
     STEP_1: '- textbox "Full name" [ref=e7]\n- button "Next" [ref=e11]',
@@ -995,6 +997,51 @@ def test_another_gh_jid_on_the_posting_s_path_is_another_role(trail: None) -> No
 
     run(agent())
     assert site.received == []
+
+
+@pytest.mark.parametrize("how", ["navigate", "click"])
+def test_a_check_on_a_board_of_no_query_passes_no_gh_jid_of_another_role(
+    trail: None, how: str
+) -> None:
+    """The board's list shows the posting's title, so its check is true; a page of the same
+    path with more query pairs passes only when its heading names no other role."""
+    site = Site()
+    one = session(site)
+
+    async def agent() -> None:
+        await open_and_read(one, GH)
+        assert said(one.role_check(TITLE))["same_role"] is True
+        if how == "navigate":
+            await open_and_read(one, GH + "?gh_jid=43")
+        else:
+            await one.interact("browser_click", {"ref": "e9"})  # the board's Manager link
+            assert one.url == GH + "?gh_jid=43"
+        refused = said_error(await one.interact("browser_click", {"ref": "e8"}))
+        assert refused["error"] == "role_unchecked"
+        await open_and_read(one, GH + "?gh_jid=42")
+        assert one.role_refusal() == ""  # the posting's own title is its heading
+
+    run(agent())
+    assert site.received == []
+
+
+def test_another_role_s_check_on_the_board_does_not_refuse_the_posting(trail: None) -> None:
+    site = Site()
+    one = session(site)
+    one.posting["url"] = GH + "?gh_jid=42"
+
+    async def agent() -> None:
+        await open_and_read(one, GH)
+        check = said(one.role_check("Applied Robotics Engineering Manager"))
+        assert check["same_role"] is False
+        await open_and_read(one, GH + "?gh_jid=42")
+        _, error = await one.interact("browser_click", {"ref": "e6"})
+        assert not error
+        await open_and_read(one, GH + "?gh_jid=42&tab=apply")
+        assert one.role_refusal() == ""
+
+    run(agent())
+    assert site.received == [GH + "?gh_jid=42"]
 
 
 @pytest.mark.parametrize("review", [False, True])

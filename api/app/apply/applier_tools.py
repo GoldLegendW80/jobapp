@@ -78,7 +78,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     ),
     # A25: the code the person gave in the app, typed by browserd into the box named.
     "apply_type_code": _object({"ref": REF, "submit": REF}, ("ref",)),
-    # A50: the job title a page of another site shows, compared with the posting's.
+    # A50: the job title a page off the checked trail shows, compared with the posting's.
     "apply_role_check": _object(
         {"title": {"type": "string", "maxLength": role_match.TITLE_MAX}}, ("title",)
     ),
@@ -105,11 +105,11 @@ DESCRIPTIONS = {
     "button that sends it when the form has one: the app types the code there once, sends it "
     "and answers only whether the site took it (taken) or kept its box (kept). You never see it, "
     "and only that box of the site that asked takes it.",
-    "apply_role_check": "On a page other than the posting's own and those under its address (the "
-    "employer's careers page or board, a form an apply link led to), give the job title the page "
-    "you read last shows, word for word: the app says whether it is the posting's own role. "
-    "Before a send there, or apply_ready, the title checked on that very page must be the "
-    "posting's; in Review first, before you fill it too.",
+    "apply_role_check": "On a page off the checked trail (one you opened with browser_navigate "
+    "or a tab, one on another site than the page you clicked from, one whose heading names "
+    "another role), give the job title the page you read last shows, word for word: the app says "
+    "whether it is the posting's own role. Before a send there, or apply_ready, the page must be "
+    "checked; the pages you then reach from it by your own clicks on the same site are too.",
 }
 
 
