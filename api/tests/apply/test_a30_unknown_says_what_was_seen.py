@@ -47,7 +47,7 @@ from tests.identity.api_helpers import Api
 
 SAID, WAITED, MAY = send_doubt.SAID_NOT_SENT, send_doubt.WAITED_AT_WALL, send_doubt.MAY_HAVE_SENT
 APPLY_TO_WALL = {
-    OFFER: '- heading "Robotics Engineer, Example Robotics" [level=1]\n- button "Apply" [ref=e2]',
+    OFFER: '- heading "Applied AI Engineer, Example Robotics" [level=1]\n- button "Apply" [ref=e2]',
     WALL: '- heading "Create an account to apply" [level=1]\n'
     '- textbox "Email" [ref=e3]\n- textbox "Password" [ref=e4]\n'
     '- button "Create account" [ref=e5]',
@@ -149,7 +149,7 @@ def test_the_case_is_the_run_s_own_record(
 FORM = "https://careers.example.com/jobs/42/apply"
 SIGN_IN = "https://careers.example.com/jobs/42/sign-in"
 FORM_THEN_SIGN_IN = {
-    FORM: '- heading "Apply: Robotics Engineer" [level=1]\n'
+    FORM: '- heading "Apply: Applied AI Engineer" [level=1]\n'
     '- textbox "Email" [ref=e3]\n- radio "I may work in this country" [ref=e4]\n'
     '- button "Submit application" [ref=e7]',
     SIGN_IN: '- heading "Sign in to finish your application" [level=1]\n'
