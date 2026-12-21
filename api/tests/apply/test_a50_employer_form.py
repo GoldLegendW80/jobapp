@@ -343,7 +343,7 @@ def test_the_boards_are_the_employer_s_on_each_system() -> None:
 def test_the_listing_s_link_to_another_role_then_the_board_s_right_one() -> None:
     """The issue's Mistral case on the review lease (Full auto's): the listing leads to another
     role; its check says so and nothing there is named to the gate; the board's right role is
-    checked, filled and named."""
+    filled, checked and named."""
     site = Site()
     one = session(site, review=True)
 
@@ -354,18 +354,21 @@ def test_the_listing_s_link_to_another_role_then_the_board_s_right_one() -> None
         other = said(one.role_check("Forward Deployed Engineer"))
         assert other["same_role"] is False
         assert TITLE in other["message"]
-        typed = said_error(await one.interact("browser_type", {"ref": "e7", "text": "Adaline"}))
-        assert typed["error"] == "role_unchecked"
-        assert "another role" in typed["message"]
-        assert one.filled == []
+        _, error = await one.interact("browser_type", {"ref": "e7", "text": "Adaline"})
+        assert not error
+        text, error = one.ready_at("e2", [])
+        assert error
+        assert "another role" in text
+        assert one.ready is None
         await open_and_read(one, BOARD)
         await one.interact("browser_click", {"ref": "e4"})
         await one.snapshot()
-        typed = said_error(await one.interact("browser_type", {"ref": "e7", "text": "Adaline"}))
-        assert "check the title on this page" in typed["message"]
-        assert said(one.role_check(TITLE))["same_role"] is True
         _, error = await one.interact("browser_type", {"ref": "e7", "text": "Adaline Example"})
-        assert not error
+        assert not error  # filling waits for nothing: only the send and apply_ready do
+        text, error = one.ready_at("e6", [])
+        assert error
+        assert "check the title on this page" in text
+        assert said(one.role_check(TITLE))["same_role"] is True
         text, error = one.ready_at("e6", [])
         assert one.ready is not None, text
         assert one.ready["url"] == FORM
@@ -433,14 +436,14 @@ def test_the_title_checked_is_the_page_s_own() -> None:
     run(agent())
 
 
-def test_only_the_posting_s_own_address_and_those_under_it_are_its_way() -> None:
+def test_a_typed_address_passes_only_as_the_posting_s_own() -> None:
     one = session(Site())
 
     async def agent() -> None:
         await open_and_read(one, LISTING + "?job=list")
         assert one.role_refusal() == ""
         await open_and_read(one, LISTING + "/apply#form")
-        assert one.role_refusal() == ""
+        assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host="feed.a50-jobs.test")
         await open_and_read(one, "https://feed.a50-jobs.test/jobs/")
         assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host="feed.a50-jobs.test")
         await open_and_read(one, BOARD)
@@ -450,42 +453,59 @@ def test_only_the_posting_s_own_address_and_those_under_it_are_its_way() -> None
 
 
 POSTING_PATH = "https://jobs.a50-ats.test/acme/42"
+GH_JID = "https://careers.a50-robotics.test/jobs/search?gh_jid=42"
 
 
 @pytest.mark.parametrize(
-    ("url", "way"),
+    ("checked", "url", "same"),
     [
-        (POSTING_PATH, True),
-        (POSTING_PATH + "/", True),
-        (POSTING_PATH + "/application", True),
-        (POSTING_PATH + "/apply/step-2?x=1#top", True),
-        (POSTING_PATH + "?utm_source=feed", True),
-        ("http://jobs.a50-ats.test/acme/42/apply", True),
-        ("https://JOBS.A50-ATS.TEST/acme/42", True),
-        ("https://jobs.a50-ats.test/acme/420", False),
-        ("https://jobs.a50-ats.test/acme/42-manager", False),
-        ("https://jobs.a50-ats.test/acme", False),
-        ("https://jobs.a50-ats.test/acme/43/application", False),
-        ("https://jobs.a50-ats.test/", False),
-        ("https://jobs.a50-ats.test/other/42", False),
-        ("https://jobs.a50-ats.test.a50-evil.test/acme/42", False),
-        ("https://www.jobs.a50-ats.test/acme/42", False),
-        ("javascript:alert(1)", False),
-        ("about:blank", False),
-        ("", False),
+        (POSTING_PATH, POSTING_PATH, True),
+        (POSTING_PATH, POSTING_PATH + "/", True),
+        (POSTING_PATH, POSTING_PATH + "?utm_source=feed", True),
+        (POSTING_PATH, POSTING_PATH + "#apply", True),
+        (POSTING_PATH, "http://jobs.a50-ats.test/acme/42", True),
+        (POSTING_PATH, "https://JOBS.A50-ATS.TEST/acme/42", True),
+        (POSTING_PATH, "https://jobs.a50-ats.test/acme/%34%32", True),
+        (POSTING_PATH, POSTING_PATH + "/application", False),
+        (POSTING_PATH, POSTING_PATH + "/apply/step-2?x=1#top", False),
+        (POSTING_PATH, "https://jobs.a50-ats.test/acme/420", False),
+        (POSTING_PATH, "https://jobs.a50-ats.test/acme/42-manager", False),
+        (POSTING_PATH, "https://jobs.a50-ats.test/acme", False),
+        (POSTING_PATH, "https://jobs.a50-ats.test/acme/43", False),
+        (POSTING_PATH, "https://jobs.a50-ats.test/", False),
+        (POSTING_PATH, "https://jobs.a50-ats.test.a50-evil.test/acme/42", False),
+        (POSTING_PATH, "https://www.jobs.a50-ats.test/acme/42", False),
+        (POSTING_PATH, "javascript:alert(1)", False),
+        (POSTING_PATH, "about:blank", False),
+        (POSTING_PATH, "", False),
+        (GH_JID, GH_JID, True),
+        (GH_JID, GH_JID + "&tab=apply", True),
+        (GH_JID, "https://careers.a50-robotics.test/jobs/search?tab=apply&gh_jid=42#form", True),
+        (GH_JID, "https://careers.a50-robotics.test/jobs/search?gh_jid=43", False),
+        (GH_JID, "https://careers.a50-robotics.test/jobs/search?gh_jid=420", False),
+        (GH_JID, "https://careers.a50-robotics.test/jobs/search?gh_jid=", False),
+        (GH_JID, "https://careers.a50-robotics.test/jobs/search?GH_JID=42", False),
+        (GH_JID, "https://careers.a50-robotics.test/jobs/search", False),
+        (GH_JID, "https://careers.a50-robotics.test/jobs/search/43?gh_jid=42", False),
+        ("https://careers.a50-robotics.test/?job=42", "https://careers.a50-robotics.test/", False),
+        (
+            "https://careers.a50-robotics.test/?job=42",
+            "https://careers.a50-robotics.test/?job=43",
+            False,
+        ),
+        (
+            "https://careers.a50-robotics.test/?job=42",
+            "https://careers.a50-robotics.test/jobs/43?job=42",
+            False,
+        ),
     ],
 )
-def test_the_posting_s_way_is_its_address_and_the_paths_under_it(url: str, way: bool) -> None:
-    found = applier.way_of(POSTING_PATH)
+def test_a_checked_address_is_its_host_path_and_query_pairs(
+    checked: str, url: str, same: bool
+) -> None:
+    found = applier.address_of(checked)
     assert found is not None
-    assert applier.under(url, found) is way
-
-
-def test_the_root_of_a_host_holds_no_other_page() -> None:
-    root = applier.way_of("https://careers.a50-robotics.test/?job=42")
-    assert root == ("careers.a50-robotics.test", "")
-    assert applier.under("https://careers.a50-robotics.test/?job=43", root)
-    assert not applier.under("https://careers.a50-robotics.test/jobs/43", root)
+    assert applier.same_page(url, found) is same
 
 
 def test_the_host_the_posting_s_own_address_ends_on_is_the_posting_s() -> None:
@@ -544,8 +564,6 @@ def test_a_redirect_to_a_shared_host_names_no_other_role_to_the_gate() -> None:
         await open_and_read(one, BOARD)
         await one.interact("browser_click", {"ref": "e5"})
         await one.snapshot()
-        typed = said_error(await one.interact("browser_type", {"ref": "e7", "text": "Adaline"}))
-        assert typed["error"] == "role_unchecked"
         text, error = one.ready_at("e8", [])
         assert error
         assert "check the title on this page" in text
@@ -611,47 +629,6 @@ def test_a_posting_on_a_shared_host_names_no_board_role_to_the_gate() -> None:
     run(agent())
 
 
-SIGN_IN = "https://jobs.a50-ats.test/example-robotics/login"
-SIGN_IN_PAGES = [
-    '- heading "Sign in" [level=1]\n- textbox "Email" [ref=e7]\n- textbox "Password" [ref=e9]',
-    '- textbox "Adresse e-mail" [ref=e7]\n- textbox "Mot de passe" [ref=e9]',
-    '- textbox "E-Mail" [ref=e7]\n- textbox "Passwort" [ref=e9]\n- checkbox "Angemeldet bleiben"',
-    '- heading "Create your account" [level=1]\n- textbox "First name" [ref=e7]\n'
-    '- textbox "Last name" [ref=e10]\n- textbox "Email" [ref=e11]\n'
-    '- textbox "Create password" [ref=e9]\n- textbox "Confirm password" [ref=e12]',
-    '- heading "Sign in" [level=1]\n- textbox "Email address" [ref=e7]\n'
-    '- button "Continue" [ref=e9]',
-    '- textbox "Username" [ref=e7]\n- textbox "Password" [ref=e9]',
-    '- textbox "Courriel" [ref=e7]',
-    '- textbox "Email" [ref=e7]\n- textbox "Password" [ref=e9]\n- checkbox "Remember me"',
-]
-APPLICATION_PAGES = [
-    '- heading "Applied Robotics Engineering Manager" [level=1]\n- textbox "Full name" [ref=e7]',
-    '- textbox "Email" [ref=e7]\n- textbox "Full name" [ref=e9]',
-    '- textbox "Email" [ref=e7]\n- textbox "Phone" [ref=e9]\n- button "Upload resume" [ref=e8]',
-    '- textbox "Email" [ref=e7]\n- textbox [ref=e9]',
-    '- textbox "Email" [ref=e7]\n- textbox "Why this role?" [ref=e9]',
-    '- textbox "Passport number" [ref=e7]\n- textbox "Email" [ref=e9]',
-    '- button "Upload resume" [ref=e7]',
-    '- textbox "Email" [ref=e7]\n- button "Upload resume" [ref=e8]',
-    '- textbox "Email" [ref=e7]\n- button "Déposer mon CV" [ref=e8]',
-    '- textbox "Email" [ref=e7]\n- combobox "Country" [ref=e8]',
-    '- textbox "Email" [ref=e7]\n- checkbox "I agree to the privacy policy" [ref=e8]',
-    '- textbox "Email" [ref=e7]\n- radio "Yes" [ref=e8]',
-    "",
-]
-
-
-@pytest.mark.parametrize("page", SIGN_IN_PAGES)
-def test_a_sign_in_or_an_account_s_form_is_one(page: str) -> None:
-    assert applier.sign_in_page(page)
-
-
-@pytest.mark.parametrize("page", APPLICATION_PAGES)
-def test_an_application_s_form_is_no_sign_in(page: str) -> None:
-    assert not applier.sign_in_page(page)
-
-
 @pytest.mark.parametrize(
     ("tool", "args"),
     [
@@ -661,9 +638,11 @@ def test_an_application_s_form_is_no_sign_in(page: str) -> None:
         ("browser_file_upload", {"ref": "e7", "paths": ["cv.pdf"]}),
     ],
 )
-def test_review_first_fills_an_unchecked_page_only_after_its_check(
+def test_review_first_fills_an_unchecked_page_and_names_it_only_after_its_check(
     tool: str, args: dict[str, Any]
 ) -> None:
+    """Review round 3: no act that fills waits for the check (a wizard's steps and a board's
+    search box show no title); apply_ready does."""
     site = Site()
     one = session(site, review=True)
 
@@ -671,48 +650,18 @@ def test_review_first_fills_an_unchecked_page_only_after_its_check(
         await open_and_read(one, BOARD)
         await one.interact("browser_click", {"ref": "e4"})
         await one.snapshot()
-        refused = said_error(await one.interact(tool, args))
-        assert refused["error"] == "role_unchecked"
-        assert one.form_acts == 0
-        assert said(one.role_check(TITLE))["same_role"] is True
         answer = await one.interact(tool, args)
         assert "role_unchecked" not in answer[0]
+        assert one.form_acts == 1
+        text, error = one.ready_at("e6", [])
+        assert error
+        assert "check the title on this page" in text
+        assert said(one.role_check(TITLE))["same_role"] is True
+        text, error = one.ready_at("e6", [])
+        assert one.ready is not None, text
 
     run(agent())
-
-
-@pytest.mark.parametrize("page", SIGN_IN_PAGES)
-def test_review_first_types_into_a_sign_in_page_with_no_check(page: str) -> None:
-    site = Site()
-    one = session(site, review=True)
-    PAGES[SIGN_IN] = page
-
-    async def agent() -> None:
-        await open_and_read(one, SIGN_IN)
-        assert one.role_refusal()
-        _, error = await one.interact("browser_type", {"ref": "e7", "text": "e2e-a50@example.org"})
-        assert not error
-
-    try:
-        run(agent())
-    finally:
-        del PAGES[SIGN_IN]
-
-
-@pytest.mark.parametrize("page", APPLICATION_PAGES[:-1])
-def test_review_first_refuses_typing_into_an_unchecked_application_page(page: str) -> None:
-    one = session(Site(), review=True)
-    PAGES[SIGN_IN] = page
-
-    async def agent() -> None:
-        await open_and_read(one, SIGN_IN)
-        refused = said_error(await one.interact("browser_type", {"ref": "e7", "text": "Adaline"}))
-        assert refused["error"] == "role_unchecked"
-
-    try:
-        run(agent())
-    finally:
-        del PAGES[SIGN_IN]
+    assert site.received == []
 
 
 def test_one_click_apply_fills_before_the_check_and_holds_the_send() -> None:
@@ -787,8 +736,8 @@ def test_a_check_on_a_list_page_names_no_other_page_to_the_gate() -> None:
         assert said(one.role_check(TITLE))["same_role"] is True
         await one.interact("browser_click", {"ref": "e5"})
         await one.snapshot()
-        typed = said_error(await one.interact("browser_type", {"ref": "e7", "text": "Adaline"}))
-        assert "check the title on this page" in typed["message"]
+        _, error = await one.interact("browser_type", {"ref": "e7", "text": "Adaline"})
+        assert not error
         one.filled.append(
             {"step": TITLE, "key": "e7", "label": "Full name", "kind": "text", "value": "x"}
         )
@@ -801,26 +750,43 @@ def test_a_check_on_a_list_page_names_no_other_page_to_the_gate() -> None:
     assert site.received == []
 
 
-@pytest.mark.parametrize("moved", ["?step=2", "?job=43", "#apply", "/review", "/"])
-def test_a_check_holds_for_its_address_alone_query_included(moved: str) -> None:
+@pytest.mark.parametrize(
+    ("checked", "moved", "holds"),
+    [
+        ("", "?step=2", True),
+        ("", "?job=43", True),
+        ("", "#apply", True),
+        ("", "/", True),
+        ("", "/review", False),
+        ("?gh_jid=42", "?gh_jid=42&tab=apply", True),
+        ("?gh_jid=42", "?gh_jid=43", False),
+        ("?gh_jid=42", "", False),
+    ],
+)
+def test_a_check_holds_for_its_address_and_its_query_pairs(
+    checked: str, moved: str, holds: bool
+) -> None:
     site = Site()
     one = session(site)
-    PAGES[FORM + moved] = PAGES[FORM]
+    for added in {checked, moved} - {""}:
+        PAGES[FORM + added] = PAGES[FORM]
 
     async def agent() -> None:
-        await open_and_read(one, FORM)
+        await open_and_read(one, FORM + checked)
         assert said(one.role_check(TITLE))["same_role"] is True
         assert one.role_refusal() == ""
         await open_and_read(one, FORM + moved)
-        assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host="jobs.a50-ats.test")
+        unchecked = applier.ROLE_UNCHECKED.format(host="jobs.a50-ats.test")
+        assert one.role_refusal() == ("" if holds else unchecked)
 
     try:
         run(agent())
     finally:
-        del PAGES[FORM + moved]
+        for added in {checked, moved} - {""}:
+            del PAGES[FORM + added]
 
 
-def test_a_check_on_the_posting_s_host_makes_its_other_pages_need_one() -> None:
+def test_a_typed_address_on_the_posting_s_host_starts_an_unchecked_trail() -> None:
     one = session(Site())
     PAGES[LISTING + "/other"] = PAGES[OTHER]
 
@@ -894,6 +860,310 @@ def test_the_page_address_drops_its_query() -> None:
     assert applier.page_address(FORM + "?token=abc#top") == FORM
     assert applier.page_address("javascript:alert(1)") == ""
     assert applier.page_address("not an address") == ""
+
+
+def test_a_click_from_a_checked_page_carries_its_check_into_the_report() -> None:
+    site = Site()
+    one = session(site)
+
+    async def agent() -> None:
+        await open_and_read(one, BOARD)
+        said(one.role_check(TITLE))
+        await one.interact("browser_click", {"ref": "e4"})  # its heading is the posting's title
+        _, error = await one.interact("browser_click", {"ref": "e6"})
+        assert not error
+
+    run(agent())
+    assert site.received == [FORM]
+    one.read.add(FORM)
+    assert one.finish("submitted", "Sent the form.", FORM) == ("Recorded. Stop now.", False)
+    assert one.done is not None
+    assert one.done[1].startswith(f"Applied on the employer's page {FORM} ({TITLE}).")
+
+
+# --- the checked trail (review round 3) -------------------------------------------------------
+
+CLOSED = "https://jobs.a50-ats.test/example-robotics/42"
+CAREERS = "https://careers.a50-robotics.test"
+GH = CAREERS + "/jobs/search"
+WIZARD = CAREERS + "/jobs/42"
+STEP_1 = CAREERS + "/apply?job=42"
+STEP_2 = CAREERS + "/apply/step-2?job=42"
+SIMILAR = CAREERS + "/jobs/43"
+TRAIL_PAGES = {
+    GH + "?gh_jid=42": f'- heading "{TITLE}" [level=1]\n'
+    '- link "Applied Robotics Engineering Manager" [ref=e9]\n'
+    '- button "Submit application" [ref=e6]',
+    GH + "?gh_jid=43": PAGES[MANAGER],
+    GH: PAGES[BOARD],
+    WIZARD: f'- heading "{TITLE}" [level=1]\n- link "Apply" [ref=e10]\n'
+    '- link "Applied Robotics Engineering Manager" [ref=e12]',
+    STEP_1: '- textbox "Full name" [ref=e7]\n- button "Next" [ref=e11]',
+    STEP_2: '- heading "Review your application" [level=1]\n- button "Submit application" [ref=e6]',
+    SIMILAR: PAGES[MANAGER],
+}
+TRAIL_GOES = {"e9": GH + "?gh_jid=43", "e10": STEP_1, "e11": STEP_2, "e12": SIMILAR}
+
+
+@pytest.fixture
+def trail(monkeypatch: pytest.MonkeyPatch) -> None:
+    for url, page in TRAIL_PAGES.items():
+        monkeypatch.setitem(PAGES, url, page)
+    for ref, url in TRAIL_GOES.items():
+        monkeypatch.setitem(GOES, ref, url)
+    monkeypatch.setitem(REDIRECTS, CLOSED, BOARD)
+
+
+def test_a_closed_posting_s_redirect_to_the_board_passes_no_other_role(trail: None) -> None:
+    """Review round 3, blocking 1: a closed Greenhouse posting redirects to the employer's
+    board; the landing is checked for itself alone, and the Manager's form a click opens there
+    names another role in its heading: its send is refused, nothing sent."""
+    site = Site()
+    one = session(site)
+    one.posting["url"] = CLOSED
+
+    async def agent() -> None:
+        await open_and_read(one, CLOSED)
+        assert one.url == BOARD
+        assert one.role_refusal() == ""
+        await one.interact("browser_click", {"ref": "e5"})
+        assert one.url == MANAGER
+        refused = said_error(await one.interact("browser_click", {"ref": "e8"}))
+        assert refused["error"] == "role_unchecked"
+        assert "check the title on this page" in refused["message"]
+        assert not one.armed
+
+    run(agent())
+    assert site.received == []
+
+
+def test_a_closed_posting_s_redirect_names_no_other_role_to_the_gate(trail: None) -> None:
+    site = Site()
+    one = session(site, review=True)
+    one.posting["url"] = CLOSED
+
+    async def agent() -> None:
+        await open_and_read(one, CLOSED)
+        await one.interact("browser_click", {"ref": "e5"})
+        _, error = await one.interact("browser_type", {"ref": "e7", "text": "Adaline Example"})
+        assert not error
+        text, error = one.ready_at("e8", [])
+        assert error
+        assert "check the title on this page" in text
+        assert one.ready is None
+
+    run(agent())
+    assert site.received == []
+
+
+def test_a_closed_posting_s_board_leads_by_a_click_to_the_right_role(trail: None) -> None:
+    site = Site()
+    one = session(site)
+    one.posting["url"] = CLOSED
+
+    async def agent() -> None:
+        await open_and_read(one, CLOSED)
+        await one.interact("browser_click", {"ref": "e4"})
+        assert one.url == FORM
+        _, error = await one.interact("browser_click", {"ref": "e6"})
+        assert not error
+
+    run(agent())
+    assert site.received == [FORM]
+
+
+def test_another_gh_jid_on_the_posting_s_path_is_another_role(trail: None) -> None:
+    """Review round 3, blocking 2: the employer's page embeds its Greenhouse board, each role
+    under its own `gh_jid`: neither a click nor a typed address to `?gh_jid=43` passes."""
+    site = Site()
+    one = session(site)
+    one.posting["url"] = GH + "?gh_jid=42"
+
+    async def agent() -> None:
+        await open_and_read(one, GH + "?gh_jid=42")
+        assert one.role_refusal() == ""
+        await one.interact("browser_click", {"ref": "e9"})
+        assert one.url == GH + "?gh_jid=43"
+        refused = said_error(await one.interact("browser_click", {"ref": "e8"}))
+        assert refused["error"] == "role_unchecked"
+        await open_and_read(one, GH + "?gh_jid=43")
+        refused = said_error(await one.interact("browser_click", {"ref": "e8"}))
+        assert refused["error"] == "role_unchecked"
+        await open_and_read(one, GH)
+        assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host=CAREERS[8:])
+        assert not one.armed
+
+    run(agent())
+    assert site.received == []
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_a_wizard_of_the_posting_s_site_applies_with_no_title_check(
+    trail: None, review: bool
+) -> None:
+    """Review round 3, blocking 3: the posting's Apply leads to a form on another path of its
+    site, whose steps show no title or a step's heading; each step is reached by a click."""
+    site = Site()
+    one = session(site, review=review)
+    one.posting["url"] = WIZARD
+
+    async def agent() -> None:
+        await open_and_read(one, WIZARD)
+        await one.interact("browser_click", {"ref": "e10"})
+        assert one.url == STEP_1
+        _, error = await one.interact("browser_type", {"ref": "e7", "text": "Adaline Example"})
+        assert not error
+        await one.interact("browser_click", {"ref": "e11"})
+        assert one.url == STEP_2
+        assert one.role_refusal() == ""
+        if review:
+            text, error = one.ready_at("e6", [])
+            assert one.ready is not None, text
+        else:
+            _, error = await one.interact("browser_click", {"ref": "e6"})
+            assert not error
+        assert one.roles == {}
+
+    run(agent())
+    assert site.received == ([] if review else [STEP_2])
+
+
+def test_a_similar_job_linked_from_the_posting_is_another_role(trail: None) -> None:
+    site = Site()
+    one = session(site)
+    one.posting["url"] = WIZARD
+
+    async def agent() -> None:
+        await open_and_read(one, WIZARD)
+        await one.interact("browser_click", {"ref": "e12"})
+        assert one.url == SIMILAR
+        refused = said_error(await one.interact("browser_click", {"ref": "e8"}))
+        assert refused["error"] == "role_unchecked"
+
+    run(agent())
+    assert site.received == []
+
+
+@pytest.mark.parametrize("how", ["navigate", "back", "tab", "person"])
+def test_a_page_not_reached_by_the_agent_s_click_starts_an_unchecked_trail(
+    trail: None, how: str
+) -> None:
+    site = Site()
+    one = session(site)
+    one.posting["url"] = WIZARD
+
+    async def agent() -> None:
+        await open_and_read(one, WIZARD)
+        await one.interact("browser_click", {"ref": "e10"})
+        assert one.role_refusal() == ""
+        if how == "navigate":
+            await open_and_read(one, STEP_2)
+        else:
+            site.page = STEP_2
+            if how == "back":
+                await one.interact("browser_navigate_back", {})
+            elif how == "tab":
+                await one.interact("browser_tabs", {"action": "select", "index": 1})
+            else:
+                one.must_read = True  # the person took the browser over and moved it
+                await one.snapshot()
+        assert one.url == STEP_2
+        refused = said_error(await one.interact("browser_click", {"ref": "e6"}))
+        assert refused["error"] == "role_unchecked"
+
+    run(agent())
+    assert site.received == []
+
+
+def test_a_click_that_leaves_the_host_starts_an_unchecked_trail() -> None:
+    site = Site()
+    one = session(site)
+
+    async def agent() -> None:
+        await open_and_read(one, LISTING)
+        await one.interact("browser_click", {"ref": "e1"})
+        assert one.url == OTHER
+        assert one.role_refusal() == applier.ROLE_UNCHECKED.format(host="jobs.a50-ats.test")
+
+    run(agent())
+
+
+def test_the_trail_goes_on_from_a_page_whose_check_was_the_posting_s(trail: None) -> None:
+    site = Site()
+    one = session(site)
+
+    async def agent() -> None:
+        await open_and_read(one, WIZARD)  # not the posting's address: a typed one
+        assert one.role_refusal()
+        assert said(one.role_check(TITLE))["same_role"] is True
+        await one.interact("browser_click", {"ref": "e10"})
+        await one.interact("browser_click", {"ref": "e11"})
+        _, error = await one.interact("browser_click", {"ref": "e6"})
+        assert not error
+
+    run(agent())
+    assert site.received == [STEP_2]
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Applied Robotics Engineering Manager",
+        "Senior Applied Robotics Engineer",
+        "Robotics Engineers",
+        "Head of Growth",
+        "Chef de projet (H/F)",
+        "Ingénieure logiciel",
+        "Développeur Python",
+        "Stagiaire marketing",
+        "Werkstudent IT",
+        "Product Owner",
+        "Apply for Applied Robotics Engineer",
+    ],
+)
+def test_a_heading_that_names_another_role_ends_the_trail(heading: str) -> None:
+    assert role_match.names_another_role(heading, TITLE, company="Example Robotics", place="Paris")
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        TITLE,
+        f"{TITLE}, Paris",
+        f"{TITLE} at Example Robotics",
+        "",
+        "Review your application",
+        "My Information",
+        "Personal data",
+        "Step 2 of 4",
+        "Stage 2 sur 4",
+        "Upload your resume",
+        "Vos informations",
+        "Candidature",
+        "Open roles at Example Robotics",
+        "Example Robotics careers",
+        "Sign in",
+        "Create your account",
+        "Thank you",
+    ],
+)
+def test_a_heading_of_no_other_role_keeps_the_trail(heading: str) -> None:
+    assert not role_match.names_another_role(
+        heading, TITLE, company="Example Robotics", place="Paris"
+    )
+
+
+def test_the_posting_s_own_last_role_word_reads_as_a_job_title() -> None:
+    assert role_match.reads_as_role("Growth", "Head of Growth")
+    assert role_match.reads_as_role("Robotics", "Applied Robotics")
+    assert not role_match.reads_as_role("Robotics", "Applied Robotics Engineer")
+
+
+def test_the_main_heading_is_the_first_of_level_one_else_the_title() -> None:
+    page = '- heading "Jobs" [level=2]\n- heading "Data \\"Lead\\"" [level=1] [ref=e3]'
+    assert applier.main_heading(page, "Doc") == 'Data "Lead"'
+    assert applier.main_heading('- heading "Jobs" [level=2]', "Doc") == "Doc"
+    assert applier.main_heading('- heading "[level=1]" [level=2]', "Doc") == "Doc"
 
 
 def said_error(answer: tuple[str, bool]) -> dict[str, Any]:

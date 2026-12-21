@@ -336,21 +336,26 @@ def test_a_request_to_the_page_s_own_site_during_the_click_is_a_possible_send(
         ("fetch", {"content-type": "application/vnd.api+json"}, True),
         ("ping", {"content-type": "application/json"}, False),
         ("Ping", FORM_TYPE, False),
-        ("fetch", {"content-type": "text/plain;charset=UTF-8"}, False),
-        ("fetch", {}, False),
+        ("fetch", {"content-type": "text/plain;charset=UTF-8"}, True),
+        ("fetch", {"content-type": " "}, True),
+        ("fetch", {}, True),
+        ("document", {"content-type": "TEXT/PLAIN"}, True),
+        ("xhr", {"content-type": "text/html"}, False),
+        ("ping", {}, False),
         ("xhr", {"content-type": "application/octet-stream"}, False),
-        ("other", {"accept": "*/*"}, False),
+        ("other", {"accept": "*/*"}, True),
         (None, FORM_TYPE, True),
         ("fetch", None, True),
-        ("fetch", {"content-type": None}, False),
+        ("fetch", {"content-type": None}, True),
         ("fetch", {"content-type": b"text/plain"}, True),
     ],
 )
-def test_the_opener_s_watch_counts_a_form_or_json_body_alone(
+def test_the_opener_s_watch_counts_a_form_json_plain_or_untyped_body(
     kind: Any, headers: Any, sent: bool
 ) -> None:
-    """A beacon, a link's ping or a request of no form body to the page's own site (first party
-    analytics) is no possible send of the opener; a form or JSON one is, and one unread too."""
+    """A beacon, a link's ping or a request of another typed body (an image, a blob) to the page's
+    own site is no possible send of the opener; a form's, JSON, plain text or untyped one is
+    (`fetch` with a JSON.stringify body and no header sends text/plain), and one unread too."""
     opened = Opened()
     lease = opener(opened)
     posted = SimpleNamespace(

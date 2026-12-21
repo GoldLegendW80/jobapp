@@ -62,6 +62,25 @@ BOARDS = (
     "https://{slug}.teamtailor.com/jobs",
 )
 TITLE_MAX = 300
+# Nouns that name a job, in the folded forms of `words_of` (English, French, German): a heading
+# holding one reads as a job title. Words a form's step also uses ("stage", "driver") are left out.
+JOB_NOUNS = frozenset(
+    {"engineer", "developer", "programmer", "architect", "designer", "analyst", "scientist",
+     "researcher", "manager", "director", "head", "lead", "officer", "owner", "president", "vp",
+     "ceo", "cto", "cfo", "coo", "consultant", "specialist", "expert", "administrator",
+     "technician", "coordinator", "representative", "executive", "accountant", "auditor",
+     "recruiter", "writer", "editor", "assistant", "intern", "internship", "apprentice",
+     "trainee", "operator", "advisor", "adviser", "tester", "ingenieur", "ingenieure",
+     "developpeur", "developpeuse", "architecte", "analyste", "consultante", "chef",
+     "responsable", "directeur", "directrice", "technicien", "technicienne", "commercial",
+     "commerciale", "charge", "chargee", "conseiller", "conseillere", "gestionnaire",
+     "comptable", "juriste", "assistante", "stagiaire", "alternant", "alternante", "alternance",
+     "apprenti", "apprentie", "vendeur", "vendeuse", "redacteur", "redactrice", "concepteur",
+     "conceptrice", "auditeur", "auditrice", "acheteur", "acheteuse", "recruteur", "recruteuse",
+     "coordinateur", "coordinatrice", "administrateur", "administratrice", "operateur",
+     "operatrice", "entwickler", "entwicklerin", "leiter", "leiterin", "berater", "beraterin",
+     "werkstudent", "praktikant", "praktikantin"}
+)  # fmt: skip
 # A hyphen inside a word ("Full-Stack") joins it; one between spaces or at an end cuts.
 SEPARATORS = re.compile(r"[,;|/()\[\]{}:\u00b7\u2022\u2013\u2014]|(?:^|\s)-+(?:\s|$)")
 
@@ -143,6 +162,25 @@ def same_role(posting_title: str, page_title: str, *, company: str = "", place: 
         return False
     shown = {word for part in role_words(page_title, company, place) for word in part}
     return shown == wanted
+
+
+def reads_as_role(heading: str, posting_title: str, *, company: str = "", place: str = "") -> bool:
+    """A heading reads as a job title when one of its words, a plural's "s" aside, is a job's
+    noun (JOB_NOUNS) or the last word of a role part of the posting's title ("Engineer" of
+    "Data Engineer", "Growth" of "Head of Growth")."""
+    nouns = JOB_NOUNS | {part[-1] for part in role_words(posting_title, company, place) if part}
+    return any(word in nouns or word.removesuffix("s") in nouns for word in words_of(heading))
+
+
+def names_another_role(
+    heading: str, posting_title: str, *, company: str = "", place: str = ""
+) -> bool:
+    """A page's main heading reads as a job title (`reads_as_role`) that `same_role` refuses
+    against the posting's: a page the checked trail does not reach by a click."""
+    found = {"company": company, "place": place}
+    return reads_as_role(heading, posting_title, **found) and not same_role(
+        posting_title, heading, **found
+    )
 
 
 def board_addresses(company: str) -> list[str]:

@@ -42,7 +42,7 @@ log = logging.getLogger("browserd")
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FORM_REASONS = frozenset({"formSubmissionGet", "formSubmissionPost"})
 FORM_BODIES = frozenset(
-    {"application/x-www-form-urlencoded", "multipart/form-data", "application/json"}
+    {"application/x-www-form-urlencoded", "multipart/form-data", "application/json", "text/plain"}
 )
 ATTACH_S = 5.0
 
@@ -64,8 +64,9 @@ def form_asked(params: Any) -> bool:
 
 
 def carries_form(request: Any) -> bool:
-    """A50: the request's body is a form's or JSON (its content type), and it is no beacon nor a
-    link's ping (resource type `ping`); one whose type or headers cannot be read counts."""
+    """A50: the request's body is a form's, JSON, plain text or of no type (its content type),
+    and it is no beacon nor a link's ping (resource type `ping`); one whose type or headers
+    cannot be read counts."""
     try:
         kind = request.resource_type
         headers = request.headers
@@ -78,12 +79,10 @@ def carries_form(request: Any) -> bool:
     media = next(
         (value for name, value in headers.items() if str(name).lower() == "content-type"), None
     )
-    if media is None:
-        return False
     if not isinstance(media, str):
         return True
     media = media.split(";", 1)[0].strip().lower()
-    return media in FORM_BODIES or media.endswith("+json")
+    return not media or media in FORM_BODIES or media.endswith("+json")
 
 
 def site_of(url: Any) -> str | None:
