@@ -786,6 +786,14 @@ employer's own form".
   apply lead ("Apply for", "Postuler :", "Candidature :", `role_match.APPLY_LEAD`). Tests:
   test_a50_employer_form.py (the probes (a) to (e) in both modes, the route, the list table, the
   posting's similar jobs, the expired ad's landing, a script, a failed click, the heading tables).
+- Done, review round 5: the posting's own address is exempt from the list rule only while a
+  heading of its page (any level, frames included) names the posting's role
+  (`applier.shows_role`): a closed posting that shows the employer's open roles on its own
+  address passes nothing on. A read that shows a list takes its address off the trail (a board
+  that joined it before its iframe or its jobs loaded). `chief` is a job's noun ("Chief of
+  Staff"); `role_unchecked` names the way back again (a checked page that lists no roles, then
+  clicks). Tests: test_a50_employer_form.py (P1, P1b, P2, P2b in both modes, the heading table of
+  `shows_role`, the posting's own address as a list).
 - Declared open points: a value only in a hidden input, a field in a frame, a select, a box or a
   radio alone do not count as filled; a site that sends in one click under a plain "Apply" by a
   script to another site than the page's, or after the click's page settled, is not seen (to its

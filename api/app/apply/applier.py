@@ -352,8 +352,9 @@ ROLE_UNCHECKED = (
     "own click from a checked page of the same site that lists no roles and its heading names no "
     "other role. You came here by browser_navigate, a tab, a script or another site, from a "
     "list of roles, or its heading names another role: check the title on this page, call "
-    "apply_role_check with the job title this page shows, then act again. You apply only to the "
-    "posting's own role."
+    "apply_role_check with the job title this page shows, then act again, or go back to a "
+    "checked page that lists no roles and click your way here. You apply only to the posting's "
+    "own role."
 )
 ANOTHER_ROLE = (
     "Refused: the page you checked on {host} is for another role than the posting's ({title}). "
@@ -753,6 +754,25 @@ def lists_roles(page: str, posting: dict[str, Any]) -> bool:
     return False
 
 
+def shows_role(page: str, posting: dict[str, Any]) -> bool:
+    """A50: a heading of the snapshot, any level and frames included, names the posting's role
+    (`role_match.same_role`, after a lead of APPLY_LEAD): the posting's own page still shows its
+    offer, not only a list of the employer's roles."""
+    title = str(posting.get("title") or "")
+    found = {
+        "company": str(posting.get("company") or ""),
+        "place": str(posting.get("location") or ""),
+    }
+    for line in page.splitlines():
+        match = _LINE.match(line)
+        if not match or match["role"] != "heading" or not match["name"]:
+            continue
+        heading = role_match.after_apply_lead(_unquote(match["name"]))
+        if role_match.same_role(title, heading, **found):
+            return True
+    return False
+
+
 def main_heading(page: str, title: str) -> str:
     """A50: the snapshot's first heading of level 1, else the page's title."""
     for line in page.splitlines():
@@ -854,8 +874,9 @@ class ApplySession:
     # the current page's (False off the trail).
     trail: dict[Address, tuple[str, str] | None] = field(default_factory=dict, repr=False)
     status: tuple[str, str] | bool | None = False
-    # The current page lists roles (`lists_roles`), the posting's own address aside: it never
-    # joins the trail and passes nothing on to the pages its clicks reach.
+    # The current page lists roles (`lists_roles`; the posting's own address only while no
+    # heading shows its role): it is off the trail and passes nothing on to the pages its clicks
+    # reach.
     listing: bool = False
     # How the next page change came: the agent's own act, or "jump" (a typed address, a tab, a
     # closed tab), which starts a new unchecked trail; so does the person's hand (`must_read`).
@@ -1554,10 +1575,11 @@ class ApplySession:
         """A50: the page just read on the checked trail (`status`): a checked address itself, or
         one with more query pairs whose main heading names no other role, or a page the agent's
         own act reached from a checked page of the same host whose main heading names no other
-        role (then on the trail with that page's origin). A page that lists roles (`listing`)
-        never joins the trail: it is checked only by its own check or as an address of the
-        trail, and its clicks pass nothing on. A page whose last check named another role is
-        off it."""
+        role (then on the trail with that page's origin). A page that lists roles (`listing`;
+        the posting's own address only while no heading shows its role) never joins the trail
+        and leaves it when a later read shows its list: it is checked only by its own check or
+        as the posting's address, and its clicks pass nothing on. A page whose last check named
+        another role is off it."""
         moved_by, self.moved_by = self.moved_by, "act"
         came_from = False if self.listing else self.status
         self.status, self.listing = False, False
@@ -1565,7 +1587,11 @@ class ApplySession:
         if here is None:
             return
         posting = address_of(str(self.posting.get("url") or ""))
-        self.listing = here != posting and lists_roles(self.page, self.posting)
+        self.listing = lists_roles(self.page, self.posting) and not (
+            here == posting and shows_role(self.page, self.posting)
+        )
+        if self.listing:
+            self.trail.pop(here, None)
         check = self._check_of(here)
         if check is not None and not check[1]:
             return

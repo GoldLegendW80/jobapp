@@ -71,8 +71,8 @@ TITLE_MAX = 300
 # holding one reads as a job title. Words a form's step also uses ("stage", "driver") are left out.
 JOB_NOUNS = frozenset(
     {"engineer", "developer", "programmer", "architect", "designer", "analyst", "scientist",
-     "researcher", "manager", "director", "head", "lead", "officer", "owner", "president", "vp",
-     "ceo", "cto", "cfo", "coo", "consultant", "specialist", "expert", "administrator",
+     "researcher", "manager", "director", "head", "chief", "lead", "officer", "owner", "president",
+     "vp", "ceo", "cto", "cfo", "coo", "consultant", "specialist", "expert", "administrator",
      "technician", "coordinator", "representative", "executive", "accountant", "auditor",
      "recruiter", "writer", "editor", "assistant", "intern", "internship", "apprentice",
      "trainee", "operator", "advisor", "adviser", "tester", "hacker", "agent", "nurse",

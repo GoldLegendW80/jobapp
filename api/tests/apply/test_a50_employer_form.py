@@ -58,6 +58,7 @@ class Site:
         self.page = "about:blank"
         self.received: list[str] = []
         self.fails: dict[str, str] = {}  # a click's ref, the error browserd answers it with
+        self.loading: dict[str, list[str]] = {}  # an address, its snapshots before it loaded
         self.client, self.lease_id, self._token = self, "lease-a50", "t"
 
     async def _held(self) -> None:
@@ -74,7 +75,8 @@ class Site:
     def act(self, name: str, args: dict[str, Any], capability: Any) -> dict[str, Any]:
         ref = args.get("ref")
         if name == "browser_snapshot":
-            text = PAGES.get(self.page, "")
+            early = self.loading.get(self.page)
+            text = early.pop(0) if early else PAGES.get(self.page, "")
             return {"ok": True, "url": self.page, "title": "x", "snapshot": text}
         if name == "browser_navigate":
             self.page = REDIRECTS.get(args["url"], args["url"])
@@ -1235,6 +1237,9 @@ def test_the_trail_goes_on_from_a_page_whose_check_was_the_posting_s(trail: None
         "Postuler : Chef de projet",
         "Candidature : Data Engineer",
         "Bewerbung als Werkstudent",
+        # Review round 5.
+        "Chief of Staff",
+        "Chief Executive",
     ],
 )
 def test_a_heading_that_names_another_role_ends_the_trail(heading: str) -> None:
@@ -1671,6 +1676,136 @@ def test_a_refusal_before_the_act_keeps_the_page_s_check(round4: None) -> None:
         await open_and_read(one, WIZARD)
         _, error = await one.interact("browser_click", {"ref": "e12"})
         assert error
+        assert one.role_refusal() == ""
+
+    run(agent())
+
+
+# --- review round 5: the posting's own page as a list, a list that loads late ---------------
+
+CLOSED_EMBED = (
+    '- heading "Careers at Example Robotics" [level=1]\n- iframe [ref=e17]:\n'
+    '  - heading "The job you are looking for is no longer open." [level=1]\n'
+    '  - link "Forward Deployed Engineer" [ref=e3]\n'
+    '  - link "Applied Robotics Engineering Manager" [ref=e19]'
+)
+CLOSED_WIZARD = (
+    '- heading "This job is no longer available" [level=1]\n'
+    '- heading "Open positions" [level=2]\n- link "Forward Deployed Engineer" [ref=e3]\n'
+    '- link "Applied Robotics Engineering Manager" [ref=e12]'
+)
+EMBED_LOADING = '- heading "Careers at Example Robotics" [level=1]\n- iframe [ref=e17]'
+EMBED_LANDING = CAREERS + "/apply/42"
+
+
+@pytest.mark.parametrize("review", [False, True])
+@pytest.mark.parametrize("probe", ["P1", "P1b"])
+def test_a_closed_posting_s_own_page_that_lists_roles_passes_nothing_on(
+    round4: None, monkeypatch: pytest.MonkeyPatch, probe: str, review: bool
+) -> None:
+    """Review round 5, blocking 1: a closed posting that stays on its own address and shows the
+    employer's open roles there is a list, so the role a click opens from it is checked on its
+    own page, whatever its main heading."""
+    if probe == "P1":
+        posting, ref, reached = EMBED + "?gh_jid=42", "e19", EMBED + "?gh_jid=43"
+        monkeypatch.setitem(PAGES, posting, CLOSED_EMBED)
+    else:
+        posting, ref, reached = WIZARD, "e12", SIMILAR
+        monkeypatch.setitem(PAGES, WIZARD, CLOSED_WIZARD)
+        monkeypatch.setitem(PAGES, SIMILAR, ROUND_4_PAGES[GENERIC_FORM])
+    site = Site()
+    one = session(site, review=review)
+    one.posting["url"] = posting
+
+    async def agent() -> None:
+        await open_and_read(one, posting)
+        assert one.listing
+        assert one.role_refusal() == ""  # the posting's own address keeps its own check
+        await one.interact("browser_click", {"ref": ref})
+        assert one.url == reached
+        await refused_both_ways(one)
+
+    run(agent())
+    assert site.received == []
+
+
+@pytest.mark.parametrize("review", [False, True])
+@pytest.mark.parametrize("probe", ["P2", "P2b"])
+def test_a_page_whose_list_loads_late_leaves_the_trail(
+    round4: None, monkeypatch: pytest.MonkeyPatch, probe: str, review: bool
+) -> None:
+    """Review round 5, blocking 2: the embed's board is first read while its iframe is empty,
+    so it joins the trail; the read that shows its list takes it off, and another gh_jid under
+    its path inherits nothing."""
+    site = Site()
+    site.loading[EMBED] = [EMBED_LOADING]
+    if probe == "P2b":
+        monkeypatch.setitem(REDIRECTS, EMBED_LANDING, EMBED)
+    posting = EMBED + "?gh_jid=42" if probe == "P2" else EMBED_LANDING
+    one = session(site, review=review)
+    one.posting["url"] = posting
+
+    async def agent() -> None:
+        await one.navigate(posting)
+        if probe == "P2":
+            await one.snapshot()
+            await one.interact("browser_click", {"ref": "e16"})
+        assert one.url == EMBED
+        assert one.page == EMBED_LOADING
+        assert one.role_refusal() == ""  # it joined the trail while it listed nothing
+        await one.snapshot()
+        assert one.listing
+        assert applier.address_of(EMBED) not in one.trail
+        await one.interact("browser_click", {"ref": "e19"})
+        assert one.url == EMBED + "?gh_jid=43"
+        await refused_both_ways(one)
+
+    run(agent())
+    assert site.received == []
+
+
+@pytest.mark.parametrize(
+    ("page", "shows"),
+    [
+        (PAGES[FORM], True),
+        (TRAIL_PAGES[WIZARD], True),
+        (ROUND_4_PAGES[EMBED + "?gh_jid=42"], True),  # the role's h1 in the iframe
+        (f'- heading "Open roles" [level=1]\n- heading "{TITLE}" [level=3]', True),
+        (f'- heading "Apply for {TITLE}" [level=2]', True),
+        (f'- heading "{TITLE.upper()}, Paris" [level=2]', True),
+        (CLOSED_EMBED, False),
+        (CLOSED_WIZARD, False),
+        (PAGES[BOARD], False),  # the title as a link, not a heading
+        (f'- heading "Senior {TITLE}" [level=1]', False),
+        (f'- heading "{TITLE} Manager" [level=2]', False),
+        (f'- paragraph "{TITLE}"', False),
+        (f'- button "{TITLE}" [ref=e1]', False),
+        ("", False),
+    ],
+)
+def test_the_posting_s_page_shows_its_role_in_a_heading(page: str, shows: bool) -> None:
+    assert applier.shows_role(page, POSTING) is shows
+
+
+@pytest.mark.parametrize(
+    ("page", "listing"),
+    [
+        (CLOSED_EMBED, True),
+        (CLOSED_WIZARD, True),  # two role links and no heading of its title: a list
+        (TRAIL_PAGES[WIZARD] + '\n- link "Senior Applied Robotics Engineer" [ref=e23]', False),
+        (TRAIL_PAGES[WIZARD], False),
+    ],
+)
+def test_the_posting_s_own_address_is_a_list_only_without_its_role(
+    round4: None, monkeypatch: pytest.MonkeyPatch, page: str, listing: bool
+) -> None:
+    monkeypatch.setitem(PAGES, WIZARD, page)
+    one = session(Site())
+    one.posting["url"] = WIZARD
+
+    async def agent() -> None:
+        await open_and_read(one, WIZARD)
+        assert one.listing is listing
         assert one.role_refusal() == ""
 
     run(agent())
