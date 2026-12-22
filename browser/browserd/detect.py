@@ -320,6 +320,34 @@ FACTS_JS = (
     const sendAfter = at >= 0 && after.slice(at + 1).some(n => sends(n) && visible(n));
     return {later_step: later, fields, required_boxes: boxes, send_after: sendAfter, cut: entries.length > 300 || after.length >= 300};
   };
+  // A51: what shows a control answers a question of the form (`detect.answers_question`).
+  const said = n => text(get(n, "innerText") || get(n, "textContent")).trim().slice(0, 200);
+  const choices = "button, [role=button], [role=radio], input[type=button], input[type=submit], input[type=image], input[type=reset]";
+  const answerOf = (control, form) => {
+    const parent = up(control);
+    const beside = parent ? Array.from(get(parent, "children")).filter(n => n !== control && call(n, "matches", choices)) : [];
+    const group = closest(control, "fieldset, [role=group], [role=radiogroup]");
+    const held = group ? Array.from(call(group, "querySelectorAll", choices)) : [];
+    const scope = form || get(document, "body") || get(document, "documentElement");
+    const entries = Array.from(call(scope, "querySelectorAll", "input, select, textarea"));
+    let empty = 0;
+    for (const n of entries.slice(0, 300)) {
+      if (!shown(n) || get(n, "disabled") === true) continue;
+      const kind = kindOf(n);
+      if (tag(n) === "INPUT" && [...unwritten, "checkbox", "radio"].includes(kind)) continue;
+      if (kind === "file") { const files = get(n, "files"); if (files && files.length === 0) empty++; }
+      else if (text(get(n, "value")).trim() === "") empty++;
+    }
+    const state = call(control, "getAttribute", "aria-pressed") ?? call(control, "getAttribute", "aria-checked");
+    return {
+      text: tag(control) === "INPUT" ? text(get(control, "value")).trim().slice(0, 200) : said(control),
+      pressed: typeof state === "string" ? state.toLowerCase() : null,
+      beside: beside.length > 10 ? null : beside.map(said),
+      group: !group ? [] : held.length > 20 ? null : held.map(n => tag(n) === "INPUT" ? text(get(n, "value")) : said(n)),
+      dialog: !!closest(control, "dialog, [role=dialog], [role=alertdialog], [aria-modal=true]"),
+      empty: entries.length > 300 ? -1 : empty,
+    };
+  };
   // A50: an entry of a form a person fills; and one that holds what was written or attached.
   const unwritten = ["hidden", "submit", "button", "image", "reset"];
   const entry = n => tag(n) === "INPUT" ? !unwritten.includes(kindOf(n)) : ["TEXTAREA", "SELECT"].includes(tag(n)) ||
@@ -444,6 +472,7 @@ FACTS_JS = (
       secret: isSecret(control),
     };
     if (page) { try { out.wizard = wizard(control, form); } catch (e) { out.wizard = null; } }
+    try { out.answer = answerOf(control, form); } catch (e) { out.answer = null; }
     if (page) { try { out.entries = filledOf(); } catch (e) { out.entries = null; } }
     return out;
   };
@@ -872,6 +901,73 @@ def _opener(target: Any) -> bool:
     if not _starts(tokens, OPEN_STEMS) or _starts(tokens, NOT_OPEN_STEMS):
         return False
     return not any(token in FINISH_WORDS or token in ONE_CLICK_WORDS for token in tokens)
+
+
+# A51: the words of a form question's answer, each with the answers of the other choice, in the
+# languages of a posting of the owner's region (folded: "Sí" is si, "Não" nao).
+ANSWER_WORDS: dict[str, frozenset[str]] = {
+    "yes": frozenset({"no"}), "no": frozenset({"yes", "si", "sim"}), "oui": frozenset({"non"}),
+    "non": frozenset({"oui"}), "ja": frozenset({"nein", "nee"}), "nein": frozenset({"ja"}),
+    "nee": frozenset({"ja"}), "si": frozenset({"no"}), "sim": frozenset({"nao"}),
+    "nao": frozenset({"sim"}),
+}  # fmt: skip
+ANSWER_KEYS = ("text", "pressed", "beside", "group", "dialog", "empty")
+
+
+def answers_question(facts: Any, *, action: str = "click") -> bool:
+    """A51: a click on the review lease that may go ahead without the capability, as it answers a
+    question of the form and sends nothing: neither the clicked element nor the element under the
+    click point submits a form (`submits_a_form`: a `<button>` with no type outside any form
+    submits nothing), and each is a choice (`_answer`). Anything unread fails."""
+    if action != "click" or not isinstance(facts, dict) or submits_a_form(facts, "click"):
+        return False
+    targets = [facts, *([facts["point"]] if "point" in facts else [])]
+    return all(_answer(target) for target in targets)
+
+
+def _answer(target: Any) -> bool:
+    """A button, or a radio, whose own text is one answer word ("Yes", "Non") and whose names
+    hold no word of a send, a confirm or a last step, with no structure of a send, that answers a
+    question: it has a pressed or checked state, is a radio, stands beside its other answer
+    ("No" beside "Yes"), stands in a group of answers only, or its form (the page, outside a
+    form) still has a field left empty. In a dialog (a confirmation's "Send it? Yes No") only a
+    pressed state or a radio counts."""
+    if not isinstance(target, dict) or not isinstance(target.get("names"), list):
+        return False
+    if any(target.get(key) is not False for key in STRUCTURE_KEYS):
+        return False
+    if target.get("tag") == "a" or target.get("role") == "link":
+        return False
+    if not button_like(target) and target.get("role") != "radio":
+        return False
+    found = target.get("answer")
+    if not isinstance(found, dict) or any(key not in found for key in ANSWER_KEYS):
+        return False
+    word = _answer_word(found["text"])
+    names = [n for n in target["names"] if isinstance(n, str) and n.strip()]
+    if word is None or not names or len(names) > NAMES_MAX:
+        return False
+    if not all(plain_name(n[:NAME_MAX]) for n in names):
+        return False
+    if says_submit(names) or says_agent_send(names) or _starts(_glued(names), REVIEW_SEND):
+        return False
+    stated = found["pressed"] in ("true", "false", "mixed") or target.get("role") == "radio"
+    if found["dialog"] is not False:
+        return stated
+    beside, group, empty = found["beside"], found["group"], found["empty"]
+    other = isinstance(beside, list) and any(_answer_word(t) in ANSWER_WORDS[word] for t in beside)
+    grouped = isinstance(group, list) and bool(group) and all(_answer_word(t) for t in group)
+    left = isinstance(empty, int) and not isinstance(empty, bool) and empty > 0
+    return stated or other or grouped or left
+
+
+def _answer_word(said: Any) -> str | None:
+    """The answer word a control's own text is, alone with its punctuation ("Yes", "NON",
+    "Sí."), else None."""
+    if not isinstance(said, str) or not plain_name(said[:NAME_MAX]):
+        return None
+    found = words(said[:NAME_MAX], camel=False)
+    return found[0] if len(found) == 1 and found[0] in ANSWER_WORDS else None
 
 
 def _submits(facts: dict[str, Any], action: str) -> bool:

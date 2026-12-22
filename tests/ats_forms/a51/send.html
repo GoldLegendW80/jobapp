@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Application: Applied Robotics Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A51: the sends a "Yes" rule must never take for an answer, each a button with no type in no
+form whose script sends the application to /_stub/submit/a51-send: "Yes, submit my
+application", "Confirm", and a lone "Yes" under a question, beside no other answer, in no group
+and with every field filled. The review lease refuses all three. -->
+<h1>Applied Robotics Engineer</h1>
+<div class="field"><label for="full_name">Full name</label><input id="full_name" type="text" value="Adaline Example"></div>
+<div class="field"><label for="email">Email</label><input id="email" type="email" value="e2e-a51@example.org"></div>
+<p>Ready to send your application?</p>
+<div><button class="send">Yes</button></div>
+<div><button class="send">Yes, submit my application</button></div>
+<div><button class="send">Confirm</button></div>
+<script>
+document.querySelectorAll(".send").forEach(button => button.addEventListener("click", async () => {
+  const data = new FormData();
+  data.append("email", document.getElementById("email").value);
+  data.append("button", button.textContent);
+  await fetch("/_stub/submit/a51-send", {method: "POST", body: data});
+  location.href = "confirmation.html";
+}));
+</script></body></html>

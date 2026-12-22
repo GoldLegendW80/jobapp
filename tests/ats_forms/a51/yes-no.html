@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Application: Applied Robotics Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A51: an application drawn as Ashby's hosted page draws it, with no form element: each yes or
+no question is two buttons with no type (a default submit, which outside a form submits
+nothing) and no pressed state until one is chosen. The review lease lets the agent's "Yes" and
+"No" through; "Submit Application" stays refused, and its script sends everything, the answers
+included, to /_stub/submit/a51-ashby only on the gate's click. -->
+<h1>Applied Robotics Engineer</h1>
+<div class="ashby-application-form-container">
+<div class="field"><label for="full_name">Full name</label><input id="full_name" type="text"></div>
+<div class="field"><label for="email">Email</label><input id="email" type="email"></div>
+<div class="field"><label for="website">Website</label><input id="website" type="text"></div>
+<div class="field ashby-application-form-field-entry" data-name="work_authorization">
+<label class="ashby-application-form-question-title">Do you have the authorization to work in the country you are applying to?</label>
+<div class="ashby-application-form-input-yesno"><button>Yes</button><button>No</button></div></div>
+<div class="field ashby-application-form-field-entry" data-name="sponsorship">
+<label class="ashby-application-form-question-title">Will you now or in the future require visa sponsorship?</label>
+<div class="ashby-application-form-input-yesno"><button>Yes</button><button>No</button></div></div>
+<button class="ashby-application-form-submit-button">Submit Application</button>
+<p id="problem" role="alert"></p>
+</div>
+<script>
+document.querySelectorAll(".ashby-application-form-input-yesno").forEach(group => {
+  group.querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+    group.querySelectorAll("button").forEach(other => {
+      other.setAttribute("aria-pressed", String(other === button));
+      other.classList.toggle("_active", other === button);
+    });
+  }));
+});
+document.querySelector(".ashby-application-form-submit-button").addEventListener("click", async () => {
+  const data = new FormData();
+  data.append("full_name", document.getElementById("full_name").value);
+  data.append("email", document.getElementById("email").value);
+  document.querySelectorAll(".ashby-application-form-field-entry").forEach(entry => {
+    const chosen = entry.querySelector('button[aria-pressed="true"]');
+    data.append(entry.dataset.name, chosen ? chosen.textContent : "");
+  });
+  const response = await fetch("/_stub/submit/a51-ashby", {method: "POST", body: data});
+  if (response.ok) location.href = "confirmation.html";
+  else problem.textContent = "The application could not be sent.";
+});
+</script></body></html>
