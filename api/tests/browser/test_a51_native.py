@@ -37,7 +37,8 @@ def test_a_yes_or_no_answer_passes_and_the_send_is_the_gate_s(
     assert "step_submit" not in chosen, chosen
     assert "submit_clicked" not in chosen, chosen
     page = chosen["page"]
-    assert 'button "Yes" [pressed]' in page, page
+    first = next(line for line in page.splitlines() if 'button "Yes"' in line)
+    assert "[pressed]" in first, page  # the answer chosen, as the adapters read it
     nos = [line for line in page.splitlines() if 'button "No"' in line]
     second = act(review, "browser_click", ref=ref(nos[1], "button", "No"))
     assert second["ok"], second
