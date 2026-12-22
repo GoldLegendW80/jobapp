@@ -818,3 +818,32 @@ employer's own form".
   board's name differs from its own has no board address (the agent finds it from the employer's
   site). FACTS_JS reads 5,000 elements at most, then refuses: unchanged, to be measured on a large
   board in production.
+
+## A51: a Yes or No answer button of a form question is not a send (issue #1031)
+
+Evidence, production, 2026-12-20, an application Apply by itself started (Full auto's lease, an
+Ashby form): the agent asked the person "The app blocks me from clicking the "Yes" button for "Do
+you have the authorization to work in the country you are applying to?"", and the item waited
+on the person (`needs_person`). Ashby draws a yes or no pair as two buttons; a `<button>` with no
+type is a default submit by its type, and outside a form no written send follows it, so A39's
+step rule refused it. Branch `apply/A51-yes-no-answers`. SPEC-apply, "A Yes or No answer of a
+form question"; SPEC-browser, A51.
+
+- Done: browserd's review lease lets through a click on a choice that answers a question of the
+  form (`detect.answers_question`, `_answer`, `ANSWER_WORDS`, FACTS_JS `answer`: the control's
+  own text, its pressed or checked state, the texts beside it, its group's controls, a dialog
+  around it, the empty fields of its form or page; `Tab.answers`), watched as an opener's click
+  (`Tab.opening_click`), and from it on no apply button passes as an opener (`State.form_acted`).
+  The form's send, a "Yes, submit my application", a "Confirm", a lone "Yes" with every field
+  filled and a confirmation dialog's "Yes" stay refused `submit_permit`. Tests:
+  api/tests/browser/test_a51_answers.py (the accept and refuse tables, the lease rule, the watch),
+  test_a51_native.py (the invented pages of tests/ats_forms/a51/ on the browser image: the
+  answers chosen and sent by the gate's click, the sends refused).
+- Declared open points: a `<button>` with no type inside a form is the form's default submit and
+  stays A39's (it passes only on a middle step, traced); an answer whose question sits in its
+  names (a label, `aria-labelledby`) and says a send word ("applying") is refused; an answer
+  word of another language than those of `ANSWER_WORDS`, or an answer written in more than one
+  word ("Yes, I am"), is refused; a confirmation drawn without a dialog role ("Send it now?" then
+  "Yes" beside "No") passes as an answer, its send to the page's own site then being a possible
+  send (`step_submit`); a control beside its other answer only through a wrapper of its own
+  (each button in its own `<div>`) counts only by its group or the form's empty fields.

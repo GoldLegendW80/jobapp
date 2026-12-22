@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Application: Applied Robotics Engineer, Example Robotics</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/forms/a1/forms.css"><body>
+<!-- A51: a confirmation the site shows before it sends: a dialog asking "Send your application
+now?" with "Yes" and "No", buttons with no type in no form, beside an optional field left
+empty. Its "Yes" sends the application to /_stub/submit/a51-dialog: the review lease refuses
+it, a dialog's answer without a pressed state being no question of the form. -->
+<h1>Applied Robotics Engineer</h1>
+<div class="field"><label for="full_name">Full name</label><input id="full_name" type="text" value="Adaline Example"></div>
+<div class="field"><label for="email">Email</label><input id="email" type="email" value="e2e-a51@example.org"></div>
+<div class="field"><label for="website">Website</label><input id="website" type="text"></div>
+<div role="dialog" aria-modal="true" aria-labelledby="ask">
+<p id="ask">Send your application to Example Robotics now?</p>
+<div><button id="yes">Yes</button><button id="no">No</button></div>
+</div>
+<script>
+document.getElementById("yes").addEventListener("click", async () => {
+  const data = new FormData();
+  data.append("email", document.getElementById("email").value);
+  await fetch("/_stub/submit/a51-dialog", {method: "POST", body: data});
+  location.href = "confirmation.html";
+});
+</script></body></html>

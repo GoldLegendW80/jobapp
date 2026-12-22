@@ -387,8 +387,9 @@ class Tab:
     step_submit: bool = False
     # A35: that act with the capability submitted a form by itself (detect.submits_a_form).
     form_sent: bool = False
-    # A50: this call's click passed as an apply button that opens a form (`opens_form`): the
-    # click is watched for a send to the page's own site (`opening_click`).
+    # A50: this call's click passed as an apply button that opens a form (`opens_form`), or A51
+    # as a question's answer (`answers`): the click is watched for a send to the page's own site
+    # (`opening_click`).
     opening: bool = False
     # Two browsers at once (2026-11-06): the lease's slot (chromium.Slot), its own contexts and
     # tabs; None with one browser, the lease's context is the person's own (persisted_context).
@@ -932,6 +933,8 @@ class Tab:
                 return None
             if code == "submit" and self.opens_form(facts, action, tool):
                 return None
+            if code == "submit" and self.answers(facts, action, tool):
+                return None
             if code != "credential" and self.gate:
                 # The capability: the api read the emergency stop off just before this call.
                 self.submitted = True
@@ -981,8 +984,22 @@ class Tab:
         self.opening = True
         return True
 
+    def answers(self, facts: Any, action: str, tool: str) -> bool:
+        """A51: on the review lease, without the capability, a choice that answers a question of
+        the form (`detect.answers_question`: "Yes", "No"), watched as an apply button's click."""
+        if not self.review or self.gate or tool != "browser_click":
+            return False
+        if not detect.answers_question(facts, action=action):
+            return False
+        log.info("lease %s: %s on a question's answer, let through", self.lease_tag, tool)
+        # The form holds an answer now: no apply button passes as opening it (`opens_form`).
+        self.state.form_acted = True
+        self.opening = True
+        return True
+
     async def opening_click(self, act: Callable[[], Awaitable[Any]]) -> Any:
-        """A50: the click of an apply button `opens_form` let through, watched (tools/sends.py)
+        """A50: the click of an apply button `opens_form` let through (A51: or of an answer
+        `answers` let through), watched (tools/sends.py)
         until the page settled: a request other than GET, HEAD or OPTIONS to the page's own site,
         or a form's navigation, makes it a step that may have sent (`step_submit`), which the api
         records as a possible send. A watch that cannot start counts as one."""
@@ -1003,7 +1020,7 @@ class Tab:
                 if watch.sent:
                     self.step_submit = True
             if self.step_submit:
-                log.info("lease %s: the apply button's click may have sent", self.lease_tag)
+                log.info("lease %s: the let through click may have sent", self.lease_tag)
 
     async def approach(self, locator: Any) -> None:
         """The paced way to an element: dwell, scroll into view, hover, a short pause."""
