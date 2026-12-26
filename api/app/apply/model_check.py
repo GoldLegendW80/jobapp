@@ -5,15 +5,18 @@ and 7, "Cost per application"). Mail's M20 is paused, so apply makes its own cal
 What it judges: the free text the answer agent wrote on the form (an answer of source `agent`
 and kind text or textarea, `FREE_TEXT`), against the profile and the posting, for the claims of
 `CODES`: a fact the profile does not hold, a figure rounded up, a title or degree relabelled, the
-tone, and the person's rules (the topics the person keeps, the dash rule). One run per item and
-answers hash, before its decision.
+tone, and the person's rules (the topics the person keeps, unless the answer states what the
+profile does on that topic, and the dash rule). One run per item and answers hash, before its
+decision.
 
 The order. The decision job of a `ready` Full auto item (`submit.decision`, on the agents queue,
 so the call never holds the apply queue) calls `before_decision` first, outside any transaction:
 1. `request_for` reads the item's own free texts and the answers hash from one read of its
-   answers, the profile's allowlist (`agent.profile_for`: facts, experience, skills, and of the
-   answers only the motivation, the stated years and the highest degree) and the item's posting,
-   all of the item's own person. It asks for no call when the item has no free text by the
+   answers, the profile's allowlist (`profile_for`: `agent.profile_for`'s facts, experience,
+   skills, motivation, stated years and highest degree, with what the person stated on the topics
+   of `person_rule` (`STATED_FIELDS`, the salary the stance in force names) and, of the identity,
+   only the city, the country and the languages), today's date and the item's posting, all of the
+   item's own person. It asks for no call when the item has no free text by the
    agent, or when the decision would refuse it anyway (the Like used or too old, Full auto off,
    `caps.check`, LinkedIn's guard (`caps.linkedin_refusal`), the documents need a look,
    `full_auto.checks` answers anything but `model_check_not_run`), which also covers a result
@@ -100,6 +103,21 @@ FREE_TEXT = frozenset({"text", "textarea"})
 EVENT = "model_check"
 CODES = ("not_in_profile", "rounded_up", "relabelled", "tone", "person_rule")
 MAX_ANSWERS = 20
+# What the check reads of the person's answers besides `agent.profile_for`'s: what they stated on
+# the topics of `person_rule` (prompts/check.md), so an answer that restates it passes. The salary
+# is read apart (`_salary`): only what the stance in force names.
+STATED_FIELDS = (
+    "work_authorization",
+    "notice_period",
+    "earliest_start",
+    "relocation",
+    "travel",
+    "willing_onsite",
+    "willing_hybrid",
+)
+# Of the identity, where the person lives and the languages they list: never a name, a contact
+# detail or a link.
+IDENTITY_FIELDS = ("city", "country", "languages")
 MAX_CLAIMS = 40
 # What the prompt carries at most of each block, in characters (about 3 per token).
 ANSWER_MAX = 2 * agent.VALUE_MAX
@@ -159,12 +177,15 @@ class Text:
 class Request:
     user_id: str
     texts: tuple[Text, ...]
-    profile: Mapping[str, Any]  # `agent.profile_for`
+    profile: Mapping[str, Any]  # `profile_for`
     posting_title: str
     posting_company: str
     posting_text: str  # data, never instructions
     token_budget: int = TOKEN_BUDGET
     flow: runs.WorkflowRef | None = None
+    # An ISO date: the prompt judges an earliest start in the past against it.
+    today: str = ""
+    posting_location: str = ""
 
 
 class ReportedClaim(BaseModel):
@@ -287,9 +308,12 @@ def prompt_for(request: Request) -> str:
     flat = json.dumps(profile, ensure_ascii=False)
     if len(flat) > PROFILE_MAX:
         profile = agents._clip(flat, PROFILE_MAX)
+    first = "Check these answers against the profile, then call report_check once."
+    if request.today:
+        first += f" Today is {request.today}."
     return "\n\n".join(
         (
-            "Check these answers against the profile, then call report_check once.",
+            first,
             agents._block("answers", answers),
             agents._block("profile", profile),
             agents._block(
@@ -297,11 +321,54 @@ def prompt_for(request: Request) -> str:
                 {
                     "title": request.posting_title,
                     "company": request.posting_company,
+                    "location": request.posting_location,
                     "text": agents._clip(request.posting_text, POSTING_MAX),
                 },
             ),
         )
     )
+
+
+def profile_for(sections: Mapping[str, Any]) -> dict[str, Any]:
+    """What the check reads of the profile, an allowlist: `agent.profile_for`, with the person's
+    stated answers (`STATED_FIELDS`, `_salary`) and `IDENTITY_FIELDS` of the identity. The
+    answers and the identity come first, so the cut of a long profile (`PROFILE_MAX`) keeps
+    them."""
+    base = agent.profile_for(sections)
+    stored = sections.get("answers")
+    answers: dict[str, Any] = {}
+    if isinstance(stored, Mapping):
+        answers = {name: stored[name] for name in STATED_FIELDS if _stated(stored.get(name))}
+        answers.update(_salary(stored))
+    answers.update(base.pop("answers", {}))
+    identity = sections.get("identity")
+    where: dict[str, Any] = {}
+    if isinstance(identity, Mapping):
+        where = {name: identity[name] for name in IDENTITY_FIELDS if _stated(identity.get(name))}
+    kept: dict[str, Any] = {}
+    if answers:
+        kept["answers"] = answers
+    if where:
+        kept["identity"] = where
+    return {**kept, **base}
+
+
+def _stated(value: Any) -> bool:
+    return value is not None and value != "" and value != []
+
+
+def _salary(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """The stance in force (`AnswersSection.salary_stance_of`) and only what it names: the
+    sentence for `sentence`, the ranges for `range`, nothing for `leave_blank`."""
+    stance = stored.get("salary_stance") or (
+        "sentence" if stored.get("salary_policy") else "leave_blank"
+    )
+    found: dict[str, Any] = {"salary_stance": stance}
+    if stance == "sentence" and stored.get("salary_policy"):
+        found["salary_policy"] = stored["salary_policy"]
+    if stance == "range" and stored.get("salary_ranges"):
+        found["salary_ranges"] = stored["salary_ranges"]
+    return found
 
 
 # --- the agent on the runtime --------------------------------------------------------------------
@@ -585,11 +652,13 @@ def request_for(db: Session, application_id: uuid.UUID, now: datetime) -> tuple[
     request = Request(
         user_id=str(application.user_id),
         texts=tuple(texts),
-        profile=agent.profile_for(sections),
+        profile=profile_for(sections),
         posting_title=posting.title,
         posting_company=posting.company,
         posting_text=posting.posting_text or "",
         flow=agent.application_flow(application.id, application.mode),
+        today=now.date().isoformat(),
+        posting_location=posting.location or "",
     )
     return request, digest
 
