@@ -166,7 +166,7 @@ def test_sdk_backend_reports_a_missing_cli(tmp_path: Any) -> None:
 
 def test_definitions() -> None:
     echo = definitions.get("echo", "development")
-    assert echo.model == "claude-opus-5-5"
+    assert echo.model == "claude-haiku-5-5"
     assert echo.wall_time_s == 600
     assert echo.tools == ("get_job",)
     with pytest.raises(definitions.UnknownAgentError):

@@ -7,8 +7,8 @@ for consent the first time (ingestion G16; the page that shows it is G11's).
 
 - **`POST /api/ingestion/runs/estimate {document_ids, reread_document_ids?}`** answers the
   documents a run would read with their characters and images, the ones it cannot read and why,
-  the steps, the model of the caller's credential (`claude-opus-5-5` on a Claude subscription,
-  `claude-sonnet-5-5` on an Anthropic API key), the token range and the ceiling. No run starts.
+  the steps, the model of the caller's credential (`claude-haiku-5-5` on a Claude subscription
+  and on an Anthropic API key), the token range and the ceiling. No run starts.
   The answer carries a `quote_id`, a fingerprint of everything it shows. The start of a run
   sends it back and is refused with the estimate of that moment when it no longer matches
   (`estimate_router.check_echo`), so a run never starts on figures the user did not see.

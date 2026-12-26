@@ -113,7 +113,7 @@ NAME = "posting_reader"
 READ = "read_postings"
 SAVE = "save_posting_facts"
 VIA = "reader"
-MODEL = "claude-sonnet-5-5"
+MODEL = "claude-haiku-5-5"
 BATCH_MAX = 10
 ATTEMPTS_MAX = 3
 # Jobs J43: the longest batch, 10 parts of one posting each, a save and one retry of each and the

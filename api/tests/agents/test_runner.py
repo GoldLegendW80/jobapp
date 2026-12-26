@@ -74,7 +74,7 @@ def test_echo_run_done_with_events_tokens_and_cost(
     assert row.status is RunStatus.done
     assert row.output == {"text": "You said: Bonjour, ça va ?"}
     assert row.error is None
-    assert row.model == "claude-opus-5-5"
+    assert row.model == "claude-haiku-5-5"
     # input + cache creation + cache read of the recorded result
     assert (row.input_tokens, row.output_tokens) == (920 + 1200 + 3400, 42)
     assert float(row.cost_usd or 0) == pytest.approx(0.0123)
@@ -299,7 +299,7 @@ def test_options_lock_the_agent_down(tmp_path: Path) -> None:
     assert options.max_buffer_size == runner.sdk_options.MAX_BUFFER_SIZE  # browser B23
     assert options.setting_sources == []
     assert options.strict_mcp_config is True
-    assert options.model == "claude-opus-5-5"
+    assert options.model == "claude-haiku-5-5"
     assert options.max_turns == definitions.ECHO.max_turns
     for name in ("Bash", "Write", "Edit", "Read", "WebFetch", "WebSearch", "Agent", "Task"):
         assert name in options.disallowed_tools
@@ -316,7 +316,7 @@ def test_options_lock_the_agent_down(tmp_path: Path) -> None:
     assert "Bash" in cmd[cmd.index("--disallowedTools") + 1].split(",")
     assert "--strict-mcp-config" in cmd
     assert "--setting-sources=" in cmd
-    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
+    assert cmd[cmd.index("--model") + 1] == "claude-haiku-5-5"
     assert API_KEY not in joined  # the credential travels in the environment only
     assert "--resume" not in joined
     assert "--continue" not in cmd

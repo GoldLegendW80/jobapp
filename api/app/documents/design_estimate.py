@@ -99,6 +99,7 @@ def capture(
         low_output=low_output,
         high_input=Fraction(high_input),
         high_output=high_output,
+        prompt_max=fixed + read_high + pages_high + k * (o_high + IMAGE_TOKENS) + IMAGE_TOKENS,
     )
 
 

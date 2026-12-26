@@ -127,7 +127,7 @@ test("a test run streams its steps live", async () => {
   firstRun = await startTestRun("slow", "the A2 journey");
   await expect(panel().getByText("Live")).toBeVisible();
   await expect(badge()).toHaveText("Running");
-  await expect(steps().getByText("Started on claude-opus-5-5")).toBeVisible();
+  await expect(steps().getByText("Started on claude-haiku-5-5")).toBeVisible();
   await expect(steps().getByText(/Step 3 of 30/)).toBeVisible({
     timeout: 15_000,
   });

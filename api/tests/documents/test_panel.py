@@ -519,7 +519,7 @@ def test_the_catalog_lists_the_eight_panel_agents_under_documents() -> None:
     for name in panel.AGENT_NAMES:
         assert name in found
         assert catalog.CATEGORY_OF[name] == "documents"
-        assert found[name].model == "claude-sonnet-5-5"
+        assert found[name].model == "claude-haiku-5-5"
         assert "Adapted from hiring-panel-skill by Alex Chen" in found[name].system_prompt
 
 

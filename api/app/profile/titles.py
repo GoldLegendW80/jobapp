@@ -74,7 +74,7 @@ from app.profile.schemas import TERMS_MAX, SearchSection
 
 NAME = "profile_titles"
 MODEL = definitions.DEFAULT_MODEL
-MODEL_API_KEY = "claude-sonnet-5-5"  # on an API key, as the documents writers
+MODEL_API_KEY = "claude-haiku-5-5"  # on an API key, as the documents writers
 PROMPT_PATH = Path(__file__).parent / "prompts" / "titles.md"
 MAX_TURNS = 3  # one submit, one more if the tool refused its shape, one closing line
 WALL_TIME_S = 60.0
@@ -409,6 +409,7 @@ def estimate(request_chars: int = TYPICAL_CHARS) -> RunEstimate:
         low_output=low_output,
         high_input=Fraction(high_input),
         high_output=high_output,
+        prompt_max=fixed + 3 * SUBMIT_TOKENS,
     )
 
 

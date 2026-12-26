@@ -6,7 +6,7 @@ upload", steps 3 to 5): one run writes the template of one `template_capture` ge
 - bound: `bind_generation` reads the generation, in code, and refuses any other (another
   person's, a generation not running, a run that is not the generation's own, a document that
   is not a base CV converted from an upload, a run that names a posting);
-- `private_io`, `live_text=False`, `model_by_credential` (Opus on a subscription, Sonnet on an
+- `private_io`, `live_text=False`, `model_by_credential` (Haiku on a subscription and on an
   API key, both with vision), turns and wall time from the settings, the `token_budget` of the
   input;
 - tools (`writer_design_tools`, worker only): `read_design` (the scrubbed layout extraction, the
@@ -51,8 +51,8 @@ if importlib.util.find_spec("claude_agent_sdk") is not None:
 logger = logging.getLogger("app.documents.writer_design")
 
 NAME = "documents_design"
-MODEL = "claude-opus-5-5"
-MODEL_API_KEY = "claude-sonnet-5-5"
+MODEL = "claude-haiku-5-5"
+MODEL_API_KEY = "claude-haiku-5-5"
 PROMPT_PATH = Path(__file__).parent / "prompts" / "design.md"
 TOOLS = ("read_design", "view_page", "view_render", "submit_template")
 DEFAULT_SCRIPT = "documents_design_valid"

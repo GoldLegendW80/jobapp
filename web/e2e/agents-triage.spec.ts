@@ -118,7 +118,7 @@ test("Assess with agent streams the run live, then lists its proposals", async (
     section().getByRole("button", { name: "Assessing" }),
   ).toBeDisabled();
   await expect(badge()).toHaveText(/Queued|Running/);
-  await expect(steps().getByText("Started on claude-opus-5-5")).toBeVisible({
+  await expect(steps().getByText("Started on claude-haiku-5-5")).toBeVisible({
     timeout: 15_000,
   });
   await expect(steps().getByText("Tool call: get_job")).toBeVisible({

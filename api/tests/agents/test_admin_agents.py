@@ -555,7 +555,7 @@ def test_a_saved_wall_time_and_model_per_credential_reach_the_run(
         "model_by_credential": {"anthropic_api_key": "claude-sonnet-5-5"},
     }
     assert not code.model_by_credential
-    assert code.model == "claude-opus-5-5"
+    assert code.model == "claude-haiku-5-5"
     assert save(api, admin, "echo", changes).status_code == 201
     timeouts: list[float | None] = []
     wait = asyncio.wait
@@ -578,8 +578,8 @@ def test_a_saved_wall_time_and_model_per_credential_reach_the_run(
     on_plan = new_run(factory, user)
     backends = Backends()
     assert execute(context(settings, factory, keyring, backends), on_plan) is RunStatus.done
-    assert backends.made[0].seen_options.model == "claude-opus-5-5"
-    assert run_row(factory, on_plan).model == "claude-opus-5-5"
+    assert backends.made[0].seen_options.model == "claude-haiku-5-5"
+    assert run_row(factory, on_plan).model == "claude-haiku-5-5"
     assert timeouts == [lowered, lowered]
 
 

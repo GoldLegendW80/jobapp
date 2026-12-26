@@ -123,9 +123,9 @@ ACTIONS = frozenset(INTERACTIVE_TOOLS) - {
     "report_listing",
     "report_no_postings",
 }
-# The search agent runs Sonnet for every credential kind (owner, 2026-11-04, B20).
-MODEL = "claude-sonnet-5-5"
-MODEL_API_KEY = "claude-sonnet-5-5"
+# The search agent runs Haiku for every credential kind (owner, 2026-12-26, A17; Sonnet since B20).
+MODEL = "claude-haiku-5-5"
+MODEL_API_KEY = "claude-haiku-5-5"
 # The agent of a job website has no turn cap (owner, 2026-10-27) and no time cap (B20, owner
 # 2026-11-04: "as long as it takes"): its wall time is the sweep job's own outer bound
 # (jobs/sweep.py BROWSER_SEARCH_MAX_S), a guard against a dead process, never a search budget;
@@ -3807,7 +3807,7 @@ INTERACTIVE_FINDER = definitions.register(
         model_by_credential={CredentialKind.anthropic_api_key.value: MODEL_API_KEY},
         max_turns=INTERACTIVE_MAX_TURNS,
         wall_time_s=INTERACTIVE_WALL_TIME_S,
-        effort="medium",  # B27 (owner B20: the model stays Sonnet)
+        effort="medium",  # B27
         web_search=web_search_hook,  # B28: Claude Code's web search, this agent's alone
         internal=True,
         live_text=False,

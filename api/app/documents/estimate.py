@@ -60,8 +60,8 @@ CONTENT_HIGH_CHARS = 8_000
 POSTING_DEFAULT_CHARS = 6_000  # a posting whose text is not stored yet
 TURNS_HIGH_DEFAULT = 10  # DOCUMENTS_GENERATION_MAX_TURNS
 SUBMITS_HIGH_DEFAULT = 4  # DOCUMENTS_MAX_SUBMITS
-MODEL = "claude-opus-5-5"  # on a subscription, as the writers (writer_cv.MODEL)
-MODEL_API_KEY = "claude-sonnet-5-5"
+MODEL = "claude-haiku-5-5"  # on a subscription, as the writers (writer_cv.MODEL)
+MODEL_API_KEY = "claude-haiku-5-5"
 
 
 def prompt_chars(name: str) -> int:
@@ -99,6 +99,7 @@ def writer(
         low_output=low_output,
         high_input=Fraction(high_input),
         high_output=high_output,
+        prompt_max=fixed + read + submits * o_high,
     )
 
 
@@ -121,6 +122,7 @@ def combine(estimates: Iterable[RunEstimate]) -> RunEstimate:
         low_output=low_output,
         high_input=high_input,
         high_output=high_output,
+        prompt_max=max((e.prompt_max for e in found), default=0),
     )
 
 

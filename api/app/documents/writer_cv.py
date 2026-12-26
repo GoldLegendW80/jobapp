@@ -10,7 +10,7 @@ can ask of a run"):
   the generation's own, a document that is not a posting's CV or whose posting is not the run's
   job). The tools read the binding; `get_job` reads the run's own posting only (`bind_job`);
 - `private_io`, `live_text=False`: the events hold tool names and sizes, nothing is live;
-- `model_by_credential`: Opus on a subscription, Sonnet on an API key, as ingestion and mail;
+- `model_by_credential`: Haiku on a subscription and on an API key, as ingestion and mail;
 - turns and wall time from the settings (DOCUMENTS_GENERATION_MAX_TURNS, _WALL_S), and the
   `token_budget` of the input (the generation's ceiling).
 
@@ -51,8 +51,8 @@ if importlib.util.find_spec("claude_agent_sdk") is not None:
     from app.documents import writer_tools as _tools  # noqa: F401
 
 NAME = "documents_cv"
-MODEL = "claude-opus-5-5"
-MODEL_API_KEY = "claude-sonnet-5-5"
+MODEL = "claude-haiku-5-5"
+MODEL_API_KEY = "claude-haiku-5-5"
 PROMPT_PATH = Path(__file__).parent / "prompts" / "cv.md"
 TOOLS = (
     "get_job",

@@ -952,10 +952,10 @@ def test_a_read_page_is_parsed_off_the_event_loop(monkeypatch):
     assert on_loop == [False] * 4
 
 
-def test_the_agent_runs_sonnet_at_medium_effort():
-    """Acceptance 5 (owner B20: the model stays Sonnet)."""
+def test_the_agent_runs_haiku_at_medium_effort():
+    """Acceptance 5 (B20), on Haiku since A17."""
     assert finder.INTERACTIVE_FINDER.effort == "medium"
-    assert finder.INTERACTIVE_FINDER.model == "claude-sonnet-5-5"
+    assert finder.INTERACTIVE_FINDER.model == "claude-haiku-5-5"
     assert "Method" in finder.INTERACTIVE_PROMPT
     assert "DOMParser" in finder.INTERACTIVE_PROMPT
     assert "listing pages" in finder.INTERACTIVE_PROMPT

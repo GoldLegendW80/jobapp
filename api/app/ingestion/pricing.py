@@ -20,6 +20,11 @@ The three costs of an estimate ("Tokens", cost):
   times), so a run that reaches `C` can cost more than this amount. Nothing shown to a user
   may call it a maximum.
 
+A model priced by tiers (Haiku 5.5) has a second price for a request whose prompt holds more than
+LONG_PROMPT tokens. An estimate does not know every request it will send, only the largest prompt
+of its high case (`RunEstimate.prompt_max`): when that one is above LONG_PROMPT, the whole
+estimate is priced at the long price, on the safe side.
+
 Amounts are US dollars rounded to the cent, half up, and an amount above zero is never shown as
 0.00 (it becomes 0.01). They are estimates from list prices: the provider's invoice is the only
 exact figure, and the words shown with them say so.
@@ -33,16 +38,18 @@ from fractions import Fraction
 from app.agents.models import CredentialKind
 from app.ingestion.estimate import RunEstimate
 
-# Read on 2026-10-13 from https://platform.claude.com/docs/en/about-claude/pricing, the table
-# "Model pricing": base input, 5 minute cache write, cache hit, output. A cache hit is 0.05 times
-# the base input price of its own model, so it is not the same figure for both models.
+# Opus and Sonnet read on 2026-10-13 from https://platform.claude.com/docs/en/about-claude/pricing,
+# the table "Model pricing": base input, 5 minute cache write, cache hit, output. A cache hit is
+# 0.05 times the base input price of Opus and Sonnet, 0.1 times that of Haiku, whose figures the
+# owner gave on 2026-12-26 (issue #1035).
 # (The address stays in this comment: the CI plan reads a documentation path in a string of the
 # api as a file the api opens.)
-PRICES_AS_OF = date(2026, 10, 13)
+PRICES_AS_OF = date(2026, 12, 26)
 PRICES_SOURCE = "Anthropic list prices for the Claude API, first party, standard speed"
 CURRENCY = "USD"
 CACHE_WRITE_FACTOR = Fraction(5, 4)  # a 5 minute cache write (A14)
 PER = 1_000_000
+LONG_PROMPT = 100_000  # tokens of a request's prompt up to which a tiered price is its base
 CENT = Decimal("0.01")
 ESTIMATE_NOTE = (
     f"Estimates from list prices read on {PRICES_AS_OF.isoformat()}, rounded to the cent. "
@@ -58,13 +65,24 @@ class Price:
     input: Fraction
     output: Fraction
     cache_read: Fraction
+    long: "Price | None" = None  # above LONG_PROMPT tokens of prompt, for a tiered model
 
     @property
     def cache_write(self) -> Fraction:
         return self.input * CACHE_WRITE_FACTOR
 
+    def at(self, prompt: int) -> "Price":
+        """The price of a request whose prompt holds `prompt` tokens."""
+        return self.long if self.long is not None and prompt > LONG_PROMPT else self
+
 
 PRICES: dict[str, Price] = {
+    "claude-haiku-5-5": Price(
+        Fraction(1, 10),
+        Fraction(1, 2),
+        Fraction(1, 100),
+        long=Price(Fraction(1, 2), Fraction(5, 2), Fraction(1, 20)),
+    ),
     "claude-opus-5-5": Price(Fraction(4), Fraction(20), Fraction(1, 5)),
     "claude-sonnet-5-5": Price(Fraction(2), Fraction(10), Fraction(1, 10)),
 }
@@ -104,7 +122,7 @@ def rounded(dollars: Fraction) -> Decimal:
 
 def costs(estimate: RunEstimate, model: str) -> Costs:
     """The three costs of an estimate on `model` (module docstring)."""
-    price = price_of(model)
+    price = price_of(model).at(estimate.prompt_max)
     again = estimate.low_input - estimate.low_fresh
     low = (
         estimate.low_fresh * price.cache_write

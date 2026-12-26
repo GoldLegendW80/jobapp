@@ -102,7 +102,7 @@ def test_triage_on_a_good_fit(
     row = run_row(factory, run)
     assert row.output is not None
     assert "strong fit" in row.output["text"]
-    assert row.model == "claude-opus-5-5"
+    assert row.model == "claude-haiku-5-5"
     kinds = [kind for kind, _ in events(factory, run)]
     assert "tool_denied" not in kinds
     calls = [data["name"] for kind, data in events(factory, run) if kind == "tool_call"]
@@ -191,7 +191,7 @@ def test_a_second_triage_supersedes_the_first(
 
 def test_triage_definition() -> None:
     triage = definitions.get("triage", "production")
-    assert triage.model == "claude-opus-5-5"
+    assert triage.model == "claude-haiku-5-5"
     assert triage.needs_job
     assert not triage.test_only
     assert triage.tools == ("get_job", "get_profile_section", "propose_note", "propose_status")
@@ -250,7 +250,7 @@ def test_triage_tools_are_what_they_were() -> None:
     the tools accept did not change with it."""
     triage = definitions.get("triage", "production")
     assert triage.tools == ("get_job", "get_profile_section", "propose_note", "propose_status")
-    assert (triage.model, triage.max_turns, triage.effort) == ("claude-opus-5-5", 12, "medium")
+    assert (triage.model, triage.max_turns, triage.effort) == ("claude-haiku-5-5", 12, "medium")
     assert triage.default_message == "Assess this job posting for me."
 
 

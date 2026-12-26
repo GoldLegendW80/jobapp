@@ -166,7 +166,7 @@ def test_send_stores_the_message_and_queues_the_run(
     assert run["agent"] == "job_chat"
     assert run["job_id"] == str(job)
     assert run["input"] == {"thread_id": thread}
-    assert run["model"] == "claude-opus-5-5"
+    assert run["model"] == "claude-haiku-5-5"
     assert recorded.jobs == [
         ("run_agent", (run["id"],), queues.AGENTS, queues.agent_run_job_id(run["id"]))
     ]

@@ -299,7 +299,7 @@ export const AGENT_PAGE: AgentPage = {
     },
   ],
   choices: {
-    models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+    models: ["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"],
     efforts: ["low", "medium", "high", "xhigh", "max"],
     credential_kinds: ["claude_subscription", "anthropic_api_key"],
     turns_max: 10000,

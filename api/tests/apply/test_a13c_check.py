@@ -158,8 +158,8 @@ def test_the_definition_is_internal_private_and_has_one_tool() -> None:
     assert found is model_check.APPLY_CHECK
     assert (found.internal, found.private_io, found.live) == (True, True, False)
     assert found.tools == ("report_check",)
-    assert found.model_for(CredentialKind.anthropic_api_key) == "claude-sonnet-5-5"
-    assert found.model_for(CredentialKind.claude_subscription) == "claude-opus-5-5"
+    assert found.model_for(CredentialKind.anthropic_api_key) == "claude-haiku-5-5"
+    assert found.model_for(CredentialKind.claude_subscription) == "claude-haiku-5-5"
     assert (model_check.ESTIMATE_TOKENS, model_check.TOKEN_BUDGET) == (6_500, 13_000)
     assert found.wall_time_s < make_settings("postgresql://x/y").browser_idle_s
     with pytest.raises(definitions.UnknownAgentError):
@@ -432,7 +432,7 @@ def test_a_passed_check_lets_the_decision_go_on_and_records_its_spend(
     assert (made.agent, made.status, made.job_id) == (model_check.NAME, RunStatus.done, None)
     assert set(made.input) == {"request", "token_budget"}
     assert made.input["token_budget"] == model_check.TOKEN_BUDGET
-    assert made.model == "claude-sonnet-5-5"
+    assert made.model == "claude-haiku-5-5"
     # the person's spend: the run is theirs, with its tokens and its cost like every other run
     assert (made.user_id, made.input_tokens, made.output_tokens) == (person_a.user_id, 6_200, 156)
     assert made.cost_usd is not None

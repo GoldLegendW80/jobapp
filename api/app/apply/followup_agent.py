@@ -41,12 +41,12 @@ from app.apply.followup_models import FollowUp
 from app.profile import service as profile_service
 
 NAME = "apply_followup"
-MODEL = "claude-opus-5-5"  # on a subscription, as the documents writers
+MODEL = "claude-haiku-5-5"  # on a subscription, as the documents writers
 READ = "read_follow_up"
 SUBMIT = "submit_follow_up"
 TOOLS = (READ, SUBMIT)
 PROMPT_PATH = Path(__file__).parent / "prompts" / "followup.md"
-MODEL_API_KEY = "claude-sonnet-5-5"
+MODEL_API_KEY = "claude-haiku-5-5"
 MAX_TURNS = 6  # one read, a submit, a fixed submit, closing lines
 WALL_TIME_S = 300.0
 POSTING_MAX = 8000

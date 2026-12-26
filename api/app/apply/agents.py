@@ -8,7 +8,7 @@ two. It asks of the runner (app/agents/runner.py, "What a definition can ask of 
   refuses it and GET /api/agents does not list it;
 - `private_io`, `live_text=False`: the run's events hold the tool's name and sizes, never an
   answer, its output holds counts, and nothing of it is live;
-- `model_by_credential`: Opus on a subscription, Sonnet on an API key (the writers' choice,
+- `model_by_credential`: Haiku on a subscription and on an API key (the writers' choice,
   documents D7), the turns and the wall time below;
 - `token_budget`: `agent.TOKEN_BUDGET` (34,000, twice the spec's estimate of one call), written
   in the run's input by `RuntimeAnswerAgent`; a run that reaches it is stopped by the runner and
@@ -75,8 +75,8 @@ NAME = "apply_answer"
 SUBMIT = "submit_answers"
 TOOLS = (SUBMIT,)
 PROMPT_PATH = Path(__file__).parent / "prompts" / "answer.md"
-MODEL = "claude-opus-5-5"
-MODEL_API_KEY = "claude-sonnet-5-5"
+MODEL = "claude-haiku-5-5"
+MODEL_API_KEY = "claude-haiku-5-5"
 # One submit, one correction if the tool refuses the first, one closing line.
 MAX_TURNS = 3
 # Inside the fill's lease: well under the browser's idle limit (BROWSER_IDLE_S, 300 s by default).

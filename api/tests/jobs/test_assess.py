@@ -163,8 +163,8 @@ def test_the_agent_is_internal_bound_to_its_job_and_listed_in_the_catalog() -> N
     assert agent.bind_job
     assert agent.tools == ("get_job", "get_profile_section", assess.SUBMIT)
     assert not agent.private_io
-    assert agent.model_for(CredentialKind.claude_subscription) == "claude-opus-5-5"
-    assert agent.model_for(CredentialKind.anthropic_api_key) == "claude-sonnet-5-5"
+    assert agent.model_for(CredentialKind.claude_subscription) == "claude-haiku-5-5"
+    assert agent.model_for(CredentialKind.anthropic_api_key) == "claude-haiku-5-5"
     assert catalog.category_of(agent) == "jobs"
     assert catalog.starter(agent) == "The Assess button of a posting's page"
     assert definitions.module_of(assess.NAME) == "app.jobs.assess"

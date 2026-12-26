@@ -10,7 +10,7 @@ tools.py). The definition asks the runner for everything a run over a private do
   POST /api/agents/runs and absent from GET /api/agents.
 - `private_io`: the events hold tool names and sizes, never a value, the output holds counts, and
   nothing is live.
-- `model_by_credential`: Opus on a subscription, Sonnet on an API key, chosen by the runner when
+- `model_by_credential`: Haiku on a subscription and on an API key, chosen by the runner when
   it has read the credential.
 - `bind`: `bind_step` below says, in code, which document part the run reads. No tool takes an
   id, so the model cannot point the run elsewhere.
@@ -59,8 +59,8 @@ if importlib.util.find_spec("claude_agent_sdk") is not None:
     from app.ingestion import transcribe as _transcribe  # noqa: F401
 
 EXTRACT_NAME = "profile_extract"
-EXTRACT_MODEL = "claude-opus-5-5"
-EXTRACT_MODEL_API_KEY = "claude-sonnet-5-5"
+EXTRACT_MODEL = "claude-haiku-5-5"
+EXTRACT_MODEL_API_KEY = "claude-haiku-5-5"
 EXTRACT_MAX_TURNS = 40
 EXTRACT_WALL_TIME_S = 900.0  # 15 minutes
 PROMPT_PATH = Path(__file__).parent / "prompts" / "extract.md"

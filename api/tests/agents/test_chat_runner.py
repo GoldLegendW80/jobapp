@@ -126,7 +126,7 @@ def test_a_conversation_rebuilt_from_the_database(
         assert options.continue_conversation is False
         assert options.fork_session is False
         assert options.system_prompt == definitions.JOB_CHAT.system_prompt
-        assert options.model == "claude-opus-5-5"
+        assert options.model == "claude-haiku-5-5"
         assert sorted(options.allowed_tools) == [
             "mcp__app__get_job",
             "mcp__app__get_profile_section",
@@ -293,7 +293,7 @@ def test_get_job_is_bound_to_the_threads_job(stage: Stage, factory: sessionmaker
 
 def test_chat_definition() -> None:
     agent = definitions.JOB_CHAT
-    assert agent.model == "claude-opus-5-5"
+    assert agent.model == "claude-haiku-5-5"
     assert agent.tools == ("get_job", "get_profile_section")
     assert agent.chat
     assert agent.bind_job
