@@ -58,10 +58,10 @@ IMAGE_TEXT_CHARS = 3_000
 # (owner, 2026-11-08).
 EXTRACTOR_VERSION = 2
 
-# Decision 5: a subscription runs on the default model, an API key on the second one. The two
-# ingestion agents carry the same mapping as `model_by_credential` (G9, G14).
+# Decision 5: a subscription runs on the default model, an API key on its own (Haiku on both
+# since A17). The two ingestion agents carry the same mapping as `model_by_credential` (G9, G14).
 MODEL = DEFAULT_MODEL
-MODEL_BY_CREDENTIAL: dict[str, str] = {CredentialKind.anthropic_api_key.value: "claude-sonnet-5-5"}
+MODEL_BY_CREDENTIAL: dict[str, str] = {CredentialKind.anthropic_api_key.value: "claude-haiku-5-5"}
 
 # On since G14 shipped the transcription agent (module docstring).
 TRANSCRIPTION = True

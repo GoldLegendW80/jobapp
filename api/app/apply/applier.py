@@ -125,7 +125,7 @@ logger = logging.getLogger(__name__)
 
 NAME = "apply_agent"
 PURPOSE = "apply_agent"  # browserd's actions.AGENT_PURPOSE
-MODEL = "claude-sonnet-5-5"  # as the website search's agent (B20)
+MODEL = "claude-haiku-5-5"  # as the website search's agent (B20)
 MAX_TURNS = 10_000  # no cap of its own, as on the Mac: the lease's hour and the idle timer hold
 # The lease's hour, inside the fill job; no longer than the longest agent the agents queue counts
 # (catalog._in_a_decision). An ask's wait counts in it, cut to the time left (`_wait_left`).

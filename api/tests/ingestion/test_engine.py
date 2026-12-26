@@ -303,8 +303,14 @@ def test_resume_with_the_credential_still_broken(
 
 
 def test_a_credential_replaced_by_another_kind_pauses_before_the_next_step(
-    factory: sessionmaker[Session], alice: uuid.UUID, keyring: Keyring, settings: Settings
+    factory: sessionmaker[Session],
+    alice: uuid.UUID,
+    keyring: Keyring,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Both kinds run on Haiku since A17: the pause holds for kinds whose models differ.
+    monkeypatch.setitem(plan.MODEL_BY_CREDENTIAL, "anthropic_api_key", "claude-sonnet-5-5")
     run_id = started(factory, alice, settings)
     (first,) = eh.agent_runs_of(factory, alice)
     assert first.model == plan.model_for(CredentialKind.anthropic_api_key)

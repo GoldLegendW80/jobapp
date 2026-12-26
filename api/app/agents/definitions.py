@@ -2,7 +2,7 @@
 limits (SPEC-agents.md, Runtime). Plain data, no SDK import: the api validates a new run against
 these, and the worker (app/agents/runner.py) turns one into Claude Agent SDK options.
 
-Every agent runs on `claude-opus-5-5` unless its definition says otherwise. Limits are technical
+Every agent runs on `claude-haiku-5-5` unless its definition says otherwise. Limits are technical
 only (no spending cap, SPEC-agents.md Decisions): `max_turns` is passed to the SDK, `wall_time_s`
 is enforced by the runner, which stops the run when it is exceeded.
 
@@ -50,10 +50,10 @@ if TYPE_CHECKING:
     from app.agents.models import AgentRun
     from app.config import Settings
 
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-haiku-5-5"
 # The models an agent may run on: the ones the code names and the Agents tab of Admin offers
 # (agents A6). Claude models only, by their current ids.
-MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
+MODELS = ("claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5")
 # The effort levels Claude Code takes: the SDK's EffortLevel, in its order (xhigh falls back to
 # high on a model without it). tests/agents/test_admin_agents.py compares them with the SDK's.
 EFFORTS = ("low", "medium", "high", "xhigh", "max")

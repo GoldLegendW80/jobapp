@@ -121,9 +121,9 @@ def test_the_definition_is_internal_private_and_has_one_tool() -> None:
     assert found.private_io
     assert not found.live
     assert found.tools == ("submit_answers",)
-    assert found.model == "claude-opus-5-5"
-    assert found.model_for(CredentialKind.anthropic_api_key) == "claude-sonnet-5-5"
-    assert found.model_for(CredentialKind.claude_subscription) == "claude-opus-5-5"
+    assert found.model == "claude-haiku-5-5"
+    assert found.model_for(CredentialKind.anthropic_api_key) == "claude-haiku-5-5"
+    assert found.model_for(CredentialKind.claude_subscription) == "claude-haiku-5-5"
     assert found.wall_time_s < make_settings("postgresql://x/y").browser_idle_s
     assert agent.TOKEN_BUDGET == 34_000
     # internal: POST /api/agents/runs and GET /api/agents never know it
@@ -391,7 +391,7 @@ def test_a_fill_answers_the_open_question_through_an_apply_answer_run(
     assert (made.agent, made.status, made.job_id) == (agents.NAME, RunStatus.done, None)
     assert set(made.input) == {"request", "token_budget"}
     assert made.input["token_budget"] == agent.TOKEN_BUDGET
-    assert made.model == "claude-sonnet-5-5"  # an API key
+    assert made.model == "claude-haiku-5-5"  # an API key
     # Activity: a step of the application's run, triggered as its mode says
     recorded = runs.WorkflowRef(made.workflow, made.workflow_run_id, made.workflow_trigger)
     assert recorded == agent.application_flow(app_id, found.mode)

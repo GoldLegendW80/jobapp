@@ -44,6 +44,7 @@ __all__ = ["g6_tools", "streams"]
 
 OPUS = "claude-opus-5-5"
 SONNET = "claude-sonnet-5-5"
+HAIKU = "claude-haiku-5-5"  # every agent's default model (A17)
 # As the ingestion plan writes its two agents.
 BY_KIND = agent("g6_model", model=OPUS, model_by_credential={"anthropic_api_key": SONNET})
 ANSWER = [init(), assistant("m1", text("Done."))]
@@ -221,14 +222,14 @@ def test_the_products_agents_name_no_model_per_credential(name: str) -> None:
     found = definitions.AGENTS[name]
     assert found.model_by_credential is None
     for kind in (KEY, SUBSCRIPTION, "anthropic_api_key", "claude_subscription", None):
-        assert found.model_for(kind) == OPUS
+        assert found.model_for(kind) == HAIKU
 
 
 @pytest.mark.parametrize(
     ("kind", "secret"), [(KEY, API_KEY), (SUBSCRIPTION, OAUTH)], ids=["key", "subscription"]
 )
 @pytest.mark.parametrize("name", ["echo", "triage"])
-def test_a_product_agent_runs_on_opus_whatever_the_credential(
+def test_a_product_agent_runs_on_the_default_whatever_the_credential(
     name: str,
     kind: CredentialKind,
     secret: str,
@@ -244,9 +245,9 @@ def test_a_product_agent_runs_on_opus_whatever_the_credential(
     backends = Backends()
     rc = run_context(settings, factory, keyring, backends=backends)
     execute(rc, run_id)
-    assert backends.made[0].seen_options.model == OPUS
+    assert backends.made[0].seen_options.model == HAIKU
     row = run_row(factory, run_id)
-    assert (row.model, row.credential_kind) == (OPUS, kind)
+    assert (row.model, row.credential_kind) == (HAIKU, kind)
 
 
 def test_reading_the_credential_does_not_touch_the_model_of_a_product_agent(
@@ -281,7 +282,7 @@ def test_model_for() -> None:
     )
     with pytest.raises(ValueError, match="password"):
         BY_KIND.model_for("password")
-    assert agent("g6_model", model_by_credential={}).model_for(KEY) == OPUS
+    assert agent("g6_model", model_by_credential={}).model_for(KEY) == HAIKU
     assert hash(BY_KIND) == hash(BY_KIND)  # a mapping among its fields does not break hashing
 
 
@@ -299,7 +300,7 @@ def test_record_credential_kind_with_and_without_a_model(
     with factory() as db, db.begin():
         runs.record_credential_kind(db, run_id, SUBSCRIPTION)
     assert (run_row(factory, run_id).model, run_row(factory, run_id).credential_kind) == (
-        OPUS,
+        HAIKU,
         SUBSCRIPTION,
     )
     with factory() as db, db.begin():

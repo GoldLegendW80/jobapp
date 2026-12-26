@@ -36,7 +36,7 @@ fourth run, and a posting's letter still starts at its CV's panel's end.
 2. The seven reviews (`ROLES`), at most `AT_ONCE` (3) runs at once, so the person's fourth run
    slot (`runs.ACTIVE_PER_USER` is 4) stays free for a click or a chat. Each reviewer is its own
    agent (`documents_panel_<role>`), tool free but for one report tool with a strict schema
-   (`Review`, checked per role by `check_review`), on the person's own credential, Sonnet by
+   (`Review`, checked per role by `check_review`), on the person's own credential, Haiku by
    default. Each gets ONLY the document, the brief and its own role in escaped data blocks: the
    five readers never see each other's answers, the recruiter gets the top third only. A
    reviewer that fails, times out, finds the person's runs all active past the bound (above) or
@@ -115,7 +115,7 @@ logger = logging.getLogger("app.documents.panel")
 FUNCTION = "documents_panel"  # the arq job on the agents queue (app/worker.py)
 REVIEW_TOOL = "report_review"
 MERGE_TOOL = "report_mistakes"
-MODEL = "claude-sonnet-5-5"  # Sonnet by default, on a subscription as on an API key
+MODEL = "claude-haiku-5-5"  # on a subscription as on an API key
 MAX_TURNS = 3
 WALL_TIME_S = 150.0
 AT_ONCE = 3

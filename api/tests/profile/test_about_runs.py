@@ -176,7 +176,8 @@ def test_the_cost_shows_on_an_api_key_and_never_on_a_subscription(
     estimate = api.get(URL, token=token).json()["parts"][0]["estimate"]
     assert estimate["tokens"]["low"] < estimate["tokens"]["high"]
     assert estimate["cost"]["currency"] == "USD"
-    assert 0 < float(estimate["cost"]["low"]) < float(estimate["cost"]["high"]) < 0.5
+    # Haiku (A17): both round to a cent or two.
+    assert 0 < float(estimate["cost"]["low"]) <= float(estimate["cost"]["high"]) < 0.5
     other_id = make_user(factory, email=OTHER, name="other").id
     give_key(factory, other_id, CredentialKind.claude_subscription)
     estimate = api.get(URL, token=api.login_token(OTHER)).json()["parts"][0]["estimate"]
