@@ -847,3 +847,47 @@ form question"; SPEC-browser, A51.
   "Yes" beside "No") passes as an answer, its send to the page's own site then being a possible
   send (`step_submit`); a control beside its other answer only through a wrapper of its own
   (each button in its own `<div>`) counts only by its group or the form's empty fields.
+
+## A52: the answer check accepts what the profile states (issue #1033)
+
+Evidence, production, 2026-12-19 to 2026-12-26: Apply by itself started 5 applications and sent
+none; 3 ended `model_check_flagged` after the two correction rounds of A49, on Welcome to the
+Jungle forms, each on a required answer on salary, earliest start, notice period, location or
+relocation, or a "Oui", each restating the profile's answers section: the check's profile
+(`agent.profile_for`) held none of it, and its prompt flagged any answer on those topics and any
+bare yes or no. Branch `apply/A52-check-profile-facts`. SPEC-apply, "Answers to standard
+questions", "The check by model accepts what the profile states".
+
+- Done: what the check reads. `model_check.profile_for`, its own allowlist: `agent.profile_for`
+  (unchanged for the answer agent), with `STATED_FIELDS` of the answers, the salary as the stance
+  in force names it (`_salary`, as `AnswersSection.salary_stance_of`), and `IDENTITY_FIELDS` (city,
+  country, languages) of the identity; the answers and the identity first, so the cut at
+  `PROFILE_MAX` keeps them. The first line gives today's date (`Request.today`, from the
+  decision's clock) and the posting block its location (`Request.posting_location`).
+- Done: the prompt (`prompts/check.md`). `person_rule` applies to an answer on the person's topics
+  only where it says what the profile does not state; a restatement, in any language, whole or
+  shortened, is no claim as long as it drops no condition or limit the profile sets (a place, a
+  country, a share of travel, a number of days on site, a date); a bare yes or no is no claim
+  where the profile settles the question: work authorization only by the entry of the country
+  the question names, or of the posting's country when it names none (no entry, or no country at
+  all, as for a remote posting with no location, is not settled); relocation for the posting's
+  place, travel and on site or hybrid work on the question's terms (relocation "within France
+  only" does not settle a yes for Berlin); a language at the level the question asks or above; a
+  yes or no with no question is never settled. An earliest start before today makes "as soon as
+  possible" or the notice period the profile's fact, and "immediately" only when no notice period
+  is stated; the pay follows the stance (`_salary` reads an unknown stance as `leave_blank`); any
+  figure the profile does not give is `not_in_profile`. The other codes and the rest of
+  `person_rule` are unchanged.
+- Tests: tests/apply/test_a52_check_profile_facts.py (what the check reads and never reads, the
+  salary per stance, the cut, today and the location, the prompt's words, and on a real Postgres
+  the request and the prompt of restating answers in French and in English and of answers beyond
+  the profile, with the recorded streams' verdicts: no model runs in tests).
+- Declared open points: the judgement is the model's: no test runs a model, so a restatement the
+  model still flags, or a figure it lets through, is seen only in production (nothing flagged is
+  sent, hard rule 4 unchanged). "Where the person lives" is read from the identity's
+  city and country only, not from a free text of the profile.
+- Follow ups (review of #1036): when earliest_start is a later date and a notice period is also
+  stated, earliest_start should decide a start question, not the notice period; `Request.today` is
+  the UTC date, so near midnight it can be one day off the person's local date (only an earliest
+  start of today or yesterday); `willing_onsite` true settles on site work in general, not a daily
+  commute to a named city far from the identity's city: tie it to the posting's place.
