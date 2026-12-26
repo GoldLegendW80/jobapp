@@ -10,6 +10,7 @@ from app.agents.models import CredentialKind
 from app.ingestion import plan
 from app.ingestion.plan import Document, Identity, LimitError, Refusal, StepKind
 
+HAIKU = "claude-haiku-5-5"
 OPUS = "claude-opus-5-5"
 SONNET = "claude-sonnet-5-5"
 
@@ -125,10 +126,10 @@ def test_images_go_in_groups_of_at_most_eight_in_order() -> None:
 
 
 def test_the_model_follows_the_kind_of_credential() -> None:
-    assert plan.model_for(None) == OPUS
-    assert plan.model_for(CredentialKind.claude_subscription) == OPUS
-    assert plan.model_for("anthropic_api_key") == SONNET
-    assert plan.models() == {OPUS, SONNET}
+    assert plan.model_for(None) == HAIKU
+    assert plan.model_for(CredentialKind.claude_subscription) == HAIKU
+    assert plan.model_for("anthropic_api_key") == HAIKU
+    assert plan.models() == {HAIKU}
     with pytest.raises(ValueError, match="a_kind_that_does_not_exist"):
         plan.model_for("a_kind_that_does_not_exist")
 

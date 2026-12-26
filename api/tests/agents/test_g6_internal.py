@@ -347,5 +347,5 @@ def test_the_products_agents_are_neither_internal_nor_private_nor_bound() -> Non
         assert found.on_final is None
         assert found.model_by_credential is None
         assert found.live is True
-        assert found.model == "claude-opus-5-5"
+        assert found.model == "claude-haiku-5-5"
     assert runs.ACTIVE_PER_USER == 4

@@ -118,8 +118,8 @@ def test_the_definition_asks_for_a_private_bound_internal_run() -> None:
     assert not agent.live
     assert agent.bind_job
     assert agent.bind is writer_cv.bind_generation
-    assert agent.model_for("anthropic_api_key") == "claude-sonnet-5-5"
-    assert agent.model_for(None) == "claude-opus-5-5"
+    assert agent.model_for("anthropic_api_key") == "claude-haiku-5-5"
+    assert agent.model_for(None) == "claude-haiku-5-5"
     assert agent.max_turns == 10
     assert agent.wall_time_s == 300
     # The agents module's get_profile_section reads every section: the writer never has it.

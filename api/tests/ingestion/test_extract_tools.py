@@ -1474,9 +1474,9 @@ def test_the_agent_is_registered_internal_private_and_bound() -> None:
     assert agent.tools == (READ, PROPOSE)  # no built-in tool, and nothing else of the app
     assert set(agent.tools) <= set(app_tools.FACTORIES)
     assert (agent.max_turns, agent.wall_time_s, agent.effort) == (40, 900.0, "medium")
-    assert agent.model_for(CredentialKind.claude_subscription) == "claude-opus-5-5"
-    assert agent.model_for(CredentialKind.anthropic_api_key) == "claude-sonnet-5-5"
-    assert agent.model_for(None) == "claude-opus-5-5"
+    assert agent.model_for(CredentialKind.claude_subscription) == "claude-haiku-5-5"
+    assert agent.model_for(CredentialKind.anthropic_api_key) == "claude-haiku-5-5"
+    assert agent.model_for(None) == "claude-haiku-5-5"
     assert agents.EXTRACT_NAME not in {listed.name for listed in definitions.listed("production")}
     assert agent.prompt({}, None) == agents.FIRST_MESSAGE
 

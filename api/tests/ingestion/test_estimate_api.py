@@ -43,8 +43,8 @@ from tests.ingestion.helpers import (
 ESTIMATE = "/api/ingestion/runs/estimate"
 CONSENT = "/api/ingestion/consent"
 V = estimate_router.CONSENT_VERSION  # the version a consent is recorded under today
+HAIKU = "claude-haiku-5-5"  # both kinds of credential since A17
 OPUS = "claude-opus-5-5"
-SONNET = "claude-sonnet-5-5"
 KEYRING = Keyring(secrets.token_bytes(KEY_BYTES))
 
 
@@ -114,16 +114,19 @@ def test_an_api_key_reads_the_range_the_ceiling_and_the_three_costs(
     body = response.json()
     # By hand ("Tokens"): L = 263,503.5 and H = 851,011.5, each rounded up once, C = 2 * H.
     assert body["tokens"] == {"low": 263_504, "high": 851_012, "ceiling": 1_702_024}
-    assert (body["credential_kind"], body["model"]) == ("anthropic_api_key", SONNET)
+    assert (body["credential_kind"], body["model"]) == ("anthropic_api_key", HAIKU)
     assert body["model_reason"] == (
-        "Your credential is an Anthropic API key, so the run uses claude-sonnet-5-5."
+        "Your credential is an Anthropic API key, so the run uses claude-haiku-5-5."
     )
+    # By hand, at Haiku's base price (no prompt above 100,000 tokens): low 71,001 tokens seen
+    # first at 0.125, 188,002.5 again at 0.01, 4,500 written at 0.50 (0.013); high 827,011.5 at
+    # 0.10 and 24,000 at 0.50 (0.0947); ceiling 1,702,024 at 0.10 (0.1702).
     assert body["cost"] == {
         "currency": "USD",
-        "low": "0.24",
-        "high": "1.89",
-        "ceiling": "3.40",
-        "prices_as_of": "2026-10-13",
+        "low": "0.01",
+        "high": "0.09",
+        "ceiling": "0.17",
+        "prices_as_of": "2026-12-26",
         "note": pricing.ESTIMATE_NOTE,
     }
     assert body["cost_note"] is None
@@ -163,7 +166,7 @@ def test_a_subscription_reads_tokens_and_no_amount(
     credential(factory, ALICE, CredentialKind.claude_subscription)
     body = answer(api, alice, ids)
     assert body["tokens"] == {"low": 263_504, "high": 851_012, "ceiling": 1_702_024}
-    assert (body["credential_kind"], body["model"]) == ("claude_subscription", OPUS)
+    assert (body["credential_kind"], body["model"]) == ("claude_subscription", HAIKU)
     assert body["cost"] is None
     assert body["cost_note"] == pricing.QUOTA_NOTE
     assert body["can_start"] is True
@@ -227,7 +230,7 @@ def test_finished_steps_are_reused_at_no_cost_unless_read_again(
     assert answer(api, alice, ids)["reused_steps"] == 0  # nothing is registered in this task
     monkeypatch.setattr(estimate_router, "_finished_provider", everything_finished)
     body = answer(api, alice, ids)
-    assert asked == [(user_id(factory, ALICE), 3, SONNET)]
+    assert asked == [(user_id(factory, ALICE), 3, HAIKU)]
     assert (body["steps"], body["reused_steps"]) == (3, 3)
     assert body["tokens"] == {"low": 0, "high": 0, "ceiling": 0}
     assert (body["cost"]["low"], body["cost"]["high"], body["cost"]["ceiling"]) == (
@@ -775,21 +778,21 @@ def test_a_credential_of_the_other_kind_changes_the_estimate_so_the_start_must_c
     """`quote` reads the state of the moment. The dialog asks once and the start asks again
     later, so the start must compare what it computes with what the dialog showed: G10 calls
     `check_echo(fresh, quote_id)` and answers 409 `estimate_changed` when it raises. Here the
-    tokens do not move by one, so the ceiling alone would not tell the two apart, while the
-    model changes and an amount of money appears that the user never saw."""
+    tokens do not move by one, so the ceiling alone would not tell the two apart, and the model
+    stays Haiku (A17), while an amount of money appears that the user never saw."""
     ids = dossier(api, alice)
     credential(factory, ALICE, CredentialKind.claude_subscription)
     shown = answer(api, alice, ids)
-    assert (shown["model"], shown["cost"], shown["cost_note"]) == (OPUS, None, pricing.QUOTA_NOTE)
+    assert (shown["model"], shown["cost"], shown["cost_note"]) == (HAIKU, None, pricing.QUOTA_NOTE)
     estimate_router.check_echo(fresh_quote(factory, ALICE, ids), shown["quote_id"])  # unchanged
 
     credential(factory, ALICE)  # in another tab, the subscription is replaced by an API key
     now = answer(api, alice, ids)
-    assert (now["model"], now["cost_note"]) == (SONNET, None)
+    assert (now["model"], now["cost_note"]) == (HAIKU, None)
     assert (now["cost"]["low"], now["cost"]["high"], now["cost"]["ceiling"]) == (
-        "0.24",
-        "1.89",
-        "3.40",
+        "0.01",
+        "0.09",
+        "0.17",
     )
     assert now["tokens"] == shown["tokens"]
     assert now["consent"] == shown["consent"]
@@ -816,10 +819,10 @@ def test_an_api_key_replaced_by_a_subscription_changes_the_estimate_too(
     ids = dossier(api, alice)
     credential(factory, ALICE)
     shown = answer(api, alice, ids)
-    assert (shown["model"], shown["cost"]["ceiling"]) == (SONNET, "3.40")
+    assert (shown["model"], shown["cost"]["ceiling"]) == (HAIKU, "0.17")
     credential(factory, ALICE, CredentialKind.claude_subscription)
     now = answer(api, alice, ids)
-    assert (now["model"], now["cost"], now["cost_note"]) == (OPUS, None, pricing.QUOTA_NOTE)
+    assert (now["model"], now["cost"], now["cost_note"]) == (HAIKU, None, pricing.QUOTA_NOTE)
     assert now["tokens"] == shown["tokens"]
     assert now["quote_id"] != shown["quote_id"]
     refused(fresh_quote(factory, ALICE, ids), shown["quote_id"])
@@ -879,7 +882,7 @@ def test_whatever_changes_what_was_shown_changes_the_quote_id(
     # A deploy changes a price: the same tokens and the same model, other amounts.
     with monkeypatch.context() as deploy:
         dearer = pricing.Price(Fraction(3), Fraction(15), Fraction(3, 20))
-        deploy.setitem(pricing.PRICES, SONNET, dearer)
+        deploy.setitem(pricing.PRICES, HAIKU, dearer)
         now = answer(api, alice, ids)
         assert (now["tokens"], now["model"]) == (shown["tokens"], shown["model"])
         assert now["cost"]["ceiling"] == "5.11"  # 1,702,024 tokens at 3 USD per million

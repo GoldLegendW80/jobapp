@@ -567,11 +567,11 @@ def test_a_lease_of_900_seconds_in_the_api_copy_does_not_cut_the_search():
 
 
 @pytest.mark.parametrize("kind", list(CredentialKind))
-def test_the_search_agent_runs_sonnet_for_every_credential_kind(kind):
+def test_the_search_agent_runs_haiku_for_every_credential_kind(kind):
     definition = finder.INTERACTIVE_FINDER
-    assert definition.model == "claude-sonnet-5-5"
-    assert definition.model_for(kind) == "claude-sonnet-5-5"
-    assert definition.model_for(None) == "claude-sonnet-5-5"
+    assert definition.model == "claude-haiku-5-5"
+    assert definition.model_for(kind) == "claude-haiku-5-5"
+    assert definition.model_for(None) == "claude-haiku-5-5"
 
 
 # --- the line, as the agent is told it --------------------------------------------------------

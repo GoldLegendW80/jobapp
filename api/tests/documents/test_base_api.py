@@ -104,8 +104,8 @@ def test_the_documents_consent_has_no_route_any_more() -> None:
 
 def test_the_estimates_are_priced_with_the_writers_model_of_the_credential() -> None:
     assert estimate.model_for(None) is None
-    assert estimate.model_for(CredentialKind.anthropic_api_key) == "claude-sonnet-5-5"
-    assert estimate.model_for(CredentialKind.claude_subscription) == "claude-opus-5-5"
+    assert estimate.model_for(CredentialKind.anthropic_api_key) == "claude-haiku-5-5"
+    assert estimate.model_for(CredentialKind.claude_subscription) == "claude-haiku-5-5"
 
 
 # --- building from the profile ------------------------------------------------------------------

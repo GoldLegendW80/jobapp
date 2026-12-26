@@ -198,7 +198,7 @@ def test_the_thing_is_gone_the_run_fails_before_any_model_call(
     assert execute(rc, run_id) is RunStatus.failed
     row = run_row(factory, run_id)
     assert row.error == runner.BINDING_GONE == "This document no longer exists."
-    assert row.model == "claude-opus-5-5"
+    assert row.model == "claude-haiku-5-5"
     assert row.credential_kind is None  # the credential was never read
     assert (row.input_tokens, row.output_tokens, row.output) == (None, None, None)
     assert asked == [None]

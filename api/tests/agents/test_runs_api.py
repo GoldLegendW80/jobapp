@@ -90,10 +90,10 @@ def test_agents_list(api: Api, alice: str) -> None:
     assert response.status_code == 200
     items = response.json()["items"]
     assert [item["name"] for item in items] == ["echo", "triage"]
-    assert items[0]["model"] == "claude-opus-5-5"
+    assert items[0]["model"] == "claude-haiku-5-5"
     assert items[0]["test_only"] is True
     assert items[0]["needs_job"] is False
-    assert items[1]["model"] == "claude-opus-5-5"
+    assert items[1]["model"] == "claude-haiku-5-5"
     assert items[1]["test_only"] is False
     assert items[1]["needs_job"] is True
 
@@ -109,7 +109,7 @@ def test_start_queues_and_enqueues(
     assert body["status"] == "queued"
     assert body["agent"] == "echo"
     assert body["input"] == {"message": "Bonjour 👋"}
-    assert body["model"] == "claude-opus-5-5"
+    assert body["model"] == "claude-haiku-5-5"
     assert body["cancel_requested"] is False
     assert body["duration_s"] is None
     run_id = body["id"]
