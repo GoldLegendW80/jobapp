@@ -141,6 +141,7 @@ SALARY = [
     ("range", "range", POLICY, RANGES, "range", None, RANGES),
     ("range, none written", "range", POLICY, [], "range", None, None),
     ("leave blank, both written", "leave_blank", POLICY, RANGES, "leave_blank", None, None),
+    ("an unknown stance", "negotiable", POLICY, RANGES, "leave_blank", None, None),
 ]
 
 
@@ -228,6 +229,8 @@ def test_the_prompt_accepts_a_restatement_and_still_flags_what_goes_beyond() -> 
     # A restatement of what the profile states is no claim, in any language, shortened or whole.
     assert "An answer that states what these hold on its topic is not a claim" in flat
     assert "in any language, whole or shortened" in flat
+    # A shortened restatement keeps every limit the profile sets.
+    assert "as long as it drops no condition or limit the profile sets" in flat
     for name in (*model_check.STATED_FIELDS, "salary_stance", "salary_policy", "salary_ranges"):
         assert name in flat, name
     # Beyond the profile, still a claim.
@@ -235,6 +238,10 @@ def test_the_prompt_accepts_a_restatement_and_still_flags_what_goes_beyond() -> 
     assert "a number, a date, a place, a country or a stance the profile does not give" in flat
     # The start: the profile's date or notice; a date in the past reads as as soon as possible.
     assert "When earliest_start is a date before today" in flat
+    past = flat.split("When earliest_start is a date before today", 1)[1].split(". ", 1)[0]
+    assert '"as soon as possible" or the notice period' in past
+    assert "immediately" not in past.lower()
+    assert "fact only when the profile states no notice_period" in flat
     assert "Any other date or delay is person_rule" in flat
     # The pay: the stance decides; any other figure stays not_in_profile.
     assert 'With "leave_blank", or no salary_stance, any answer on pay is person_rule' in flat
@@ -242,6 +249,22 @@ def test_the_prompt_accepts_a_restatement_and_still_flags_what_goes_beyond() -> 
     # Yes or no: settled by the profile, not a claim; otherwise, still one.
     assert "a bare yes or no that answers a yes or no question is not a claim" in flat
     assert "the opposite of what it states, is person_rule" in flat
+    # Work authorization: the country the question names, by its own entry only.
+    assert "the right to work in the country the question names" in flat
+    assert "or the posting's country when the question names none" in flat
+    assert "only by that country's own work_authorization entry" in flat
+    assert "a country with no entry of its own" in flat
+    assert "a question with no country while the posting gives none" in flat
+    assert "the posting's country (its work_authorization entry" not in flat
+    # Relocation and travel: for the posting's place and on the question's terms.
+    assert "Relocation to the posting's place, travel or on site or hybrid work" in flat
+    assert "on the terms the question names" in flat
+    assert 'relocation "within France only" does not settle a yes to relocating to Berlin' in flat
+    # Languages: at the level the question asks.
+    assert "A language the profile lists, at the level the question asks or above" in flat
+    assert "is not settled by a language listed without that level" in flat
+    # No question, nothing settled.
+    assert "A bare yes or no with no question (an empty question) is never settled" in flat
     # The rest of person_rule is unchanged.
     assert '"None", "N/A" or "Not applicable"' in flat
     assert "why they left or would leave a job" in flat

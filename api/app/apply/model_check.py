@@ -103,6 +103,7 @@ FREE_TEXT = frozenset({"text", "textarea"})
 EVENT = "model_check"
 CODES = ("not_in_profile", "rounded_up", "relabelled", "tone", "person_rule")
 MAX_ANSWERS = 20
+SALARY_STANCES = frozenset({"leave_blank", "range", "sentence"})
 # What the check reads of the person's answers besides `agent.profile_for`'s: what they stated on
 # the topics of `person_rule` (prompts/check.md), so an answer that restates it passes. The salary
 # is read apart (`_salary`): only what the stance in force names.
@@ -363,6 +364,8 @@ def _salary(stored: Mapping[str, Any]) -> dict[str, Any]:
     stance = stored.get("salary_stance") or (
         "sentence" if stored.get("salary_policy") else "leave_blank"
     )
+    if stance not in SALARY_STANCES:
+        stance = "leave_blank"
     found: dict[str, Any] = {"salary_stance": stance}
     if stance == "sentence" and stored.get("salary_policy"):
         found["salary_policy"] = stored["salary_policy"]

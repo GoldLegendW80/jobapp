@@ -866,10 +866,18 @@ questions", "The check by model accepts what the profile states".
   decision's clock) and the posting block its location (`Request.posting_location`).
 - Done: the prompt (`prompts/check.md`). `person_rule` applies to an answer on the person's topics
   only where it says what the profile does not state; a restatement, in any language, whole or
-  shortened, is no claim; a bare yes or no is no claim where the profile settles the question;
-  an earliest start before today makes "as soon as possible" or the notice period the profile's
-  fact; the pay follows the stance; any figure the profile does not give is `not_in_profile`. The
-  other codes and the rest of `person_rule` are unchanged.
+  shortened, is no claim as long as it drops no condition or limit the profile sets (a place, a
+  country, a share of travel, a number of days on site, a date); a bare yes or no is no claim
+  where the profile settles the question: work authorization only by the entry of the country
+  the question names, or of the posting's country when it names none (no entry, or no country at
+  all, as for a remote posting with no location, is not settled); relocation for the posting's
+  place, travel and on site or hybrid work on the question's terms (relocation "within France
+  only" does not settle a yes for Berlin); a language at the level the question asks or above; a
+  yes or no with no question is never settled. An earliest start before today makes "as soon as
+  possible" or the notice period the profile's fact, and "immediately" only when no notice period
+  is stated; the pay follows the stance (`_salary` reads an unknown stance as `leave_blank`); any
+  figure the profile does not give is `not_in_profile`. The other codes and the rest of
+  `person_rule` are unchanged.
 - Tests: tests/apply/test_a52_check_profile_facts.py (what the check reads and never reads, the
   salary per stance, the cut, today and the location, the prompt's words, and on a real Postgres
   the request and the prompt of restating answers in French and in English and of answers beyond
@@ -878,3 +886,8 @@ questions", "The check by model accepts what the profile states".
   model still flags, or a figure it lets through, is seen only in production (nothing flagged is
   sent, hard rule 4 unchanged). "Where the person lives" is read from the identity's
   city and country only, not from a free text of the profile.
+- Follow ups (review of #1036): when earliest_start is a later date and a notice period is also
+  stated, earliest_start should decide a start question, not the notice period; `Request.today` is
+  the UTC date, so near midnight it can be one day off the person's local date (only an earliest
+  start of today or yesterday); `willing_onsite` true settles on site work in general, not a daily
+  commute to a named city far from the identity's city: tie it to the posting's place.
