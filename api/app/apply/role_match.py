@@ -28,10 +28,9 @@ Source decorations (A53, issue #1034) are taken off both titles before their par
 source's when it is a date (2026-11-17, 17/11/2026), whole parts of the posting's place followed
 by a country of COUNTRIES ("Paris,FR"), or the employer's name followed by a word of GROUP_WORDS
 ("Example Group" for "Example SAS"); the employer's whole name and the posting's place there are
-decorations as in any part. A leading bracketed tag is the employer's team ("[ Example Labs ]")
-when it holds two words or more, its first the first word of the employer's name, and none of
-them a job's noun, a level or contract of LEVEL_WORDS, or a number. Any other segment or tag
-stays a role part, so a level, a team or a place the posting did not say still refuses.
+decorations as in any part. Any other segment stays a role part, and so does a bracketed tag
+("[ Example Labs ]"): the same tag on both titles matches, while another team's tag, or a tag
+on one title only, refuses like a level, a team or a place the posting did not say.
 
 `board_addresses`: the addresses of the employer's board on the application systems the agent
 may try (Ashby, Lever, Greenhouse, Workable, SmartRecruiters, Welcome to the Jungle, Teamtailor),
@@ -52,7 +51,10 @@ here: the agent finds it from the employer's site. Toward a pass: a part that is
 the posting's place or the employer's whole name though it reads as a level ("Data Engineer, Lead"
 for the employer "Lead"). Source decorations toward a refusal: a date in words ("17 Nov 2026") or
 in brackets, a country outside COUNTRIES or with no place of the posting before it, a team tag
-in parentheses or not at the title's start, a team tag not led by the employer's first word.
+on one title only (a feed's "[ Example Labs ] - AI Engineer" for the form's "AI Engineer").
+Toward a pass: two different dates in bar segments, both dropped ("Intern | 2026-06-01" for
+"Intern | 2026-09-01"); `is_group` for an employer whose name is a job's noun or a common word
+("Engineer | Data Group" for "Data"); "ca" and "us" read as countries after a place ("Paris, CA").
 """
 
 import re
@@ -165,7 +167,6 @@ APPLY_LEAD = re.compile(
 # A hyphen inside a word ("Full-Stack") joins it; one between spaces or at an end cuts.
 SEPARATORS = re.compile(r"[,;|\u00a6/()\[\]{}:\u00b7\u2022\u2013\u2014]|(?:^|\s)-+(?:\s|$)")
 BARS = re.compile(r"[|\u00a6]")
-TEAM_TAG = re.compile(r"\s*\[([^\[\]]*)\]")
 DATE = re.compile(
     r"\s*(?:(?P<y>\d{4})[-/.](?P<m>\d{1,2})[-/.](?P<d>\d{1,2})"
     r"|(?P<d2>\d{1,2})[-/.](?P<m2>\d{1,2})[-/.](?P<y2>\d{4}))"
@@ -186,15 +187,6 @@ COUNTRIES = frozenset(
      ("finlande",), ("sweden",), ("suede",), ("norway",), ("norvege",)}
 )  # fmt: skip
 GROUP_WORDS = frozenset({"group", "groupe", "gruppe", "groep", "holding"})
-# Words that make a bracketed tag a level or a contract rather than the employer's team.
-LEVEL_WORDS = frozenset(
-    {"senior", "junior", "sr", "jr", "principal", "staff", "lead", "head", "mid", "confirme",
-     "confirmee", "experimente", "experimentee", "debutant", "debutante", "entry", "graduate",
-     "grad", "intern", "internship", "stage", "stagiaire", "alternance", "alternant",
-     "alternante", "apprenti", "apprentie", "apprentice", "apprenticeship", "trainee",
-     "freelance", "contractor", "contract", "cdd", "interim", "vie", "werkstudent", "praktikum",
-     "i", "ii", "iii", "iv"}
-)  # fmt: skip
 
 Run = tuple[str, ...]
 
@@ -280,27 +272,10 @@ def is_group(segment: str, company: str) -> bool:
     return bool(key) and words[: len(key)] == key and bool(rest) and set(rest) <= GROUP_WORDS
 
 
-def employer_tag(tag: str, company: str) -> bool:
-    """A bracketed tag that names the employer's team: two words or more, led by the first word
-    of the employer's name, none a job's noun, a level, a contract or a number."""
-    words = words_of(tag)
-    lead = guardrails.company_key((company or "")[:TITLE_MAX]).split()[:1]
-    if len(words) < 2 or words[:1] != lead or lead[0] in NEUTRAL_WORDS:
-        return False
-    return not any(
-        word in LEVEL_WORDS or word.isdigit() or _names_a_job(words, at, JOB_NOUNS)
-        for at, word in enumerate(words)
-    )
-
-
 def undecorated(title: str | None, company: str, place: str) -> str:
-    """The title without its source decorations (the module docstring): a leading employer's
-    team tag, and the segments after a bar that are a date or the posting's place and country."""
-    text = (title or "")[:TITLE_MAX]
-    tag = TEAM_TAG.match(text)
-    if tag and employer_tag(tag[1], company):
-        text = text[tag.end() :]
-    head, *tail = BARS.split(text)
+    """The title without its source decorations (the module docstring): the segments after a bar
+    that are a date, the posting's place and country, or the employer's group."""
+    head, *tail = BARS.split((title or "")[:TITLE_MAX])
     places = place_runs(place)
     kept = [
         part for part in tail

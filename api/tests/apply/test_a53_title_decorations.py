@@ -26,12 +26,14 @@ SAME = [
     (DECORATED, HEADING, "Example", PLACE),
     (DECORATED, HEADING, "Example Group SAS", PLACE),
     (DECORATED, HEADING, "EXAMPLE GROUP", "Paris, Île-de-France, France"),
-    (DECORATED, ROLE, COMPANY, PLACE),
-    (DECORATED, f"{ROLE} (H/F)", COMPANY, PLACE),
     (DECORATED, f"[example force]: {ROLE}", COMPANY, PLACE),
     (DECORATED.replace("¦", "|"), HEADING, COMPANY, PLACE),
     (DECORATED.replace(" ¦ ", "¦"), HEADING, COMPANY, PLACE),
     (HEADING, DECORATED, COMPANY, PLACE),
+    (f"{HEADING} ¦ Example Group ¦ Paris, France ¦ 2026-11-17 ¦", HEADING, COMPANY,
+     "Paris, France"),
+    ("[Example AI] Engineer", "[ example ai ] - Engineer", "Example", PLACE),
+    ("[Example Security] Software Engineer", "Software Engineer", "Example Security", PLACE),
     ("Applied AI Engineer ¦ Example Robotics ¦ Paris, France ¦ 17/11/2026", "Applied AI Engineer",
      "Example Robotics", PLACE),
     ("Applied AI Engineer | Paris | 2026-11-17T09:30:00Z", "Applied AI Engineer",
@@ -45,15 +47,39 @@ SAME = [
      "Paris, Île-de-France, France"),
     ("Applied AI Engineer", "Applied AI Engineer | Example Robotics | Paris, FR | 2026-11-17",
      "Example Robotics", PLACE),
-    ("Applied AI Engineer", "[Example Labs] Applied AI Engineer", "Example Robotics", PLACE),
-    ("[ Example Labs ] - Applied AI Engineer", "Applied AI Engineer", "Example Robotics", PLACE),
-    ("[EXAMPLE   LABS] Applied AI Engineer", "Applied AI Engineer", "Example Robotics SAS", PLACE),
     ("[Inference] Applied AI Engineer", "[Inference] Applied AI Engineer", "Example Robotics",
      PLACE),
     ("Applied AI Engineer | Example Robotics Group", "Applied AI Engineer", "Example Robotics",
      PLACE),
 ]  # fmt: skip
+TEAM = "[ EXAMPLE CONSULTING ] - AI Engineer"
+# Another team's tag, or a tag on one title only, is a role part the other title does not hold.
+OTHER_TEAMS = [
+    ("[Example AI] Engineer", "[Example Data] Engineer", "Example", "Paris, France"),
+    ("[Example Data] Engineer", "[Example Platform] Engineer", "Example", "Paris, France"),
+    ("[Example Frontend] Developer", "[Example Backend] Developer", "Example", "Paris, France"),
+    ("[Example Cloud] Software Engineer", "[Example Payments] Software Engineer", "Example",
+     "Paris, France"),
+    ("[ EXAMPLE FORCE ] - AI Engineer ¦ EXAMPLE GROUP ¦ Paris,FR ¦ 2026-11-17 ¦", TEAM,
+     "Example Group", "Paris, France"),
+    ("[Cloud Security] Software Engineer", "[Cloud Platform] Software Engineer",
+     "Cloud Software Group", "Paris, France"),
+    ("[Example Security] Software Engineer", "Software Engineer", "Example", "Paris, France"),
+    ("Software Engineer", "[Example Security] Software Engineer", "Example", "Paris, France"),
+    (DECORATED, ROLE, COMPANY, PLACE),
+    (DECORATED, f"{ROLE} (H/F)", COMPANY, PLACE),
+    (ROLE, DECORATED, COMPANY, PLACE),
+    ("Applied AI Engineer", "[Example Labs] Applied AI Engineer", "Example Robotics", PLACE),
+    ("[ Example Labs ] - Applied AI Engineer", "Applied AI Engineer", "Example Robotics", PLACE),
+    ("[EXAMPLE   LABS] Applied AI Engineer", "Applied AI Engineer", "Example Robotics SAS", PLACE),
+    ("[ Example Labs ] ¦ Applied AI Engineer", "Applied AI Engineer", "Example Robotics", PLACE),
+    ("[Example Labs] Applied AI Engineer", "[Example Research] Applied AI Engineer",
+     "Example Robotics", PLACE),
+    ("[Example Labs] Applied AI Engineer", "[Example] Applied AI Engineer", "Example Robotics",
+     PLACE),
+]  # fmt: skip
 OTHER_ROLES = [
+    *OTHER_TEAMS,
     (DECORATED.replace("AI Engineer", "Data Engineer"), HEADING, COMPANY, PLACE),
     (DECORATED, "[ EXAMPLE FORCE ] - Data Engineer", COMPANY, PLACE),
     (DECORATED, f"[ EXAMPLE FORCE ] - Senior {ROLE}", COMPANY, PLACE),
@@ -120,9 +146,10 @@ def test_another_role_inside_the_same_decorations_is_refused(
 
 def test_the_decorations_leave_the_role_s_words() -> None:
     words = role_match.role_words(DECORATED, COMPANY, PLACE)
-    assert words == [["developpeur"], ["se"], ["ia"], ["ai", "engineer"]]
+    assert words == [["example", "force"], ["developpeur"], ["se"], ["ia"], ["ai", "engineer"]]
+    assert words == role_match.role_words(HEADING, COMPANY, PLACE)
     left = role_match.undecorated(DECORATED, COMPANY, PLACE)
-    assert "EXAMPLE FORCE" not in left
+    assert left.startswith("[ EXAMPLE FORCE ]")
     assert "Paris" not in left
     assert "2026" not in left
 
@@ -132,6 +159,10 @@ def test_another_role_s_heading_is_named_so() -> None:
     assert not role_match.names_another_role(HEADING, DECORATED, **found)
     assert not role_match.names_another_role(f"Apply for {HEADING}", DECORATED, **found)
     assert role_match.names_another_role("[ EXAMPLE FORCE ] - Data Engineer", DECORATED, **found)
+    assert role_match.names_another_role(TEAM, DECORATED, **found)
+    assert role_match.names_another_role(
+        "[Example Platform] Engineer", "[Example Data] Engineer", company="Example"
+    )
     assert "engineer" in role_match.job_nouns(DECORATED, **found)
     assert "17" not in role_match.job_nouns(DECORATED, **found)
 
