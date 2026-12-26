@@ -23,6 +23,16 @@ role parts as `role_of` reads them; the page's title names it when its role part
 way, hold every one of them and no other word. Anything else is another role, fail closed: "Senior",
 "Manager", "Intern", a team, a place or a number the posting did not say.
 
+Source decorations (A53, issue #1034) are taken off both titles before their parts are read
+(`undecorated`). A segment after a bar (`|`, or the broken bar `¦` some feeds write) is the
+source's when it is a date (2026-11-17, 17/11/2026), whole parts of the posting's place followed
+by a country of COUNTRIES ("Paris,FR"), or the employer's name followed by a word of GROUP_WORDS
+("Example Group" for "Example SAS"); the employer's whole name and the posting's place there are
+decorations as in any part. A leading bracketed tag is the employer's team ("[ Example Labs ] -")
+when it holds two words or more, its first the first word of the employer's name, and none of
+them a job's noun, a level or contract of LEVEL_WORDS, or a number. Any other segment or tag
+stays a role part, so a level, a team or a place the posting did not say still refuses.
+
 `board_addresses`: the addresses of the employer's board on the application systems the agent
 may try (Ashby, Lever, Greenhouse, Workable, SmartRecruiters, Welcome to the Jungle, Teamtailor),
 built from the employer's name in the forms those systems use.
@@ -40,7 +50,9 @@ Paris"); a mode word ahead of the role ("Remote Data Engineer" for "Data Enginee
 whose board's name differs from its own ("Example Robotics" as `exrobotics`) has no board address
 here: the agent finds it from the employer's site. Toward a pass: a part that is a whole part of
 the posting's place or the employer's whole name though it reads as a level ("Data Engineer, Lead"
-for the employer "Lead").
+for the employer "Lead"). Source decorations toward a refusal: a date in words ("17 Nov 2026") or
+in brackets, a country outside COUNTRIES or with no place of the posting before it, a team tag
+in parentheses or not at the title's start, a team tag not led by the employer's first word.
 """
 
 import re
@@ -151,7 +163,38 @@ APPLY_LEAD = re.compile(
     re.IGNORECASE,
 )
 # A hyphen inside a word ("Full-Stack") joins it; one between spaces or at an end cuts.
-SEPARATORS = re.compile(r"[,;|/()\[\]{}:\u00b7\u2022\u2013\u2014]|(?:^|\s)-+(?:\s|$)")
+SEPARATORS = re.compile(r"[,;|\u00a6/()\[\]{}:\u00b7\u2022\u2013\u2014]|(?:^|\s)-+(?:\s|$)")
+BARS = re.compile(r"[|\u00a6]")
+TEAM_TAG = re.compile(r"\s*\[([^\[\]]*)\]")
+DATE = re.compile(
+    r"\s*(?:(?P<y>\d{4})[-/.](?P<m>\d{1,2})[-/.](?P<d>\d{1,2})"
+    r"|(?P<d2>\d{1,2})[-/.](?P<m2>\d{1,2})[-/.](?P<y2>\d{4}))"
+    r"(?:[ t]\d{1,2}:\d{2}(?::\d{2})?(?:z|[+-]\d{2}:?\d{2})?)?\s*",
+    re.IGNORECASE,
+)
+# Countries a feed writes after a place, in the folded words of `words_of`; codes that are also
+# a team or a word ("IT", "NO", "AT", "SE", "IN") are left out.
+COUNTRIES = frozenset(
+    {("fr",), ("france",), ("be",), ("belgique",), ("belgium",), ("ch",), ("suisse",),
+     ("switzerland",), ("schweiz",), ("lu",), ("luxembourg",), ("de",), ("germany",),
+     ("deutschland",), ("allemagne",), ("es",), ("spain",), ("espana",), ("espagne",), ("nl",),
+     ("netherlands",), ("nederland",), ("pays", "bas"), ("gb",), ("uk",), ("united", "kingdom"),
+     ("royaume", "uni"), ("ie",), ("ireland",), ("irlande",), ("pt",), ("portugal",), ("us",),
+     ("usa",), ("united", "states"), ("etats", "unis"), ("ca",), ("canada",), ("italy",),
+     ("italia",), ("italie",), ("austria",), ("osterreich",), ("autriche",), ("pl",),
+     ("poland",), ("pologne",), ("dk",), ("denmark",), ("danemark",), ("fi",), ("finland",),
+     ("finlande",), ("sweden",), ("suede",), ("norway",), ("norvege",)}
+)  # fmt: skip
+GROUP_WORDS = frozenset({"group", "groupe", "gruppe", "groep", "holding"})
+# Words that make a bracketed tag a level or a contract rather than the employer's team.
+LEVEL_WORDS = frozenset(
+    {"senior", "junior", "sr", "jr", "principal", "staff", "lead", "head", "mid", "confirme",
+     "confirmee", "experimente", "experimentee", "debutant", "debutante", "entry", "graduate",
+     "grad", "intern", "internship", "stage", "stagiaire", "alternance", "alternant",
+     "alternante", "apprenti", "apprentie", "apprentice", "apprenticeship", "trainee",
+     "freelance", "contractor", "contract", "cdd", "interim", "vie", "werkstudent", "praktikum",
+     "i", "ii", "iii", "iv"}
+)  # fmt: skip
 
 Run = tuple[str, ...]
 
@@ -210,12 +253,68 @@ def role_of(part: list[str]) -> list[str]:
     return [word for word in part[:end] if word not in JOINING_WORDS]
 
 
+def is_date(segment: str) -> bool:
+    found = DATE.fullmatch(segment)
+    if not found:
+        return False
+    month, day = (int(found["m"] or found["m2"]), int(found["d"] or found["d2"]))
+    return 1 <= month <= 12 and 1 <= day <= 31
+
+
+def is_place(segment: str, places: list[Run]) -> bool:
+    """Whole parts of the posting's place, then countries of COUNTRIES only: "Paris,FR"."""
+    runs = [tuple(words_of(part)) for part in segment.split(",")]
+    runs = [run for run in runs if run]
+    named = 0
+    while named < len(runs) and runs[named] in places:
+        named += 1
+    return named > 0 and all(run in COUNTRIES for run in runs[named:])
+
+
+def is_group(segment: str, company: str) -> bool:
+    """The employer's name without legal forms, then a word of GROUP_WORDS at least: "Example
+    Group" for the employer "Example SAS"; never the name alone, nor one of its words."""
+    words = words_of(segment)
+    key = guardrails.company_key((company or "")[:TITLE_MAX]).split()
+    rest = words[len(key) :]
+    return bool(key) and words[: len(key)] == key and bool(rest) and set(rest) <= GROUP_WORDS
+
+
+def employer_tag(tag: str, company: str) -> bool:
+    """A bracketed tag that names the employer's team: two words or more, led by the first word
+    of the employer's name, none a job's noun, a level, a contract or a number."""
+    words = words_of(tag)
+    lead = guardrails.company_key((company or "")[:TITLE_MAX]).split()[:1]
+    if len(words) < 2 or words[:1] != lead or lead[0] in NEUTRAL_WORDS:
+        return False
+    return not any(
+        word in LEVEL_WORDS or word.isdigit() or _names_a_job(words, at, JOB_NOUNS)
+        for at, word in enumerate(words)
+    )
+
+
+def undecorated(title: str | None, company: str, place: str) -> str:
+    """The title without its source decorations (the module docstring): a leading employer's
+    team tag, and the segments after a bar that are a date or the posting's place and country."""
+    text = (title or "")[:TITLE_MAX]
+    tag = TEAM_TAG.match(text)
+    if tag and employer_tag(tag[1], company):
+        text = text[tag.end() :]
+    head, *tail = BARS.split(text)
+    places = place_runs(place)
+    kept = [
+        part for part in tail
+        if not (is_date(part) or is_place(part, places) or is_group(part, company))
+    ]  # fmt: skip
+    return "|".join([head, *kept])
+
+
 def role_words(title: str, company: str, place: str) -> list[list[str]]:
     """The title's role parts: those but its decorations, each without "at" or "chez" and the
     employer's run, as `role_of` reads them."""
     employer, places = employer_runs(company), place_runs(place)
     roles = []
-    for part in parts_of(title):
+    for part in parts_of(undecorated(title, company, place)):
         rest = without(without(part, employer), places)
         if all(word in NEUTRAL_WORDS for word in rest):
             continue
