@@ -214,6 +214,7 @@ def test_another_role_s_form_in_the_same_decorations_stays_refused() -> None:
         assert error
         assert "another role" in text
         assert one.ready is None
+        assert not one.armed
 
     a50.run(agent())
     assert site.received == []
