@@ -847,3 +847,31 @@ form question"; SPEC-browser, A51.
   "Yes" beside "No") passes as an answer, its send to the page's own site then being a possible
   send (`step_submit`); a control beside its other answer only through a wrapper of its own
   (each button in its own `<div>`) counts only by its group or the form's empty fields.
+
+## A53: the role check ignores a posting title's source decorations (issue #1034)
+
+Evidence, production, 2026-12-22, an application Apply by itself started (Full auto's lease): the
+posting was stored from a feed with a decorated title (a bracketed team tag, the role, then
+`¦ company ¦ city,country ¦ date ¦`), and A50's `apply_role_check` refused the employer's Lever
+form of the same role, whose heading is the title without the trailing segments, twice; the run
+ended `agent_failed`. Branch `apply/A53-role-title-decorations`. SPEC-apply, "A posting title's
+source decorations".
+
+- Done: `role_match.undecorated` takes off both titles, before `same_role` reads their parts: a
+  segment after a bar or a broken bar that is a date in digits (`is_date`), whole parts of the
+  posting's place then countries of `COUNTRIES` (`is_place`), or the employer's name then a word
+  of `GROUP_WORDS` (`is_group`); a leading bracketed tag led by the employer's first word, of two
+  words or more, with no job's noun, no word of `LEVEL_WORDS` and no number (`employer_tag`). The
+  broken bar is a separator. Tests: api/tests/apply/test_a53_title_decorations.py (the accept and
+  refuse tables, the role words, `names_another_role` and `job_nouns`, the bound, the session's
+  check on the employer's form and on another role's form); every A50 table and probe of
+  test_a50_employer_form.py keeps its result.
+- Declared open points, each toward a refusal (a failed run, never another role): a date in words
+  ("17 Nov 2026") or in brackets; a country outside `COUNTRIES` ("IT", "NO", "AT", "SE", "IN" are
+  left out as words), or in its own segment, or with no place of the posting before it; a place
+  the posting's location does not hold as a whole part ("Paris" for "Paris 8e"); a team tag in
+  parentheses, not at the title's start, of one word, or led by another word than the employer's
+  first; a title cut at 300 characters inside a date; a gender suffix in parentheses
+  ("Développeur(se)") is a part of its own, so "Développeuse" alone does not match it. Toward a
+  pass: a bar segment "<employer> Group" for an employer whose name is a level ("Senior Group"
+  for "Senior plc").

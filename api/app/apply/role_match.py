@@ -28,7 +28,7 @@ Source decorations (A53, issue #1034) are taken off both titles before their par
 source's when it is a date (2026-11-17, 17/11/2026), whole parts of the posting's place followed
 by a country of COUNTRIES ("Paris,FR"), or the employer's name followed by a word of GROUP_WORDS
 ("Example Group" for "Example SAS"); the employer's whole name and the posting's place there are
-decorations as in any part. A leading bracketed tag is the employer's team ("[ Example Labs ] -")
+decorations as in any part. A leading bracketed tag is the employer's team ("[ Example Labs ]")
 when it holds two words or more, its first the first word of the employer's name, and none of
 them a job's noun, a level or contract of LEVEL_WORDS, or a number. Any other segment or tag
 stays a role part, so a level, a team or a place the posting did not say still refuses.
