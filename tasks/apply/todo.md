@@ -891,3 +891,38 @@ questions", "The check by model accepts what the profile states".
   the UTC date, so near midnight it can be one day off the person's local date (only an earliest
   start of today or yesterday); `willing_onsite` true settles on site work in general, not a daily
   commute to a named city far from the identity's city: tie it to the posting's place.
+
+## A53: the role check ignores a posting title's source decorations (issue #1034)
+
+Evidence, production, 2026-12-22, an application Apply by itself started (Full auto's lease): the
+posting was stored from a feed with a decorated title (a bracketed team tag, the role, then
+`¦ company ¦ city,country ¦ date ¦`), and A50's `apply_role_check` refused the employer's Lever
+form of the same role, whose heading is the title without the trailing segments, twice; the run
+ended `agent_failed`. Branch `apply/A53-role-title-decorations`. SPEC-apply, "A posting title's
+source decorations".
+
+- Done: `role_match.undecorated` takes off both titles, before `same_role` reads their parts: a
+  segment after a bar or a broken bar that is a date in digits (`is_date`), whole parts of the
+  posting's place then countries of `COUNTRIES` (`is_place`), or the employer's name then a word
+  of `GROUP_WORDS` (`is_group`). The broken bar is a separator. A leading bracketed team tag stays
+  a role part on both titles (review round 1 removed the rule that dropped a tag led by the
+  employer's first word: it dropped each title's tag on its own, so two teams' roles at one
+  employer matched): the same tag on both matches, another team's tag or a tag on one title only
+  refuses. The production case matches by the bar segments alone, its form heading carrying the
+  same tag. Tests: api/tests/apply/test_a53_title_decorations.py (the accept and refuse tables,
+  `OTHER_TEAMS` for the tags, the role words, `names_another_role` and `job_nouns`, the bound, the
+  session's check on the employer's form and on another role's form); every A50 table and probe
+  of test_a50_employer_form.py keeps its result.
+- Declared open points, each toward a refusal (a failed run, never another role): a date in words
+  ("17 Nov 2026") or in brackets; a country outside `COUNTRIES` ("IT", "NO", "AT", "SE", "IN" are
+  left out as words), or in its own segment, or with no place of the posting before it; a place
+  the posting's location does not hold as a whole part ("Paris" for "Paris 8e"); a team tag on
+  one title only (a feed's tag the employer's form does not show); a title cut at 300 characters
+  inside a date; a gender suffix in parentheses ("Développeur(se)") is a part of its own, so
+  "Développeuse" alone does not match it.
+- Follow ups, each toward a pass: two different dates in bar segments are both dropped
+  ("Summer Intern | 2026-06-01" for "Summer Intern | 2026-09-01"; a date could drop only when the
+  other title has none or the same); `is_group` accepts an employer whose name is a job's noun, a
+  level or a common word ("Engineer | Engineer Group" for "Engineer SAS", "Engineer | Data Group"
+  for "Data", "Senior Group" for "Senior plc"); `COUNTRIES` holds "ca" and "us", which some feeds
+  write for a state ("Paris, CA"), so a place of the posting then "CA" drops.
