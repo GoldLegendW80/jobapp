@@ -203,7 +203,8 @@ def test_the_cut_of_a_long_profile_keeps_what_the_person_stated() -> None:
     found["skills"] = {"note": "y" * 50_000}
     text = model_check.prompt_for(request_with(model_check.profile_for(found), "Three months."))
     profile = text.split("<profile>", 1)[1].split("</profile>", 1)[0]
-    assert len(profile) <= model_check.PROFILE_MAX + 200
+    assert profile.count("y") < model_check.PROFILE_MAX
+    assert "[cut]" in profile
     assert found["answers"]["notice_period"] in profile
     assert "Bordeaux" in profile
 
