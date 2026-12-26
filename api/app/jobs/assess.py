@@ -48,7 +48,7 @@ from app.jobs.models import Job
 
 NAME = "jobs_assess"
 SUBMIT = "submit_assessment"
-MODEL_API_KEY = "claude-sonnet-5-5"  # on an API key, as the documents writers
+MODEL_API_KEY = "claude-haiku-5-5"  # on an API key, as the documents writers
 REQUIREMENTS_MAX = 12
 
 STORED = "Stored. Stop and answer with one short line."

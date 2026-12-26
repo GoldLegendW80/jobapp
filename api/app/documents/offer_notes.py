@@ -68,8 +68,8 @@ logger = logging.getLogger("app.documents.offer_notes")
 
 READ = "documents_offer_read"
 CHAT = "documents_chat_offer_notes"
-MODEL = "claude-opus-5-5"
-MODEL_API_KEY = "claude-sonnet-5-5"
+MODEL = "claude-haiku-5-5"
+MODEL_API_KEY = "claude-haiku-5-5"
 PROMPTS = Path(__file__).parent / "prompts"
 PROMPT, CHAT_PROMPT = "offer_notes", "offer_notes_chat"
 GET_OFFER_TEXT, GET_PAY_CONTEXT, SUBMIT = "get_offer_text", "get_pay_context", "submit_offer_notes"

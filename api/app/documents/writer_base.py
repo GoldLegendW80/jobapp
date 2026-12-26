@@ -7,7 +7,7 @@ SPEC-documents.md, "Base CVs", "The writers", "Waiting, never failing").
 - bound: `bind_generation` reads the generation named by the input and its document, in code,
   and refuses any other (another person's, a generation not running, a run that is not the
   generation's own, a document that is not a base CV, a run that names a posting);
-- `private_io`, `live_text=False`, `model_by_credential` (Opus on a subscription, Sonnet on an
+- `private_io`, `live_text=False`, `model_by_credential` (Haiku on a subscription and on an
   API key), turns and wall time from the settings, and the `token_budget` of the input;
 - tools: D7's `read_profile_section` (facts, experience, skills, answers; `identity` answers
   "not available") and `submit_base` (`writer_base_tools`), which goes through D7's
@@ -108,8 +108,8 @@ if importlib.util.find_spec("claude_agent_sdk") is not None:
 logger = logging.getLogger("app.documents.writer_base")
 
 NAME = "documents_base"
-MODEL = "claude-opus-5-5"
-MODEL_API_KEY = "claude-sonnet-5-5"
+MODEL = "claude-haiku-5-5"
+MODEL_API_KEY = "claude-haiku-5-5"
 PROMPT_PATH = Path(__file__).parent / "prompts" / "base.md"
 TOOLS = ("read_profile_section", "get_upload_text", "submit_base")
 MODES = (GenerationMode.base_profile, GenerationMode.base_upload, GenerationMode.panel)

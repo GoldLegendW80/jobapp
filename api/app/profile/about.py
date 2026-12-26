@@ -170,6 +170,7 @@ def estimate(request_chars: int, part_chars: int) -> RunEstimate:
         low_output=low_output,
         high_input=Fraction(high_input),
         high_output=high_output,
+        prompt_max=fixed + 3 * submit,
     )
 
 

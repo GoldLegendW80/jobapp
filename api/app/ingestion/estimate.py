@@ -83,6 +83,7 @@ class StepEstimate:
     high_input: Fraction
     fresh: int
     backstop: int
+    prompt: int  # the last turn's prompt, the largest: every turn adds to the context
 
     @property
     def low(self) -> Fraction:
@@ -106,6 +107,7 @@ def extraction(characters: int) -> StepEstimate:
         high_input=extraction_input(characters, min(TURNS_MAX, 2 * r + 8)),
         fresh=F + text_tokens(characters),
         backstop=_backstop(extraction_input(characters, TURNS_MAX)),
+        prompt=F + text_tokens(characters),
     )
 
 
@@ -117,6 +119,7 @@ def transcription(images: int) -> StepEstimate:
         high_input=transcription_input(images, min(TURNS_MAX, 3 * images + 4)),
         fresh=F + IMAGE_TOKENS * images,
         backstop=_backstop(transcription_input(images, TURNS_MAX)),
+        prompt=F + IMAGE_TOKENS * images,
     )
 
 
@@ -142,11 +145,14 @@ class RunEstimate:
     low_output: int
     high_input: Fraction
     high_output: int
+    # The largest prompt one request of the high case sends, in tokens: what a tiered price
+    # (pricing.LONG_PROMPT) is chosen by.
+    prompt_max: int
 
 
 def run(steps: Iterable[plan.Step]) -> RunEstimate:
     """The range and the ceiling of a run over these steps."""
-    count = reused = fresh = calls = 0
+    count = reused = fresh = calls = prompt_max = 0
     low_input = high_input = Fraction(0)
     for step in steps:
         count += 1
@@ -156,6 +162,7 @@ def run(steps: Iterable[plan.Step]) -> RunEstimate:
         one = of_step(step)
         calls += 1
         fresh += one.fresh
+        prompt_max = max(prompt_max, one.prompt)
         low_input += one.low_input
         high_input += one.high_input
     low = math.ceil(low_input + calls * OUTPUT_LOW)
@@ -171,6 +178,7 @@ def run(steps: Iterable[plan.Step]) -> RunEstimate:
         low_output=calls * OUTPUT_LOW,
         high_input=high_input,
         high_output=calls * OUTPUT_HIGH,
+        prompt_max=prompt_max,
     )
 
 
