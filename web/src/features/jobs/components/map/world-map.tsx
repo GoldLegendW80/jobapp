@@ -21,11 +21,6 @@ import {
 import { cn } from "@/lib/utils";
 
 import {
-  STATUS_LABELS,
-  STATUSES,
-  type JobStatus,
-} from "@/features/jobs/helpers/labels";
-import {
   dominantStatus,
   FULL,
   graticulePath,
@@ -54,6 +49,8 @@ import {
   plural,
   STATUS_FILL,
 } from "@/features/jobs/helpers/map/format";
+
+import { PinLegend } from "./pin-legend";
 
 const SPHERE = spherePath();
 const regions = Object.keys(REGIONS) as Region[];
@@ -115,7 +112,8 @@ export function WorldMap({
   places: readonly Place[];
   selected: string | null;
   onSelect: (name: string | null) => void;
-  /** Fills the height its parent gives it, instead of a size capped from the window's height. */
+  /** Fills the height its parent gives it, instead of a size capped from the window's height, and
+   * leaves the pin legend to the parent (PinLegend). */
   fill?: boolean;
 }) {
   const world = useWorld();
@@ -150,7 +148,6 @@ export function WorldMap({
   );
   const visible = pins.filter((pin) => pin.inView);
   const labels = useMemo(() => placeLabels(visible, zoom), [visible, zoom]);
-  const legend = STATUSES.filter((s) => pins.some((pin) => pin.status === s));
 
   // The wheel zooms about the pointer. A native listener: React's is passive.
   useEffect(() => {
@@ -433,22 +430,7 @@ export function WorldMap({
         </div>
       </div>
 
-      {legend.length ? (
-        <ul
-          aria-label="Pin colours: the status most postings of a place have"
-          className="flex flex-wrap gap-x-3 gap-y-1 px-3 py-3 text-xs text-muted-foreground"
-        >
-          {legend.map((status: JobStatus) => (
-            <li key={status} className="flex items-center gap-1.5">
-              <span
-                aria-hidden="true"
-                className={cn("size-2.5 rounded-full", STATUS_FILL[status])}
-              />
-              {STATUS_LABELS[status]}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {fill ? null : <PinLegend places={places} />}
     </section>
   );
 }

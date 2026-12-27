@@ -15,6 +15,7 @@ import { useJobs } from "../api/use-jobs";
 import { useSweepRunner } from "../api/use-sweep-runner";
 import { SweepProgress } from "@/components/shared/jobs/find-jobs";
 import { HeaderActions } from "@/components/shared/jobs/jobs-actions/header-actions";
+import { PinLegend } from "../components/map/pin-legend";
 import { PlacesPanel } from "../components/map/places-panel";
 import { WorldMap } from "../components/map/world-map";
 import { NoPostingsYet } from "@/components/shared/jobs/no-postings-yet";
@@ -84,8 +85,8 @@ export function JobsMapPage() {
               aria-busy={places.isFetching}
               className={cn(
                 "grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]",
-                // The height left under what is above the map, 14rem at least: the flex basis, as FillColumns.
-                fit && "min-h-0 flex-[1_0_14rem] grid-rows-[minmax(0,1fr)]",
+                // The height left under what is above the map, 11rem at least: the flex basis, as FillColumns.
+                fit && "min-h-0 flex-[1_0_11rem] grid-rows-[minmax(0,1fr)]",
               )}
             >
               <WorldMap
@@ -103,6 +104,11 @@ export function JobsMapPage() {
                     onSelect={setSelected}
                     from={from}
                     selection={selection}
+                    footer={
+                      fit ? (
+                        <PinLegend places={data.places} className="px-4" />
+                      ) : null
+                    }
                     className="lg:absolute lg:inset-0"
                   />
                 ) : (

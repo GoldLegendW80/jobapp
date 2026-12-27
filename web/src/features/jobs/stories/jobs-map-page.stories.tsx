@@ -10,7 +10,12 @@ import {
   NO_PAY_NO_FIT_POSTING,
 } from "@/design-system/fixtures/posting-details";
 import { POSTINGS } from "@/design-system/fixtures/postings";
+import {
+  runningSweep,
+  websiteOfSweep,
+} from "@/design-system/fixtures/sweep-progress";
 import { member, fakeSession } from "@/test/auth";
+import { emptySweeps } from "@/test/handlers";
 import { fakeJobsApi } from "@/test/jobs";
 import { server } from "@/test/server";
 
@@ -53,6 +58,30 @@ export const SeeTheMapUnderTheSetupReminder: Story = {
     server.use(
       http.get("*/api/opportunities/onboarding", () =>
         HttpResponse.json(filledBefore),
+      ),
+    );
+  },
+};
+
+/** A search half way through its websites, the second read in the person's browser. */
+const SEARCH = runningSweep([
+  websiteOfSweep("Welcome to the Jungle", "done"),
+  websiteOfSweep("Free-Work", "running"),
+]);
+
+/** As a job seeker, I want the whole map under the setup reminder while a search runs, so that I follow the search and the map together without scrolling. */
+export const SeeTheMapWhileASearchRuns: Story = {
+  beforeEach: () => {
+    postings();
+    server.use(
+      http.get("*/api/opportunities/onboarding", () =>
+        HttpResponse.json(filledBefore),
+      ),
+      http.get("*/api/jobs/sweeps", () =>
+        HttpResponse.json({ ...emptySweeps, items: [SEARCH] }),
+      ),
+      http.get("*/api/jobs/sweeps/:id", () =>
+        HttpResponse.json({ ...SEARCH, new_jobs: [] }),
       ),
     );
   },

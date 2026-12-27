@@ -1,4 +1,5 @@
 import { ArrowLeft, MapPinOff } from "lucide-react";
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ export function PlacesPanel({
   onSelect,
   from,
   selection,
+  footer,
   className,
 }: {
   data: PlacesMap;
@@ -43,6 +45,8 @@ export function PlacesPanel({
   /** Passed to the detail page, so its breadcrumb's Jobs returns to this map view. */
   from: string;
   selection?: MapSelection;
+  /** Shown at the panel's foot, in both of its views: the pin legend when the map fills. */
+  footer?: ReactNode;
   className?: string;
 }) {
   const place = data.places.find((p) => p.name === selected);
@@ -50,13 +54,7 @@ export function PlacesPanel({
     const listed = place.job_ids.filter((id) => data.jobs[id]);
     const ticked = listed.filter((id) => selection?.selected.has(id)).length;
     return (
-      <aside
-        aria-labelledby="place-title"
-        className={cn(
-          "flex min-w-0 flex-col rounded-xl border bg-card text-card-foreground",
-          className,
-        )}
-      >
+      <Frame labelledBy="place-title" footer={footer} className={className}>
         <div className="p-2">
           <Button
             variant="ghost"
@@ -143,19 +141,13 @@ export function PlacesPanel({
             {`Showing the first ${place.job_ids.length} of ${place.count}. Narrow the filters to see the others.`}
           </p>
         ) : null}
-      </aside>
+      </Frame>
     );
   }
 
   const max = Math.max(1, ...data.places.map((p) => p.count));
   return (
-    <aside
-      aria-labelledby="places-title"
-      className={cn(
-        "flex min-w-0 flex-col rounded-xl border bg-card text-card-foreground",
-        className,
-      )}
-    >
+    <Frame labelledBy="places-title" footer={footer} className={className}>
       <div className="px-5 pt-5 pb-2">
         <h2 id="places-title" className="text-lg font-semibold tracking-tight">
           Places
@@ -257,6 +249,41 @@ export function PlacesPanel({
           </ul>
         </section>
       ) : null}
+    </Frame>
+  );
+}
+
+/** The panel's card; with a footer, the content above it scrolls on its own and the footer stays. */
+function Frame({
+  labelledBy,
+  footer,
+  className,
+  children,
+}: {
+  labelledBy: string;
+  footer: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <aside
+      aria-labelledby={labelledBy}
+      className={cn(
+        "flex min-w-0 flex-col rounded-xl border bg-card text-card-foreground",
+        footer ? "overflow-hidden" : null,
+        className,
+      )}
+    >
+      {footer ? (
+        <>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {children}
+          </div>
+          <div className="shrink-0 border-t">{footer}</div>
+        </>
+      ) : (
+        children
+      )}
     </aside>
   );
 }
