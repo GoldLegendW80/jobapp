@@ -49,7 +49,7 @@ export function WizardFrame({
           scrolls={!phone}
           className={cn(
             "flex min-w-0 flex-1 flex-col bg-background",
-            !phone && "rounded-[1.375rem] fit:overflow-hidden",
+            !phone && "rounded-[1.375rem]",
           )}
         >
           {phone ? (
@@ -64,7 +64,7 @@ export function WizardFrame({
             className="flex-1 px-4 py-6 outline-none sm:px-5 sm:pt-8 sm:pb-10 lg:px-7 fit:flex fit:min-h-0 fit:flex-col"
           >
             {/* A long step scrolls here, its bar at the bottom in view, never the panel. */}
-            <FitPanel>{children}</FitPanel>
+            <FitPanel label="Setup step">{children}</FitPanel>
           </main>
         </ScrollPanel>
       </div>

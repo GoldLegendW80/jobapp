@@ -41,6 +41,17 @@ describe("FitPanel, the one scrolling block", () => {
     );
   });
 
+  it("is no tab stop and no region without a name, even while it overflows", () => {
+    heights(900, 300);
+    render(
+      <FitPanel fit>
+        <p>Run 1</p>
+      </FitPanel>,
+    );
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(document.querySelector("[tabindex]")).toBeNull();
+  });
+
   it("lays its content in its parent's flow, with no region and no tab stop, when it does not scroll", () => {
     heights(900, 300);
     render(

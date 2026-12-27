@@ -163,6 +163,7 @@ export function Parts({
         className="flex min-w-0 flex-col sm:min-h-0 sm:flex-1"
       >
         <FitPanel
+          label={parts.find((part) => part.id === current)?.label ?? label}
           className="flex flex-col gap-4"
           plainClassName="flex flex-col gap-4"
         >

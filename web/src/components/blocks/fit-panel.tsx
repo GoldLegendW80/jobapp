@@ -4,13 +4,16 @@ import { useFitsScreen } from "@/hooks/use-media-query";
 import { useOverflows } from "@/hooks/use-overflows";
 import { cn } from "@/lib/utils";
 
-/** A scrolling region is named and, while it overflows, reached by the keyboard, with a ring. */
+/** A named scrolling region, reached by the keyboard while it overflows, with a ring. */
 export const SCROLLER =
   "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset";
 
-/** On a window that fits the screen, the heading row of each Section in a scrolling panel stays at its top. */
+/**
+ * On a window that fits the screen, the heading row of each Section in a scrolling panel stays at
+ * its top, and a control the focus scrolls to stops below such a heading, not under it.
+ */
 export const STICKY_SECTION_HEADERS =
-  "fit:[&_[data-slot=section-header]]:sticky fit:[&_[data-slot=section-header]]:top-0 fit:[&_[data-slot=section-header]]:z-10 fit:[&_[data-slot=section-header]]:bg-background fit:[&_[data-slot=section-header]]:pb-2";
+  "fit:scroll-pt-20 fit:[&_[data-slot=section-header]]:sticky fit:[&_[data-slot=section-header]]:top-0 fit:[&_[data-slot=section-header]]:z-10 fit:[&_[data-slot=section-header]]:bg-background fit:[&_[data-slot=section-header]]:pb-2";
 
 /**
  * The part of a page that takes the height its flex column (or grid cell) leaves and scrolls what
@@ -35,7 +38,7 @@ export function FitPanel({
   className?: string;
   /** The classes of that box when it does not scroll; none keeps the content in its parent's layout. */
   plainClassName?: string;
-  /** The scrolling region's name, or the id of the heading that names it. */
+  /** The scrolling region's name, or the id of the heading that names it: without one it is no tab stop. */
   label?: string;
   labelledBy?: string;
   children: ReactNode;
@@ -57,7 +60,7 @@ export function FitPanel({
         role={named ? "region" : undefined}
         aria-label={named ? label : undefined}
         aria-labelledby={named ? labelledBy : undefined}
-        tabIndex={scrolls && overflows ? 0 : undefined}
+        tabIndex={named && overflows ? 0 : undefined}
         className={
           scrolls
             ? cn(

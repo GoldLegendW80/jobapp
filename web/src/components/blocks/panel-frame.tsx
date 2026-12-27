@@ -23,7 +23,7 @@ export function PanelFrame({ children }: { children: ReactNode }) {
         scrolls={!phone}
         className={cn(
           "flex min-w-0 flex-1 flex-col bg-background",
-          !phone && "rounded-[1.375rem] fit:overflow-hidden",
+          !phone && "rounded-[1.375rem]",
         )}
       >
         {children}

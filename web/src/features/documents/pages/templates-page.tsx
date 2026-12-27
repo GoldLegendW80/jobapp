@@ -124,6 +124,7 @@ export function TemplatesPage() {
         </div>
         {/* The filters and the count stay in view; the gallery scrolls in its own panel. */}
         <FitPanel
+          label="Templates"
           className="flex flex-col gap-4"
           plainClassName="flex flex-col gap-4"
         >

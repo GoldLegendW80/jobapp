@@ -13,7 +13,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         <Brand to="/" className="mb-6 bg-transparent sm:mb-8" />
         {/* A long form scrolls here, under the mark, never the panel. */}
         <main className="w-full max-w-sm fit:flex fit:min-h-0 fit:flex-1 fit:flex-col">
-          <FitPanel>{children}</FitPanel>
+          <FitPanel label="Sign in">{children}</FitPanel>
         </main>
       </div>
     </PanelFrame>

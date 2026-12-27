@@ -24,9 +24,10 @@ const BOTTOM_BAR = "calc(3.5rem + 1px + env(safe-area-inset-bottom))";
  * The signed in frame (#931). A wide screen: one dark frame filling the window exactly, holding the
  * dark sidebar (the navigation, the search of postings, the next search) and the white content
  * panel, whose header holds the theme switch and the account menu. On a window that fits the
- * screen (`fit:`, 1280 by 640 and more) the panel does not scroll: the page takes the height left
- * and its long parts scroll in their own panels (web/ARCHITECTURE.md, "A page fits the screen");
- * on a smaller one the panel scrolls the page inside the frame. A phone (below `sm`): the window scrolls the page, under a header
+ * screen (`fit:`, 1280 by 640 and more) the page takes the height left and its long parts scroll
+ * in their own panels (web/ARCHITECTURE.md, "A page fits the screen"); the panel keeps its scroll
+ * only as a fallback for data longer than the stories, which e2e/screen-fit-routes.spec.ts keeps
+ * unused. On a smaller window the panel scrolls the page inside the frame. A phone (below `sm`): the window scrolls the page, under a header
  * with the app's name, the theme switch and the account menu (which then holds Profile and Settings), and a bottom tab bar. On every page, a toast says when one of the person's workflow runs
  * ends, and when the apply agent asks for them.
  */
@@ -54,10 +55,7 @@ export function AppShell() {
           scrolls={!phone}
           className={cn(
             "flex min-w-0 flex-1 flex-col bg-background",
-            // A window that fits the screen: the panel never scrolls, the page uses its own panels.
-            phone
-              ? "pb-(--bottom-bar)"
-              : "rounded-[1.375rem] fit:overflow-hidden",
+            phone ? "pb-(--bottom-bar)" : "rounded-[1.375rem]",
           )}
           style={
             phone

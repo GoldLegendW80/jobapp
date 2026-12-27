@@ -5,7 +5,7 @@ import { FitPanel } from "@/components/blocks/fit-panel";
 import { Page } from "@/components/blocks/page";
 import { PanelFrame } from "@/components/blocks/panel-frame";
 import { PillNav, PillNavLink } from "@/components/blocks/pill-nav";
-import { useTitle } from "@/hooks/use-title";
+import { APP_NAME, useTitle } from "@/hooks/use-title";
 
 import { useNoindex } from "@/features/public/hooks/use-noindex";
 
@@ -50,6 +50,7 @@ export function PublicLayout({
         <Page fill>
           {/* The header and its links stay in view; a long page scrolls here, never the panel. */}
           <FitPanel
+            label={title || APP_NAME}
             className="flex w-full max-w-2xl flex-col gap-6 sm:gap-8"
             plainClassName="flex w-full max-w-2xl flex-col gap-6 sm:gap-8"
           >
