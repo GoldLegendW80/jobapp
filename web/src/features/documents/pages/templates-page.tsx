@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
+import { FitPanel } from "@/components/blocks/fit-panel";
 import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { Section } from "@/components/blocks/section";
@@ -80,7 +81,7 @@ export function TemplatesPage() {
   const shown = all?.filter((one) => matches(one, filters));
 
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         trail={
           document
@@ -104,7 +105,7 @@ export function TemplatesPage() {
           )
         }
       />
-      <PageBody>
+      <PageBody fill>
         {documentId !== "" && target.isError ? (
           <LoadError query={target}>
             The document this gallery was opened from could not be loaded, so no
@@ -121,23 +122,26 @@ export function TemplatesPage() {
             </p>
           ) : null}
         </div>
-        {templates.isPending ? (
-          <GalleryLoading />
-        ) : templates.isError ? (
-          <LoadError query={templates}>
-            The templates could not be loaded.
-          </LoadError>
-        ) : (
-          <Gallery
-            templates={all ?? []}
-            shown={shown ?? []}
-            language={language}
-            document={document}
-            onClear={() => {
-              setFilters(NO_FILTERS);
-            }}
-          />
-        )}
+        {/* The filters and the count stay in view; the gallery scrolls in its own panel. */}
+        <FitPanel>
+          {templates.isPending ? (
+            <GalleryLoading />
+          ) : templates.isError ? (
+            <LoadError query={templates}>
+              The templates could not be loaded.
+            </LoadError>
+          ) : (
+            <Gallery
+              templates={all ?? []}
+              shown={shown ?? []}
+              language={language}
+              document={document}
+              onClear={() => {
+                setFilters(NO_FILTERS);
+              }}
+            />
+          )}
+        </FitPanel>
       </PageBody>
     </Page>
   );

@@ -9,7 +9,7 @@ import {
   waitForRender,
 } from "./documents-helpers";
 import { allowOnConsentPage, stub, stubUrl } from "./mail-helpers";
-import { clearAttempts, newContext, watchErrors } from "./stack";
+import { clearAttempts, newContext, watchErrors, openPart } from "./stack";
 import { startReviewFirst } from "./apply-one-click-helpers";
 
 test.setTimeout(300_000);
@@ -45,6 +45,7 @@ test("review confirms a posting recipient and sends exactly the fixed PDFs throu
     };
     await waitForRender(page.request, base.id, 1);
     await page.goto("/account");
+    await openPart(page, "Connected services");
     await page.getByRole("button", { name: "Connect Gmail" }).click();
     const connect = page.getByRole("dialog", { name: "Connect Gmail" });
     await connect

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
+import { Part, Parts } from "@/components/blocks/parts";
 import { PageBody } from "@/components/blocks/page";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -37,13 +38,37 @@ import {
   useSaveApplySettings,
 } from "../api/use-apply-settings";
 
+/** The parts of the page, one at a time beside their list; the first two need the settings. */
+const PARTS = [
+  {
+    id: "apply",
+    label: "How the app applies",
+    description: "Apply, a Like, and a combined score.",
+  },
+  {
+    id: "pause",
+    label: "Pause and thresholds",
+    description: "Stop everything, and the fit to apply from.",
+  },
+  {
+    id: "caps",
+    label: "Company caps",
+    description: "How many applications per company.",
+  },
+  {
+    id: "answers",
+    label: "Saved answers",
+    description: "The answers forms reuse.",
+  },
+];
+
 /**
  * /settings/applications, Settings, Applying (SPEC-apply.md, "Frontend", Settings): the
  * settings at a glance, what Apply does (the review box, issue #738), the mode after a Like
  * (Review first or Full auto, with its Advanced safety ceiling, full-auto-settings.tsx), the pause
  * switch, the three fit thresholds
  * side by side (only "Apply automatically from" is changed here), the company caps and the saved
- * answers.
+ * answers; the summary stays on top and the rest is in four parts (`Parts`).
  */
 export function ApplicationsSettingsPage() {
   useTitle("Application settings");
@@ -51,7 +76,7 @@ export function ApplicationsSettingsPage() {
 
   return (
     <SettingsFrame>
-      <PageBody>
+      <PageBody fill>
         {query.isPending ? (
           <LoadingCard>Loading your settings</LoadingCard>
         ) : query.isError ? (
@@ -61,19 +86,34 @@ export function ApplicationsSettingsPage() {
         ) : (
           <ApplySettingsSummary settings={query.data} />
         )}
-        <SettingsColumns>
+        <Parts
+          label="Applying parts"
+          parts={query.isSuccess ? PARTS : PARTS.slice(2)}
+        >
           {query.isSuccess ? (
             <>
-              <ReviewBeforeSendSection settings={query.data} />
-              <FullAutoSection settings={query.data} />
-              <ScoreApplySection settings={query.data} />
-              <PauseSection settings={query.data} />
-              <ThresholdsSection settings={query.data} />
+              <Part id="apply">
+                <SettingsColumns>
+                  <ReviewBeforeSendSection settings={query.data} />
+                  <FullAutoSection settings={query.data} />
+                  <ScoreApplySection settings={query.data} />
+                </SettingsColumns>
+              </Part>
+              <Part id="pause">
+                <SettingsColumns>
+                  <PauseSection settings={query.data} />
+                  <ThresholdsSection settings={query.data} />
+                </SettingsColumns>
+              </Part>
             </>
           ) : null}
-          <CapsEditor />
-          <AnswerBank />
-        </SettingsColumns>
+          <Part id="caps">
+            <CapsEditor />
+          </Part>
+          <Part id="answers">
+            <AnswerBank />
+          </Part>
+        </Parts>
       </PageBody>
     </SettingsFrame>
   );

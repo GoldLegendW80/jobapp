@@ -9,6 +9,7 @@ import {
   cliLink,
   makeShots,
   newContext,
+  openPart,
   setPassword,
   watchErrors,
 } from "./stack";
@@ -116,6 +117,7 @@ const terms = (list: string) =>
 
 async function openSearch() {
   await page.goto("/settings/search");
+  await openPart(page, "Titles and places");
   await expect(page.getByRole("form", { name: "Search" })).toBeVisible();
 }
 
@@ -187,6 +189,7 @@ test("one click adds an idea to the list; Save keeps it and the idea leaves", as
   await expect(terms("Job titles")).toContainText("Analytics engineer");
   await saveSearch();
   await page.reload();
+  await openPart(page, "Titles and places");
   await expect(terms("Job titles")).toContainText("Analytics engineer");
   await expect(
     page.getByRole("button", { name: "Add Analytics engineer to Job titles" }),
@@ -205,6 +208,7 @@ test("Not for me removes an idea for good; a message asks again and the ideas st
     .click();
   await expect(ideas()).not.toContainText("Data consultant");
   await page.reload();
+  await openPart(page, "Titles and places");
   await expect(
     ideas().getByRole("button", {
       name: "Add Data platform engineer to Job titles",

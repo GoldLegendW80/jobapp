@@ -15,6 +15,7 @@ import {
   clearAttempts,
   makeShots,
   newContext,
+  openPart,
   root,
   watchErrors,
 } from "./stack";
@@ -120,6 +121,7 @@ test("an invented person has a base CV, and the tick writes nothing for a postin
 
 test("the Search tab has no documents card", async () => {
   await page.goto("/settings/search");
+  await openPart(page, "Writing rules");
   await expect(
     page.getByRole("heading", { name: "Writing rules" }),
   ).toBeVisible();
@@ -143,6 +145,7 @@ test("the writing rules are saved at once and read back after a reload", async (
   await shots(page, "writing-rules");
 
   await page.reload();
+  await openPart(page, "Writing rules");
   await expect(
     page.getByRole("switch", { name: "No dashes as separators" }),
   ).toBeChecked();

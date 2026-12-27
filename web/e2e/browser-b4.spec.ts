@@ -9,6 +9,7 @@ import {
   cliLink,
   makeShots,
   newContext,
+  openPart,
   setPassword,
   watchErrors,
 } from "./stack";
@@ -100,6 +101,7 @@ test.afterAll(async () => {
 test("A watches the browser draw the page, takes over and types", async () => {
   startAgentLease(A);
   await pageA.goto("/account");
+  await openPart(pageA, "Connected services");
   await expect(
     pageA.getByText(
       "You are watching your browser. Choose Use the browser myself to type and click in it: the assistant waits.",

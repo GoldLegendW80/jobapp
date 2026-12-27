@@ -9,7 +9,13 @@ import {
   type Person,
 } from "./documents-helpers";
 import { deckPosting, readDeck } from "./opportunities-helpers";
-import { clearAttempts, makeShots, newContext, watchErrors } from "./stack";
+import {
+  clearAttempts,
+  makeShots,
+  newContext,
+  openPart,
+  watchErrors,
+} from "./stack";
 
 /**
  * Opportunities O4 against the real stack through Caddy: what the person aims for, and the small
@@ -246,6 +252,7 @@ test("A sets seniority, industries and a daily rate by keyboard at 375 px; the 4
 test("at desktop width a reload keeps the values; Preferences sets the tone with its own Save", async () => {
   await pageA.setViewportSize({ width: 1280, height: 800 });
   await pageA.reload();
+  await openPart(pageA, "Where and how");
   await expect(seniority(pageA, "Senior")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -263,6 +270,7 @@ test("at desktop width a reload keeps the values; Preferences sets the tone with
   await expect(rate(pageA, "Currency")).toHaveValue("CHF");
 
   await expect(tone(pageA)).not.toHaveValue("warm");
+  await openPart(pageA, "Preferences");
   await tone(pageA).focus();
   await pageA.keyboard.type("Warm");
   await expect(tone(pageA)).toHaveValue("warm");
@@ -271,6 +279,7 @@ test("at desktop width a reload keeps the values; Preferences sets the tone with
   await expect(pageA.getByText("Preferences saved.").first()).toBeVisible();
   await pageA.reload();
   await expect(tone(pageA)).toHaveValue("warm");
+  await openPart(pageA, "Where and how");
   await expect(seniority(pageA, "Senior")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -356,6 +365,7 @@ test("a rescore adds 7 to the matching posting only, keeps the hand fit, and the
 
 test("B sees none of A's fields", async () => {
   await pageB.goto("/settings/search");
+  await openPart(pageB, "Where and how");
   await expect(seniority(pageB, "Senior")).toHaveAttribute(
     "aria-pressed",
     "false",

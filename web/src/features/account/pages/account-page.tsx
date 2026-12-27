@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
+import { Part, Parts } from "@/components/blocks/parts";
 import { Section } from "@/components/blocks/section";
 import {
   SettingsColumns,
@@ -18,14 +18,40 @@ import { useTitle } from "@/hooks/use-title";
 import { NameCard } from "../components/name-card";
 import { PasswordCard } from "../components/password-card";
 
+const PARTS = [
+  {
+    id: "assistants",
+    label: "Your assistants",
+    description: "The key your assistants run on.",
+  },
+  {
+    id: "signing-in",
+    label: "Signing in",
+    description: "Your name and your password.",
+  },
+  {
+    id: "services",
+    label: "Connected services",
+    description: "Gmail and the websites your browser is signed in to.",
+  },
+  {
+    id: "keys",
+    label: "Other keys",
+    description: "Your keys for the job feeds.",
+  },
+] as const;
+
 /** /settings/account, Settings, Account (/account comes here, its query and hash kept): one
- * settings section per card, in three groups: your assistants (the model credential your agents
- * use, first), signing in (your name, your password), connected services (your Gmail where the
- * server offers it, GmailCard hides itself otherwise, the websites your browser is signed in to,
- * and your other keys). */
+ * settings section per card, in four parts shown one at a time beside their list: your
+ * assistants (the model credential your agents use, first), signing in (your name, your
+ * password), connected services (your Gmail where the server offers it, GmailCard hides itself
+ * otherwise, the websites your browser is signed in to) and your other keys; a hash such as
+ * `#adzuna-key` opens the part that holds it, and the return from Google (`?gmail=`) opens
+ * Connected services, where GmailCard tells how it went. */
 export function AccountPage() {
   useTitle("Account");
   const { data: user } = useMe();
+  const [params] = useSearchParams();
   // Inside RequireAuth there is always a user; the check keeps the types honest.
   if (!user) return null;
   return (
@@ -36,47 +62,35 @@ export function AccountPage() {
         </Button>
       }
     >
-      <SettingsColumns>
-        <AccountGroup label="Your assistants">
+      <Parts
+        label="Account parts"
+        parts={PARTS}
+        opens={params.has("gmail") ? "services" : undefined}
+      >
+        <Part id="assistants">
           <ModelAccessCard />
-        </AccountGroup>
-        <AccountGroup label="Signing in">
-          <NameCard key={user.name} user={user} />
-          <PasswordCard user={user} />
-        </AccountGroup>
-        <AccountGroup label="Connected services">
-          <GmailCard />
-          <BrowserCard />
+        </Part>
+        <Part id="signing-in">
+          <SettingsColumns>
+            <NameCard key={user.name} user={user} />
+            <PasswordCard user={user} />
+          </SettingsColumns>
+        </Part>
+        <Part id="services">
+          <SettingsColumns>
+            <GmailCard />
+            <BrowserCard />
+          </SettingsColumns>
+        </Part>
+        <Part id="keys">
           <Section
-            className="break-inside-avoid"
             title="Other keys"
             description="Your own keys for the job feeds Find jobs reads."
           >
             <AdzunaKeyCard />
           </Section>
-        </AccountGroup>
-      </SettingsColumns>
+        </Part>
+      </Parts>
     </SettingsFrame>
-  );
-}
-
-/** A group of the account's sections, under a small caps label like the sidebar's groups. */
-function AccountGroup({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-col gap-3">
-      <p
-        aria-hidden="true"
-        className="break-after-avoid border-b pb-2 text-xs font-medium tracking-[0.1em] text-muted-foreground uppercase"
-      >
-        {label}
-      </p>
-      {children}
-    </div>
   );
 }

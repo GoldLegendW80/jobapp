@@ -9,6 +9,7 @@ import {
   cliLink,
   makeShots,
   newContext,
+  openPart,
   setPassword,
   signIn,
   watchErrors,
@@ -214,7 +215,8 @@ async function visit(
 ) {
   if (where === "search") {
     await page.goto("/settings/search");
-    await expect(page.getByRole("form", { name: "Search" })).toBeVisible();
+    // Loaded: the form is there, though the first part, At a glance, shows none of it.
+    await expect(page.getByRole("form", { name: "Search" })).toBeAttached();
     return;
   }
   if (new URL(page.url()).pathname !== `/profile/${where}`)
@@ -335,6 +337,7 @@ test("a new account gets a profile through the CLI and sees every section", asyn
   // Searches run the job websites ticked in Find jobs (owner, 2026-10-28): Settings, Search
   // shows no company boards.
   await visit(page, "search");
+  await openPart(page, "Where the search runs");
   await expect(
     page.getByText("Searches run the job websites ticked in Find jobs."),
   ).toBeVisible();
