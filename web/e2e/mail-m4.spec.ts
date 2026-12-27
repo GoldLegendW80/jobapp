@@ -16,6 +16,7 @@ import {
   newContext,
   root,
   setPassword,
+  openPart,
 } from "./stack";
 
 /**
@@ -85,6 +86,7 @@ async function account(page: Page, email: string, name: string) {
   await page.goto(cliLink(email));
   await setPassword(page, PASSWORD, name);
   await page.goto("/account");
+  await openPart(page, "Connected services");
   await expect(card(page).getByText("Not connected")).toBeVisible();
 }
 

@@ -17,7 +17,7 @@ import {
   waitForRender,
   type Person,
 } from "./documents-helpers";
-import { clearAttempts, newContext, watchErrors } from "./stack";
+import { clearAttempts, newContext, watchErrors, openPart } from "./stack";
 import { startReviewFirst } from "./apply-one-click-helpers";
 
 /**
@@ -209,6 +209,7 @@ test("the first application to the company is approved and submitted", async () 
   expect(await acceptedOnAshby()).toHaveLength(1);
 
   await page.goto("/settings/applications");
+  await openPart(page, "Company caps");
   await expect(page.getByRole("list", { name: "Your caps" })).toContainText(
     "1 of 1 used in the last 90 days",
   );

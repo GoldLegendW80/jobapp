@@ -11,7 +11,13 @@ import {
   waitForRender,
   type Person,
 } from "./documents-helpers";
-import { clearAttempts, makeShots, newContext, watchErrors } from "./stack";
+import {
+  clearAttempts,
+  makeShots,
+  newContext,
+  watchErrors,
+  openPart,
+} from "./stack";
 
 // Only an invented account, the fake model backend and the local ATS fixture are used.
 // Saved answers are created through the visible Settings form, with no database seed.
@@ -113,6 +119,7 @@ test("a fresh person adds reusable answers, sees worker reuse and keeps applicat
     await stub.reset();
     await signUp(page, person);
     await page.goto("/settings/applications");
+    await openPart(page, "Saved answers");
     await expect(page.getByText("No saved answer yet.")).toBeVisible();
     await add(page, QUESTION, "Referral");
     await add(page, "Email", "e2e-bank@example.org");

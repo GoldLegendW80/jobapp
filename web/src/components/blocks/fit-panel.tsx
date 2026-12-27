@@ -23,7 +23,7 @@ export function FitPanel({
   return (
     <div
       data-fit-panel=""
-      className="flex min-w-0 flex-col sm:relative sm:-m-1 sm:min-h-64 sm:flex-1"
+      className="flex min-w-0 flex-col sm:relative sm:-m-1 sm:min-h-40 sm:flex-1"
     >
       <div
         role={label ? "region" : undefined}

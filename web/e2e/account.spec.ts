@@ -12,6 +12,7 @@ import {
   setPassword,
   signIn,
   watchErrors,
+  openPart,
 } from "./stack";
 
 const shots = makeShots("identity-i6", "account");
@@ -80,6 +81,7 @@ test("the admin is signed in on two browsers", async () => {
   if (!fresh) {
     // Bring a rerun back to the known name through the page itself.
     await here.goto("/account");
+    await openPart(here, "Signing in");
     await nameForm(here).getByLabel("Name").fill(NAME);
     const save = nameForm(here).getByRole("button", { name: "Save name" });
     if (await save.isEnabled()) {

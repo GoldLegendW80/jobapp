@@ -1,7 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stub } from "./apply-helpers";
 import { CSRF, caddyUrl, invented, keep, signUp } from "./documents-helpers";
-import { clearAttempts, makeShots, newContext, watchErrors } from "./stack";
+import {
+  clearAttempts,
+  makeShots,
+  newContext,
+  watchErrors,
+  openPart,
+} from "./stack";
 type ProfileRun = {
   id: string;
   state: string;
@@ -109,6 +115,7 @@ test("Account starts a signed-in profile review, selected Replace and a user edi
     await stub.reset();
     await signUp(page, person);
     await page.goto("/account");
+    await openPart(page, "Connected services");
     // Folded under "Websites you are signed in to" (audit chapter 2).
     await page
       .getByRole("button", { name: "Complete my profile on a website" })
@@ -343,6 +350,7 @@ test("Workday-style pages reopen for Save readback and LinkedIn needs the person
       headers: CSRF,
     });
     await page.goto("/account");
+    await openPart(page, "Connected services");
     // Folded under "Websites you are signed in to" (audit chapter 2).
     await page
       .getByRole("button", { name: "Complete my profile on a website" })

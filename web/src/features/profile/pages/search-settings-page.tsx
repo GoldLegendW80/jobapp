@@ -50,10 +50,10 @@ export function SearchSettingsPage() {
         <LoadError query={query}>Your settings could not be loaded.</LoadError>
       ) : (
         <PageBody fill>
-          <SearchSummary search={query.data.sections.search} />
           <SearchTab
             key={generation}
             profile={query.data}
+            summary={<SearchSummary search={query.data.sections.search} />}
             onDirtyChange={onDirtyChange}
           />
         </PageBody>

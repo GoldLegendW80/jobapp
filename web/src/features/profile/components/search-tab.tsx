@@ -11,7 +11,7 @@
  */
 import { Plus } from "lucide-react";
 import { Part, Parts } from "@/components/blocks/parts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { Link } from "react-router";
 
@@ -69,6 +69,11 @@ import { useSectionForm } from "../api/use-section-form";
 /** The parts of the search settings, one at a time beside their list (UI21). */
 const PARTS = [
   {
+    id: "glance",
+    label: "At a glance",
+    description: "What the search uses now, as saved.",
+  },
+  {
     id: "titles",
     label: "Titles and places",
     description: "The words a posting's title and place match.",
@@ -111,19 +116,30 @@ const STANCE_LABELS: Record<(typeof REMOTE_STANCES)[number], string> =
 
 export function SearchTab({
   profile,
+  summary,
   onDirtyChange,
 }: {
   profile: Profile;
+  /** What the search uses now, as saved: the first part. */
+  summary: ReactNode;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  return <SearchForms profile={profile} onDirtyChange={onDirtyChange} />;
+  return (
+    <SearchForms
+      profile={profile}
+      summary={summary}
+      onDirtyChange={onDirtyChange}
+    />
+  );
 }
 
 function SearchForms({
   profile,
+  summary,
   onDirtyChange,
 }: {
   profile: Profile;
+  summary: ReactNode;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   // Two forms on one tab (search and preferences): the page is dirty while either is.
@@ -152,6 +168,7 @@ function SearchForms({
 
   return (
     <Parts label="Search settings parts" parts={PARTS}>
+      <Part id="glance">{summary}</Part>
       <Form {...form}>
         <form
           noValidate

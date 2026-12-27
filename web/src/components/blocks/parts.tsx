@@ -93,9 +93,10 @@ export function Parts({
     <div className="flex min-w-0 flex-col gap-4 sm:min-h-0 sm:flex-1 lg:flex-row lg:gap-5">
       <nav
         aria-label={label}
-        className="hidden shrink-0 sm:block lg:w-56 lg:overflow-y-auto xl:w-64"
+        className="hidden shrink-0 sm:block lg:relative lg:w-56 xl:w-64"
       >
-        <ul className="flex flex-wrap gap-1 lg:flex-col">
+        {/* Out of the flow from lg: a long list scrolls on its own, never making the page taller. */}
+        <ul className="flex flex-wrap gap-1 lg:absolute lg:inset-0 lg:flex-col lg:flex-nowrap lg:overflow-y-auto">
           {parts.map((part) => {
             const shown = part.id === current;
             return (

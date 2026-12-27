@@ -21,6 +21,11 @@ import { VersionHistorySection } from "./version-history-section";
 
 const PARTS = [
   {
+    id: "glance",
+    label: "At a glance",
+    description: "How it runs now: model, version, last run, tools.",
+  },
+  {
     id: "edit",
     label: "Description and model",
     description: "What it is for, its model, effort and limits.",
@@ -51,8 +56,8 @@ const PARTS = [
 ] as const;
 
 /**
- * One agent: what the code changed, then how it runs at a glance; then its parts, one at a time
- * beside their list: the editable ones as a draft and their save, then what is read only (its
+ * One agent: what the code changed, then its parts, one at a time beside their list: how it runs
+ * at a glance, the editable ones as a draft and their save, then what is read only (its
  * runs, its input, how Claude Code runs it, versions).
  */
 export function AgentView({ page }: { page: AgentPage }) {
@@ -79,8 +84,10 @@ export function AgentView({ page }: { page: AgentPage }) {
             busy={agent.saving}
           />
         ) : null}
-        <AgentSummary page={page} />
         <Parts label="Agent parts" parts={PARTS}>
+          <Part id="glance">
+            <AgentSummary page={page} />
+          </Part>
           <Part id="edit">
             <IdentitySection {...fields} />
             <ModelSection {...fields} />
