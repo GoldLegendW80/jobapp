@@ -168,6 +168,39 @@ describe("account page", () => {
       "Zoë Ångström",
     );
   });
+
+  describe("the part open first", () => {
+    const openPart = () =>
+      within(screen.getByRole("navigation", { name: "Account parts" }))
+        .getAllByRole("button")
+        .filter((button) => button.getAttribute("aria-current") === "true")
+        .map((button) => button.firstChild?.textContent);
+
+    it("is Your assistants by default", async () => {
+      account();
+      await openAccount();
+      expect(openPart()).toEqual(["Your assistants"]);
+    });
+
+    it("is Connected services on the return from Google, so the Gmail result shows", async () => {
+      account();
+      const { location } = await openAccount("/account?gmail=connected");
+      expect(openPart()).toEqual(["Connected services"]);
+      // The card takes the word out of the address; the part stays open.
+      await waitFor(() => {
+        expect(location()).toBe("/settings/account");
+      });
+      expect(openPart()).toEqual(["Connected services"]);
+    });
+
+    it("is the part of the card an old link's hash names", async () => {
+      account();
+      await openAccount("/account#adzuna-key");
+      await waitFor(() => {
+        expect(openPart()).toEqual(["Other keys"]);
+      });
+    });
+  });
 });
 
 describe("change password card", () => {

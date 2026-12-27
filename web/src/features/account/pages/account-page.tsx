@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { Part, Parts } from "@/components/blocks/parts";
 import { Section } from "@/components/blocks/section";
@@ -46,10 +46,12 @@ const PARTS = [
  * assistants (the model credential your agents use, first), signing in (your name, your
  * password), connected services (your Gmail where the server offers it, GmailCard hides itself
  * otherwise, the websites your browser is signed in to) and your other keys; a hash such as
- * `#adzuna-key` opens the part that holds it. */
+ * `#adzuna-key` opens the part that holds it, and the return from Google (`?gmail=`) opens
+ * Connected services, where GmailCard tells how it went. */
 export function AccountPage() {
   useTitle("Account");
   const { data: user } = useMe();
+  const [params] = useSearchParams();
   // Inside RequireAuth there is always a user; the check keeps the types honest.
   if (!user) return null;
   return (
@@ -60,7 +62,11 @@ export function AccountPage() {
         </Button>
       }
     >
-      <Parts label="Account parts" parts={PARTS}>
+      <Parts
+        label="Account parts"
+        parts={PARTS}
+        opens={params.has("gmail") ? "services" : undefined}
+      >
         <Part id="assistants">
           <ModelAccessCard />
         </Part>

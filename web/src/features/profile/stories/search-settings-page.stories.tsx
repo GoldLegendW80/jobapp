@@ -44,7 +44,6 @@ function camilleSearch(ideas?: TitleSuggestions) {
   return profile;
 }
 
-/** The story opens on the job title ideas, under Job titles. */
 /** Opens a part of the page, as a click on its name in the parts list. */
 async function openPart(canvasElement: HTMLElement, name: RegExp) {
   await userEvent.click(
@@ -52,6 +51,7 @@ async function openPart(canvasElement: HTMLElement, name: RegExp) {
   );
 }
 
+/** The story opens on the job title ideas, under Job titles. */
 async function showIdeas({ canvasElement }: { canvasElement: HTMLElement }) {
   await openPart(canvasElement, /^Titles and places/);
   const ideas = await within(canvasElement).findByText("Suggested for you");
@@ -104,6 +104,7 @@ export const SeeWhySavingFailed: Story = {
   },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
+    await openPart(canvasElement, /^Titles and places/);
     await userEvent.click(
       await page.findByRole("button", { name: "Save search" }),
     );

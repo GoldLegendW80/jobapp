@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { useLocation } from "react-router";
+
 import { FitPanel } from "@/components/blocks/fit-panel";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -29,41 +31,56 @@ function partOf(element: Element | null): string | null {
  * below `lg`), the open part on the right, in a panel that scrolls inside itself when it is
  * taller than the screen. Every part stays mounted, so drafts, save bars and forms that span parts
  * keep working; a hidden part opens by itself when the address's hash names an element in it or
- * when a field in it turns invalid while the open part has none. A phone shows every part, one
- * under the other, as before.
+ * when a field in it turns invalid while the open part has none (the field then takes the focus).
+ * Until one of those or the person picks a part, the first part of the current list is open. A
+ * phone shows every part, one under the other, as before.
  */
 export function Parts({
   label,
   parts,
+  opens,
   children,
 }: {
   /** The list's accessible name, "Search settings parts". */
   label: string;
   parts: readonly PartItem[];
+  /** The part open at first instead of the first one, read once (a return from Google). */
+  opens?: string;
   children: ReactNode;
 }) {
-  const first = parts[0]?.id ?? "";
-  const [open, setOpen] = useState(first);
+  const [chosen, setChosen] = useState<string | null>(opens ?? null);
   const detail = useRef<HTMLDivElement>(null);
-  const current = parts.some((part) => part.id === open) ? open : first;
+  const focusNext = useRef<Element | null>(null);
+  const { hash } = useLocation();
+  const current =
+    chosen !== null && parts.some((part) => part.id === chosen)
+      ? chosen
+      : (parts[0]?.id ?? "");
+
+  useEffect(() => {
+    const root = detail.current;
+    const target = decodeURIComponent(hash.slice(1));
+    if (!root || !target) return;
+    const openTarget = () => {
+      const found = partOf(document.getElementById(target));
+      if (found) setChosen(found);
+      return found !== null;
+    };
+    if (openTarget()) return;
+    // The element may come with data still loading.
+    const watch = new MutationObserver(() => {
+      if (openTarget()) watch.disconnect();
+    });
+    watch.observe(root, { subtree: true, childList: true });
+    return () => {
+      watch.disconnect();
+    };
+  }, [hash]);
 
   useEffect(() => {
     const root = detail.current;
     if (!root) return;
-    let target = window.location.hash.slice(1);
-    const findTarget = () => {
-      if (!target) return;
-      const found = partOf(document.getElementById(target));
-      if (found) {
-        target = "";
-        setOpen(found);
-      }
-    };
-    findTarget();
-    // A field turning invalid in a hidden part (a save refused) opens it, unless the open part
-    // has an invalid field of its own to show first.
     const watch = new MutationObserver((records) => {
-      findTarget();
       const turned = records
         .map((record) => record.target)
         .filter(
@@ -71,23 +88,31 @@ export function Parts({
             node instanceof Element &&
             node.getAttribute("aria-invalid") === "true",
         );
-      if (turned.length === 0) return;
-      setOpen((shown) => {
-        const showsOne = [
-          ...root.querySelectorAll('[aria-invalid="true"]'),
-        ].some((element) => partOf(element) === shown);
-        return showsOne ? shown : (partOf(turned[0] ?? null) ?? shown);
-      });
+      const shown = root.dataset.open;
+      const showsOne = [...root.querySelectorAll('[aria-invalid="true"]')].some(
+        (element) => partOf(element) === shown,
+      );
+      const field = turned[0];
+      const next = field ? partOf(field) : null;
+      if (showsOne || !field || !next || next === shown) return;
+      focusNext.current = field;
+      setChosen(next);
     });
     watch.observe(root, {
       subtree: true,
-      childList: true,
       attributeFilter: ["aria-invalid"],
     });
     return () => {
       watch.disconnect();
     };
   }, []);
+
+  // A refused save focused the field while its part was hidden; give it the focus once shown.
+  useEffect(() => {
+    const field = focusNext.current;
+    focusNext.current = null;
+    if (field instanceof HTMLElement) field.focus();
+  }, [current]);
 
   return (
     <div className="flex min-w-0 flex-col gap-4 sm:min-h-0 sm:flex-1 lg:flex-row lg:gap-5">
@@ -106,7 +131,7 @@ export function Parts({
                   variant="ghost"
                   aria-current={shown ? "true" : undefined}
                   onClick={() => {
-                    setOpen(part.id);
+                    setChosen(part.id);
                   }}
                   className={cn(
                     "h-auto w-full flex-col items-start gap-0.5 py-1.5 text-left whitespace-normal lg:py-2",
@@ -132,7 +157,11 @@ export function Parts({
           })}
         </ul>
       </nav>
-      <div ref={detail} className="flex min-w-0 flex-col sm:min-h-0 sm:flex-1">
+      <div
+        ref={detail}
+        data-open={current}
+        className="flex min-w-0 flex-col sm:min-h-0 sm:flex-1"
+      >
         <FitPanel>
           <OpenPart.Provider value={current}>{children}</OpenPart.Provider>
         </FitPanel>
@@ -164,5 +193,26 @@ export function Part({
     >
       {children}
     </div>
+  );
+}
+
+/**
+ * What `Parts` holds outside any one part, such as the save bar of a form that spans parts: shown
+ * while one of `parts` is open or while `always` (an unsaved edit), and always on a phone.
+ */
+export function WithParts({
+  parts,
+  always = false,
+  children,
+}: {
+  parts: readonly string[];
+  always?: boolean;
+  children: ReactNode;
+}) {
+  const open = useContext(OpenPart);
+  const shown = always || (open !== null && parts.includes(open));
+  // `contents` keeps a sticky child's range the parent's, not this wrapper's.
+  return (
+    <div className={cn("contents", !shown && "sm:hidden")}>{children}</div>
   );
 }

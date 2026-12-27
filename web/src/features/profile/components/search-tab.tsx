@@ -5,12 +5,13 @@
  * shortlist and the posting age window, where the search runs with the sign in to job websites
  * (B17), the never-apply rules and the writing rules. Then, with its own Save, the preferences
  * section (preferences-card.tsx). Each group is a part, shown one at a time beside their list
- * (`Parts`). Searches run the job websites
- * ticked in Find jobs alone (owner, 2026-10-28): the company boards, the starter list, the fixed
- * browser readers and the freelance feeds are deleted, and the api drops any it still holds.
+ * (`Parts`); "Save search" shows with the parts it saves, and on every part while unsaved.
+ * Searches run the job websites ticked in Find jobs alone (owner, 2026-10-28): the company
+ * boards, the starter list, the fixed browser readers and the freelance feeds are deleted, and
+ * the api drops any it still holds.
  */
 import { Plus } from "lucide-react";
-import { Part, Parts } from "@/components/blocks/parts";
+import { Part, Parts, WithParts } from "@/components/blocks/parts";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { Link } from "react-router";
@@ -109,6 +110,9 @@ const PARTS = [
     description: "How your CVs and letters read.",
   },
 ] as const;
+
+// The parts whose fields "Save search" saves; the others show it only while an edit is unsaved.
+const SEARCH_FORM_PARTS = ["titles", "where", "shortlist", "never"];
 
 // The same words as the wizard and the postings (lib/wording.ts): one name for one thing.
 const STANCE_LABELS: Record<(typeof REMOTE_STANCES)[number], string> =
@@ -300,11 +304,16 @@ function SearchForms({
           <Part id="writing">
             <WritingRulesCard />
           </Part>
-          <SaveBar
-            label="Search"
-            saving={saving}
-            dirty={form.formState.isDirty}
-          />
+          <WithParts
+            parts={SEARCH_FORM_PARTS}
+            always={form.formState.isDirty || saving}
+          >
+            <SaveBar
+              label="Search"
+              saving={saving}
+              dirty={form.formState.isDirty}
+            />
+          </WithParts>
         </form>
       </Form>
       <ConflictDialog
