@@ -141,7 +141,7 @@ function OneProfilePage() {
 
   const profile = query.data;
   return (
-    <Page fill={fit}>
+    <Page fill>
       <PageHeader
         title={TITLE}
         description={DESCRIPTION}
@@ -162,7 +162,7 @@ function OneProfilePage() {
         }
       />
       <PageBody
-        fill={fit}
+        fill
         lead={<ProfileNeeds profile={profile} />}
         aside={<ProfileRail profile={profile} />}
       >

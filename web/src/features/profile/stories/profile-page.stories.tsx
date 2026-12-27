@@ -6,7 +6,9 @@ import { AppAt } from "@/design-system/app-at";
 import { profileCvs } from "@/design-system/fixtures/camille-cvs";
 import {
   CAMILLE_ABOUT,
+  CAMILLE_LONG_ABOUT,
   camille,
+  camilleLongProfile,
   camilleProfile,
   SKILLS_READ,
 } from "@/design-system/fixtures/camille-profile";
@@ -283,6 +285,28 @@ export const ListMyJobsAndSchools: Story = {
   render: () => <AppAt path="/profile/experience" />,
   beforeEach: () => {
     camilleAccount();
+  },
+};
+
+/** As a job seeker with a long career, I want my jobs and schools to scroll under the tabs, so that the page fits my screen and the tabs stay in reach. */
+export const KeepALongCareerOnOneScreen: Story = {
+  render: () => <AppAt path="/profile/experience" />,
+  beforeEach: () => {
+    fakeSession(camille);
+    fakeProfile(camilleLongProfile());
+    fakeDocuments({ cvs: profileCvs() });
+    fakeAbout({ text: CAMILLE_LONG_ABOUT, key: "api_key" });
+  },
+};
+
+/** As a job seeker with a long About you, I want its parts to scroll under the tabs with Add a part in view, so that the page fits my screen. */
+export const ReadALongAboutYou: Story = {
+  render: () => <AppAt path="/profile/about" />,
+  beforeEach: () => {
+    fakeSession(camille);
+    fakeProfile(camilleLongProfile());
+    fakeDocuments({ cvs: profileCvs() });
+    fakeAbout({ text: CAMILLE_LONG_ABOUT, key: "api_key" });
   },
 };
 

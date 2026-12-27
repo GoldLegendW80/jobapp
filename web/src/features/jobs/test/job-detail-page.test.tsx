@@ -170,6 +170,9 @@ describe("job detail", () => {
     for (const one of inRail) expect(rail()).toContainElement(one);
     for (const [index, one] of inRail.slice(1).entries())
       expect(before(inRail[index]!, one)).toBe(true);
+    // The main column comes before the rest of the rail in the DOM, as it shows stacked.
+    expect(before(region("Posting"), region("Status and fit"))).toBe(true);
+    expect(before(region("Files"), rail())).toBe(true);
     const inMain = [
       region("Posting"),
       region("Notes"),

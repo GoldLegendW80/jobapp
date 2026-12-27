@@ -27,11 +27,12 @@ export function FitScroll({
       data-fit-scroll={fit ? "" : undefined}
       className={fit ? "relative min-h-40 flex-1" : "contents"}
     >
-      {/* The 4 px around keep the focus rings of the controls at its edges in view. */}
+      {/* 4 px of room keep the focus rings at its edges in view; it never overflows its box
+          upwards or downwards, so no scrolling ancestor scrolls for it. */}
       <div
         className={
           fit
-            ? cn("absolute -inset-1 overflow-y-auto p-1", className)
+            ? cn("absolute -inset-x-1 inset-y-0 overflow-y-auto p-1", className)
             : (plainClassName ?? "contents")
         }
       >

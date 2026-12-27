@@ -56,8 +56,9 @@ export function PostingDocumentPage() {
   const document = documentOf(documents.data, known);
   if (document !== undefined)
     return (
-      <Page>
+      <Page fill>
         <DocumentView
+          fill
           documentId={document.id}
           generation={document.generation}
           header={{ trail, title, description: PURPOSE }}
