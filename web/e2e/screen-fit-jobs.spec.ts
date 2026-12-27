@@ -108,6 +108,81 @@ for (const size of SIZES) {
           2,
         );
         expect(fit!.titleInView).toBe(true);
+        for (const column of await columns(page))
+          if (column.height >= 0)
+            expect(
+              column.height,
+              `${name}: ${column.name} height`,
+            ).toBeGreaterThanOrEqual(256);
+      });
+    }
+  });
+}
+
+/** Below the measured sizes the panel may scroll, but no column is squeezed out of sight. */
+const SHORT_SIZES = [
+  { width: 844, height: 390 },
+  { width: 1280, height: 560 },
+] as const;
+
+/** The stories whose columns are measured on a short screen, and what must stay reachable. */
+const SHORT_PAGES: {
+  name: string;
+  story: string;
+  target: (page: Page) => ReturnType<Page["getByRole"]>;
+}[] = [
+  {
+    name: "job-long",
+    story: "pages-jobs-posting--read-a-long-posting",
+    target: (page) => page.getByRole("button", { name: "Apply", exact: true }),
+  },
+  {
+    name: "jobs-insights",
+    story: "pages-jobs-your-search-in-numbers--see-where-my-search-stands",
+    target: (page) =>
+      page.getByRole("heading", { name: "From found to interview" }),
+  },
+];
+
+/** The visible height of the body's box and of the main column. */
+async function columns(page: Page) {
+  return page.evaluate(() =>
+    ["Page body", "Main column"].map((name) => {
+      const column = document.querySelector<HTMLElement>(
+        `main [role="region"][aria-label="${name}"]`,
+      );
+      return { name, height: column?.clientHeight ?? -1 };
+    }),
+  );
+}
+
+for (const size of SHORT_SIZES) {
+  test.describe(`${size.width} by ${size.height}`, () => {
+    test.use({ viewport: size });
+    for (const { name, story, target } of SHORT_PAGES) {
+      test(`${name} keeps its columns 16rem high and its action reachable`, async ({
+        page,
+      }) => {
+        await page.goto(`/iframe.html?id=${story}&viewMode=story`);
+        const wanted = target(page);
+        await expect(wanted).toBeAttached();
+        for (const column of await columns(page))
+          expect(column.height, `${column.name} height`).toBeGreaterThanOrEqual(
+            256,
+          );
+        await wanted.scrollIntoViewIfNeeded();
+        await expect(wanted).toBeInViewport();
+        const onTop = await wanted.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            box.left + box.width / 2,
+            box.top + box.height / 2,
+          );
+          return hit !== null && element.contains(hit);
+        });
+        expect(onTop, `${name}: the action is the element at its point`).toBe(
+          true,
+        );
       });
     }
   });
