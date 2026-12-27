@@ -4,8 +4,8 @@ import { useParams } from "react-router";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
-import { FitArea, FitColumn } from "@/components/blocks/fit-area";
-import { Page } from "@/components/blocks/page";
+import { STICKY_HEADERS } from "@/components/blocks/fit-area";
+import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { ProgressBar } from "@/components/blocks/progress-bar";
 import { Section } from "@/components/blocks/section";
@@ -19,6 +19,7 @@ import { LiveBrowser } from "@/components/shared/browser/live-browser";
 import { LaterHandoffBanner } from "@/components/shared/browser/later-handoff-banner";
 import { useBrowser } from "@/features/browser/api/use-browser";
 import { describeError, errorDetail, isApiError } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { siteProfileProblem, siteProfileStateWord } from "@/lib/wording";
 import { autosaveSentence, type ProfileRun } from "../api/site-profile-api";
 import {
@@ -131,81 +132,81 @@ function SiteProfileRunContent({ id }: { id: string }) {
           )
         }
       />
-      <FitArea className="lg:grid lg:grid-cols-[minmax(0,1fr)_16rem] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-5 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
-        <FitColumn className="lg:col-start-1 lg:row-start-1">
-          {operation.error && (
-            <Alert variant="destructive">
-              <CircleAlert aria-hidden="true" />
-              <AlertDescription>
-                {errorDetail(operation.error) ?? describeError(operation.error)}
-              </AlertDescription>
-            </Alert>
-          )}
-          {handoff ? <HandoffBanner liveOpen /> : null}
-          {signinBanner ? (
-            <LaterHandoffBanner
-              module="site_profile"
-              refId={run.id}
-              address={run.url}
-            />
-          ) : null}
-          {openingSignin ? (
-            <p role="status" className="text-sm">
-              Opening your sign in view.
-            </p>
-          ) : null}
-          {run.needs === "autosave_confirmation" && (
-            <Section
-              title="Before the assistant starts"
-              description="Nothing is typed on the site until you agree."
-            >
-              <Card>
-                <CardContent className="flex flex-col items-start gap-3">
-                  <p className="max-w-prose text-sm">{autosaveSentence}</p>
-                  <Button
-                    disabled={operation.isPending}
-                    onClick={() => {
-                      operation.mutate("confirm-autosave");
-                    }}
-                  >
-                    I understand, fill empty fields
-                  </Button>
-                </CardContent>
-              </Card>
-            </Section>
-          )}
-          {liveId ? <LiveBrowser key={liveId} person={false} /> : null}
-          {run.sections.map((section) => (
-            <SectionReview
-              key={section.section}
-              run={run}
-              section={section}
-              update={update}
-              refresh={refresh}
-            />
-          ))}
-          {run.sections.length === 0 && !liveId && !waitingOnPerson ? (
-            <EmptyState
-              icon={ClipboardList}
-              title={
-                ENDED.includes(run.state)
-                  ? "Nothing to review"
-                  : "No section to review yet"
-              }
-              description={
-                ENDED.includes(run.state)
-                  ? "No section of your profile was filled on this site."
-                  : run.autosave
-                    ? "Each section of the site shows here once the assistant has filled it."
-                    : "Each section of the site shows here once the assistant has filled it. Nothing is saved before you approve it."
-              }
-            />
-          ) : null}
-        </FitColumn>
-        <aside className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-1 relative *:shrink-0 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-          <RunAside run={run} />
-        </aside>
-      </FitArea>
+      <PageBody
+        fill
+        // Children unshrunk, so a clipping card keeps its height in the scrolling column.
+        className={cn("*:shrink-0", STICKY_HEADERS)}
+        aside={<RunAside run={run} />}
+      >
+        {operation.error && (
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden="true" />
+            <AlertDescription>
+              {errorDetail(operation.error) ?? describeError(operation.error)}
+            </AlertDescription>
+          </Alert>
+        )}
+        {handoff ? <HandoffBanner liveOpen /> : null}
+        {signinBanner ? (
+          <LaterHandoffBanner
+            module="site_profile"
+            refId={run.id}
+            address={run.url}
+          />
+        ) : null}
+        {openingSignin ? (
+          <p role="status" className="text-sm">
+            Opening your sign in view.
+          </p>
+        ) : null}
+        {run.needs === "autosave_confirmation" && (
+          <Section
+            title="Before the assistant starts"
+            description="Nothing is typed on the site until you agree."
+          >
+            <Card>
+              <CardContent className="flex flex-col items-start gap-3">
+                <p className="max-w-prose text-sm">{autosaveSentence}</p>
+                <Button
+                  disabled={operation.isPending}
+                  onClick={() => {
+                    operation.mutate("confirm-autosave");
+                  }}
+                >
+                  I understand, fill empty fields
+                </Button>
+              </CardContent>
+            </Card>
+          </Section>
+        )}
+        {liveId ? <LiveBrowser key={liveId} person={false} /> : null}
+        {run.sections.map((section) => (
+          <SectionReview
+            key={section.section}
+            run={run}
+            section={section}
+            update={update}
+            refresh={refresh}
+          />
+        ))}
+        {run.sections.length === 0 && !liveId && !waitingOnPerson ? (
+          <EmptyState
+            icon={ClipboardList}
+            title={
+              ENDED.includes(run.state)
+                ? "Nothing to review"
+                : "No section to review yet"
+            }
+            description={
+              ENDED.includes(run.state)
+                ? "No section of your profile was filled on this site."
+                : run.autosave
+                  ? "Each section of the site shows here once the assistant has filled it."
+                  : "Each section of the site shows here once the assistant has filled it. Nothing is saved before you approve it."
+            }
+          />
+        ) : null}
+      </PageBody>
     </Page>
   );
 }

@@ -6,7 +6,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
  * Activity, a run, Applications and a site profile fit the screen (issue #1041): at a laptop's
  * sizes the shell's content area never scrolls with long lists, each long list scrolls in its own
  * panel, and the page's header, tabs and actions stay in view at the bottom of that panel. The
- * pages are their Storybook stories, with the fake api's long fixtures (fit-all.config.ts).
+ * pages are their Storybook stories, with the fake api's long fixtures (screen-fit-all.config.ts, which builds and serves Storybook).
  */
 // E2E_FIT_SHOTS=<folder> keeps a screenshot of each page as the test leaves it.
 test.afterEach(async ({ page }, info) => {
@@ -72,7 +72,7 @@ for (const size of SIZES) {
         page.getByRole("list", { name: "Ended runs" }),
       ).toBeVisible();
       await expectFits(page);
-      await scrollsOnItsOwn(page, page.locator("[data-slot=fit-scroll]"));
+      await scrollsOnItsOwn(page, mainColumn(page));
       await expect(
         page.getByRole("heading", { level: 1, name: "Activity" }),
       ).toBeInViewport();
@@ -96,7 +96,7 @@ for (const size of SIZES) {
         page.getByRole("list", { name: "Ended runs" }),
       ).toBeVisible();
       await expectFits(page);
-      await scrollsOnItsOwn(page, page.locator("[data-slot=fit-scroll]"));
+      await scrollsOnItsOwn(page, mainColumn(page));
     });
 
     test(`a long run's steps and log scroll on their own, at ${at}`, async ({
@@ -258,7 +258,7 @@ for (const size of SIZES) {
         page.getByRole("heading", { level: 2, name: "Documents" }),
       ).toBeAttached();
       await expectFits(page);
-      await scrollsOnItsOwn(page, page.locator("[data-slot=fit-scroll]"));
+      await scrollsOnItsOwn(page, mainColumn(page));
       await expect(
         page.getByRole("button", {
           name: "Stop completing my profile on this site",
@@ -277,3 +277,7 @@ for (const size of SIZES) {
 
 const filterHidden = (page: Page) =>
   page.getByRole("searchbox", { name: "Filter the log", includeHidden: true });
+
+/** The main column of a page whose body has a side rail (PageBody fill). */
+const mainColumn = (page: Page) =>
+  page.getByRole("region", { name: "Main column" });

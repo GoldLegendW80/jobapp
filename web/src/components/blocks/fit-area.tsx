@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
  * The room a page leaves under its header on a wide screen (from `lg`): its children are laid out
  * inside it, so the page fits the panel, and what is too long scrolls in a `FitColumn` of its own
  * with what stands above it kept in view. Below `lg` they flow and the page scrolls, as on a phone.
- * Its page is `Page fill`.
+ * Its page is `Page fill`. A page whose body is a main column and a side rail uses `PageBody fill`
+ * instead; this is for the others (tabs, a column on the left, figures above the panels).
  */
 export function FitArea({
   className,
@@ -32,8 +33,8 @@ export function FitArea({
   );
 }
 
-/** The heading row of each Section in a FitColumn stays at its top while the section scrolls. */
-const STICKY_HEADERS =
+/** The heading row of each Section in a scrolling panel stays at its top while the section scrolls. */
+export const STICKY_HEADERS =
   "lg:[&_section[aria-labelledby]>div:first-child]:sticky lg:[&_section[aria-labelledby]>div:first-child]:top-0 lg:[&_section[aria-labelledby]>div:first-child]:z-10 lg:[&_section[aria-labelledby]>div:first-child]:bg-background lg:[&_section[aria-labelledby]>div:first-child]:pb-2";
 
 /**
