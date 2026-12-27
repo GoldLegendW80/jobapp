@@ -98,6 +98,9 @@ export const FixAFieldBeforeSaving: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /^Description and model/ }),
+    );
     await userEvent.clear(await canvas.findByLabelText("Description"));
     const wall = canvas.getByLabelText("Wall time, in seconds");
     await userEvent.clear(wall);
@@ -105,6 +108,12 @@ export const FixAFieldBeforeSaving: Story = {
     await expect(
       canvas.getByText("The description cannot be empty."),
     ).toBeVisible();
+    await userEvent.click(
+      within(canvas.getByRole("navigation", { name: "Agent parts" })).getByRole(
+        "button",
+        { name: /^Save/ },
+      ),
+    );
     await expect(
       canvas.getByRole("button", { name: "Save as a new version" }),
     ).toBeDisabled();

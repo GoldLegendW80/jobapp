@@ -45,7 +45,15 @@ function camilleSearch(ideas?: TitleSuggestions) {
 }
 
 /** The story opens on the job title ideas, under Job titles. */
+/** Opens a part of the page, as a click on its name in the parts list. */
+async function openPart(canvasElement: HTMLElement, name: RegExp) {
+  await userEvent.click(
+    await within(canvasElement).findByRole("button", { name }),
+  );
+}
+
 async function showIdeas({ canvasElement }: { canvasElement: HTMLElement }) {
+  await openPart(canvasElement, /^Titles and places/);
   const ideas = await within(canvasElement).findByText("Suggested for you");
   ideas.scrollIntoView({ block: "center" });
 }
@@ -144,6 +152,7 @@ export const SetTheLengthOfMyLetters: Story = {
     );
   },
   play: async ({ canvasElement }) => {
+    await openPart(canvasElement, /^Writing rules/);
     const length = await within(canvasElement).findByRole("spinbutton", {
       name: "Letter length",
     });
@@ -157,6 +166,7 @@ export const ChooseALengthTheWriterCanAimAt: Story = {
     camilleSearch();
   },
   play: async ({ canvasElement }) => {
+    await openPart(canvasElement, /^Writing rules/);
     const length = await within(canvasElement).findByRole("spinbutton", {
       name: "Letter length",
     });

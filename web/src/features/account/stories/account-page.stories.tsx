@@ -64,6 +64,9 @@ export const PasswordsDoNotMatch: Story = {
   },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
+    await userEvent.click(
+      await page.findByRole("button", { name: /^Signing in/ }),
+    );
     const form = within(
       await page.findByRole("form", { name: "Change password" }),
     );
