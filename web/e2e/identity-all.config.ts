@@ -18,6 +18,7 @@ import { defineConfig, devices } from "@playwright/test";
  *   admin-agents  Admin, Agents: the website search agent, its prompt edited, saved, reverted
  *   profile-titles  the place of the profile and the job title ideas, one click each (fake stream)
  *   profile-about  the profile page, About you edited in place, Done, Apply, Undo (fake stream)
+ *   profile-fit  a long profile: every profile page, a CV and Fill my profile fit the screen
  *   throttle  five wrong passwords, then 429 with a countdown (last: it locks its admin)
  *
  * Each spec deletes its own failed sign in attempts in its afterAll (stack.ts clearAttempts, which
@@ -41,6 +42,7 @@ const SPECS = [
   "admin-agents",
   "profile-titles",
   "profile-about",
+  "profile-fit",
   "throttle",
 ] as const;
 
