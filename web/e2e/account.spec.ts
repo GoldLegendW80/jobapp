@@ -105,6 +105,7 @@ test("the sidebar opens Settings, whose Account tab is the account page", async 
   await expect(
     here.getByRole("heading", { level: 1, name: "Settings" }),
   ).toBeVisible();
+  await openPart(here, "Signing in");
   await expect(nameForm(here).getByLabel("Name")).toHaveValue(NAME);
   await expect(nameForm(here)).toContainText(ADMIN);
   await expect(here.locator("body")).not.toContainText(/[–—]| - /);
