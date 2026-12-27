@@ -6,6 +6,7 @@ const plural = (count: number, one: string, more = `${one}s`) =>
 
 export const ABOUT_WORDS = {
   title: "About you",
+  partsLabel: "The parts of About you",
   intro:
     "Your skills, your answers to application forms and the facts about your work. Write a fact part in your own words and click Done: it is saved as written. With a model key your skills and answers are text too, and the app shows what it would change in your profile.",
   loading: "Loading your document",

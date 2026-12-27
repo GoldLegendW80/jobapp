@@ -172,7 +172,7 @@ export function FillPage() {
               <span className="sr-only">Step {number}:</span> {current.heading}
             </h2>
           </div>
-          <FitScroll fit={fit}>
+          <FitScroll fit={fit} labelledBy="step-heading">
             <Panel goTo={goTo} />
           </FitScroll>
         </section>

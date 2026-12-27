@@ -195,6 +195,29 @@ test.describe("1280 by 720, the long About you", () => {
       page.getByRole("button", { name: "Add a part" }),
     ).toBeInViewport({ ratio: 1 });
   });
+
+  test("opens a new part in view, its heading field focused", async ({
+    page,
+  }) => {
+    await page.goto(
+      "/iframe.html?id=pages-profile-profile--read-a-long-about-you&viewMode=story",
+    );
+    await expect(page.getByText(/Project 12/).first()).toBeAttached();
+    await page.getByRole("button", { name: "Add a part" }).click();
+    const heading = page.locator('input[id$="-heading"]').last();
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+  });
+
+  test("names its scrolling parts", async ({ page }) => {
+    await page.goto(
+      "/iframe.html?id=pages-profile-profile--read-a-long-about-you&viewMode=story",
+    );
+    const parts = page.getByRole("region", { name: "The parts of About you" });
+    await expect(parts).toHaveAttribute("tabindex", "0");
+    // One scroller on this tab: the section around the parts does not scroll too.
+    await expect(page.locator("[data-fit-scroll]")).toHaveCount(1);
+  });
 });
 
 test.describe("1512 by 778, a draft and the width", () => {

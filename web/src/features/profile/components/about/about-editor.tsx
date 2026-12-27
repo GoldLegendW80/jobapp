@@ -21,6 +21,7 @@ import {
   kindAnchors,
   moveId,
   newPartHeading,
+  partAnchor,
   shownPart,
 } from "@/features/profile/helpers/about-parts";
 import { ABOUT_WORDS as W } from "@/features/profile/helpers/about-words";
@@ -107,6 +108,8 @@ export function AboutEditor({
   const [moved, setMoved] = useState("");
   // The fact part just moved: its button keeps the focus at its new place.
   const focusAfterMove = useRef<{ index: number; up: boolean } | null>(null);
+  // The part just added: its heading field takes the focus once its editor is drawn.
+  const focusAfterAdd = useRef<number | null>(null);
   const { preamble, parts } = splitParts(doc.text);
   const anchors = kindAnchors(about, parts);
   const items = itemsOf(about, parts);
@@ -131,6 +134,18 @@ export function AboutEditor({
     (usable(same) ?? usable(other))?.focus();
   });
 
+  useEffect(() => {
+    if (focusAfterAdd.current === null) return;
+    const card = document.getElementById(partAnchor(focusAfterAdd.current));
+    const field = card?.querySelector<HTMLInputElement>(
+      'input[id$="-heading"]',
+    );
+    if (!card || !field) return;
+    focusAfterAdd.current = null;
+    card.scrollIntoView({ block: "nearest" });
+    field.focus();
+  });
+
   const setPart = (index: number, part: Part) => {
     const next = parts.map((one, i) => (i === index ? part : one));
     doc.change(joinParts(preamble, next));
@@ -140,6 +155,7 @@ export function AboutEditor({
     const heading = newPartHeading(parts);
     doc.change(joinParts(preamble, [...parts, { heading, body: "" }]));
     setEditing(parts.length);
+    focusAfterAdd.current = parts.length;
   };
 
   const movePart = (index: number, up: boolean) => {
@@ -168,7 +184,11 @@ export function AboutEditor({
       <div
         className={cn("flex min-w-0 flex-col gap-4", fit && "min-h-0 flex-1")}
       >
-        <FitScroll fit={fit} className="flex min-w-0 flex-col gap-4">
+        <FitScroll
+          fit={fit}
+          label={W.partsLabel}
+          className="flex min-w-0 flex-col gap-4"
+        >
           {items.map((item) => {
             if (item.kind === "skills")
               return (

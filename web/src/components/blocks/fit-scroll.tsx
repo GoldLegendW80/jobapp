@@ -13,6 +13,8 @@ export function FitScroll({
   fit,
   className,
   plainClassName,
+  label,
+  labelledBy,
   children,
 }: {
   fit: boolean;
@@ -20,6 +22,9 @@ export function FitScroll({
   className?: string;
   /** The classes of that box without `fit`; none keeps the content in its parent's layout. */
   plainClassName?: string;
+  /** The scrolling region's name, or the id of the heading that names it. */
+  label?: string;
+  labelledBy?: string;
   children: ReactNode;
 }) {
   return (
@@ -27,12 +32,18 @@ export function FitScroll({
       data-fit-scroll={fit ? "" : undefined}
       className={fit ? "relative min-h-40 flex-1" : "contents"}
     >
-      {/* 4 px of room keep the focus rings at its edges in view; it never overflows its box
-          upwards or downwards, so no scrolling ancestor scrolls for it. */}
+      {/* Sideways only past its box, so no scrolling ancestor ever scrolls for it. */}
       <div
+        role={fit ? "region" : undefined}
+        aria-label={fit ? label : undefined}
+        aria-labelledby={fit ? labelledBy : undefined}
+        tabIndex={fit ? 0 : undefined}
         className={
           fit
-            ? cn("absolute -inset-x-1 inset-y-0 overflow-y-auto p-1", className)
+            ? cn(
+                "absolute -inset-x-1 inset-y-0 overflow-y-auto p-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
+                className,
+              )
             : (plainClassName ?? "contents")
         }
       >

@@ -17,6 +17,7 @@ export function Section({
   actions,
   layout = "stacked",
   fill = false,
+  scrolls = true,
   className,
   children,
 }: {
@@ -25,6 +26,8 @@ export function Section({
   actions?: ReactNode;
   layout?: "stacked" | "side";
   fill?: boolean;
+  /** With `fill`, false leaves the scrolling to the content, which takes the height left. */
+  scrolls?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -62,9 +65,13 @@ export function Section({
         ) : null}
       </div>
       <FitScroll
-        fit={fill}
+        fit={fill && scrolls}
+        labelledBy={id}
         className="flex min-w-0 flex-col gap-2"
-        plainClassName="flex min-w-0 flex-col gap-2"
+        plainClassName={cn(
+          "flex min-w-0 flex-col gap-2",
+          fill && "min-h-0 flex-1",
+        )}
       >
         {children}
       </FitScroll>

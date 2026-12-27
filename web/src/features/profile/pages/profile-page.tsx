@@ -168,7 +168,7 @@ function OneProfilePage() {
       >
         <PageTabs label="Parts of your profile" tabs={TABS} fill={fit}>
           {tab === "cvs" ? (
-            <FitScroll fit={fit}>
+            <FitScroll fit={fit} label="Your CVs">
               <Anchor id={PROFILE_ANCHORS.cvs}>
                 <YourCvs />
               </Anchor>
@@ -191,6 +191,7 @@ function OneProfilePage() {
             <Anchor id={PROFILE_ANCHORS.about} fill={fit}>
               <Section
                 fill={fit}
+                scrolls={false}
                 title={ABOUT_WORDS.title}
                 description={ABOUT_WORDS.intro}
               >
