@@ -265,6 +265,7 @@ test("A forgets all logins and the next lease starts empty", async () => {
   expect((await browserOf(pageA)).profile.exists).toBe(false);
   // The site's login went with the profile: the list says where sign in happens.
   await pageA.reload();
+  await openPart(pageA, "Connected services");
   await expect(
     pageA.getByText(
       "None yet. You sign in to a website from its line in Find jobs.",

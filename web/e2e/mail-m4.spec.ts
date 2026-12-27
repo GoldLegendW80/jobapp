@@ -150,6 +150,7 @@ test("a user connects Gmail from Account with the consent ticked", async () => {
   });
   await expect(box).toBeChecked();
   await pageA.reload();
+  await openPart(pageA, "Connected services");
   await expect(card(pageA).getByText(ALICE)).toBeVisible();
   await expect(box).toBeChecked();
 
@@ -181,6 +182,7 @@ test("a second user who tries the same Google account is told it is taken", asyn
   // The first user's connection is untouched, and nothing was revoked for it.
   expect(await stub.calls("revoke")).toEqual([]);
   await pageA.reload();
+  await openPart(pageA, "Connected services");
   await expect(
     card(pageA).getByText("Connected", { exact: true }),
   ).toBeVisible();
