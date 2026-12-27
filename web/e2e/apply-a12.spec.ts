@@ -96,8 +96,13 @@ async function postingOn(key: Key): Promise<string> {
   return job;
 }
 
+// Hidden too: a card that moved to a closed tab of Applications still counts until it leaves the queue.
 const cardOf = (key: Key): Locator =>
-  page.getByRole("article", { name: titles[key], exact: true });
+  page.getByRole("article", {
+    name: titles[key],
+    exact: true,
+    includeHidden: true,
+  });
 
 /** Every field the assistant left that can be answered here gets an answer, as apply A7 does. */
 async function answerWhatIsLeft(card: Locator) {
