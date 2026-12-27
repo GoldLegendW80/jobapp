@@ -54,8 +54,9 @@ export function FitScroll({
       data-slot="fit-scroll"
       role={label ? "region" : undefined}
       aria-label={label}
+      // Positioned: absolute `sr-only` text inside is clipped here, never making the page taller.
       className={cn(
-        "flex min-w-0 flex-col gap-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1",
+        "flex min-w-0 flex-col gap-5 relative lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1",
         STICKY_HEADERS,
         className,
       )}
@@ -109,7 +110,7 @@ export function FitTabs({
           value={tab.value}
           forceMount
           className={cn(
-            "flex min-w-0 flex-col gap-5 data-[state=inactive]:hidden lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1",
+            "flex min-w-0 flex-col gap-5 data-[state=inactive]:hidden relative lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1",
             STICKY_HEADERS,
           )}
         >

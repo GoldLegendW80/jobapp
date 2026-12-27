@@ -1,0 +1,210 @@
+import path from "node:path";
+
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+/**
+ * Activity, a run, Applications and a site profile fit the screen (issue #1041): at a laptop's
+ * sizes the shell's content area never scrolls with long lists, each long list scrolls in its own
+ * panel, and the page's header, tabs and actions stay in view at the bottom of that panel. The
+ * pages are their Storybook stories, with the fake api's long fixtures (fit-all.config.ts).
+ */
+test.skip(
+  !process.env.E2E_STORYBOOK_URL,
+  "run with -c e2e/fit-all.config.ts, which serves Storybook",
+);
+
+// E2E_FIT_SHOTS=<folder> keeps a screenshot of each page as the test leaves it.
+test.afterEach(async ({ page }, info) => {
+  const folder = process.env.E2E_FIT_SHOTS;
+  if (!folder) return;
+  const name = info.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+  await page.screenshot({ path: path.join(folder, `${name}.png`) });
+});
+
+const SIZES = [
+  { width: 1280, height: 720 },
+  { width: 1512, height: 778 },
+] as const;
+
+/** One page story, in the frame Storybook renders alone, with no tool bar around it. */
+async function openStory(page: Page, id: string) {
+  await page.goto(`/iframe.html?id=${id}&viewMode=story`);
+}
+
+/** The shell's content area scrolls by at most 2 px: the page fits. */
+async function expectFits(page: Page) {
+  const area = page.locator("[data-scroll-panel]");
+  const { scroll, client } = await area.evaluate((element) => ({
+    scroll: element.scrollHeight,
+    client: element.clientHeight,
+  }));
+  expect(client).toBeGreaterThan(0);
+  expect(
+    scroll,
+    `content area ${String(scroll)} for ${String(client)}`,
+  ).toBeLessThanOrEqual(client + 2);
+}
+
+/** `panel` holds more than it shows, scrolls itself to its end, and the page still fits. */
+async function scrollsOnItsOwn(page: Page, panel: Locator) {
+  const room = await panel.evaluate((element) => ({
+    scroll: element.scrollHeight,
+    client: element.clientHeight,
+  }));
+  expect(room.scroll, "the fixture is longer than its panel").toBeGreaterThan(
+    room.client + 50,
+  );
+  await panel.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect
+    .poll(() => panel.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  await expectFits(page);
+}
+
+for (const size of SIZES) {
+  const at = `${String(size.width)} by ${String(size.height)}`;
+
+  test.describe(at, () => {
+    test.use({ viewport: size });
+
+    test(`Activity's many runs scroll beside the workflows, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(page, "pages-activity--many-runs");
+      await expect(
+        page.getByRole("list", { name: "Ended runs" }),
+      ).toBeVisible();
+      await expectFits(page);
+      await scrollsOnItsOwn(page, page.locator("[data-slot=fit-scroll]"));
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Activity" }),
+      ).toBeInViewport();
+      await expect(
+        page
+          .getByRole("navigation", { name: "Workflows" })
+          .getByRole("link", { name: "All workflows" }),
+      ).toBeInViewport();
+      // The heading of the group shown stays at the top of the panel.
+      await expect(
+        page.getByRole("heading", { level: 2, name: /^Ended/ }),
+      ).toBeInViewport();
+    });
+
+    test(`one workflow's many runs fit, at ${at}`, async ({ page }) => {
+      await openStory(page, "pages-activity--many-runs-of-one-workflow");
+      await expect(
+        page.getByRole("list", { name: "Ended runs" }),
+      ).toBeVisible();
+      await expectFits(page);
+      await scrollsOnItsOwn(page, page.locator("[data-slot=fit-scroll]"));
+    });
+
+    test(`a long run's steps and log scroll on their own, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(page, "pages-activity--a-long-run");
+      const filter = page.getByRole("searchbox", { name: "Filter the log" });
+      await expect(filter).toBeVisible();
+      await expect(
+        page.getByRole("list", { name: "Steps" }).getByText("Page 40 read", {
+          exact: false,
+        }),
+      ).toHaveCount(1);
+      await expectFits(page);
+      await scrollsOnItsOwn(page, page.locator("[data-slot=fit-scroll]"));
+      await scrollsOnItsOwn(
+        page,
+        page.getByTestId("run-panel").locator(":scope > div").last(),
+      );
+      await expect(filter).toBeInViewport();
+      await expect(
+        page.getByRole("tab", { name: "Workflow graph" }),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("heading", { level: 1, name: /Data engineer/ }),
+      ).toBeInViewport();
+    });
+
+    test(`a long run's graph is one tab away and fits, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(page, "pages-activity--a-long-runs-graph");
+      await expect(
+        page.getByRole("tab", { name: "Workflow graph" }),
+      ).toHaveAttribute("aria-selected", "true");
+      await expect(filterHidden(page)).toBeHidden();
+      await expectFits(page);
+    });
+
+    test(`many applications: each group a tab, its actions in view, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(
+        page,
+        "pages-applications-applications--many-applications",
+      );
+      const waiting = page.getByRole("region", {
+        name: "Waiting for you (14)",
+      });
+      await expect(waiting).toBeVisible();
+      await expectFits(page);
+      await scrollsOnItsOwn(page, page.getByRole("tabpanel"));
+      await expect(
+        page.getByRole("button", { name: /^Approve all ready/ }),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("link", { name: "Application settings" }),
+      ).toBeInViewport();
+
+      await page.getByRole("tab", { name: "Under way" }).click();
+      await expect(
+        page.getByRole("region", { name: "Under way (18)" }),
+      ).toBeVisible();
+      await expect(waiting).toBeHidden();
+      await scrollsOnItsOwn(page, page.getByRole("tabpanel"));
+      await expect(page.getByRole("tab", { name: "Ended" })).toBeInViewport();
+    });
+
+    test(`many ended applications fit, at ${at}`, async ({ page }) => {
+      await openStory(
+        page,
+        "pages-applications-applications--many-applications-ended",
+      );
+      await expect(
+        page.getByRole("region", { name: "Ended (40)" }),
+      ).toBeVisible();
+      await expectFits(page);
+    });
+
+    test(`a site with many sections scrolls them under their actions, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(
+        page,
+        "pages-applications-site-profile-run--many-sections",
+      );
+      await expect(
+        page.getByRole("heading", { level: 2, name: "Documents" }),
+      ).toBeAttached();
+      await expectFits(page);
+      await scrollsOnItsOwn(page, page.locator("[data-slot=fit-scroll]"));
+      await expect(
+        page.getByRole("button", {
+          name: "Stop completing my profile on this site",
+        }),
+      ).toBeInViewport();
+      // The last section's heading row, with its Approve, sits at the top of the panel.
+      await expect(
+        page.getByRole("button", { name: "Approve section" }).last(),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("heading", { level: 2, name: "Progress" }),
+      ).toBeInViewport();
+    });
+  });
+}
+
+const filterHidden = (page: Page) =>
+  page.getByRole("searchbox", { name: "Filter the log", includeHidden: true });

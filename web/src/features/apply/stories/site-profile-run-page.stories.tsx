@@ -36,6 +36,38 @@ export const ReviewASectionBeforeSaving: Story = {
   },
 };
 
+const SECTIONS = [
+  "Experience",
+  "Education",
+  "Skills",
+  "Languages",
+  "Preferences",
+  "Documents",
+];
+
+/** As a job seeker, I want a site with many sections to fit my screen: the sections scroll in their own column, each section's Approve and Skip in view at its top, and where the run stands stays beside them. */
+export const ManySections: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeProfileRun(
+      profileRun("ready", {
+        sections: SECTIONS.map((label, index) => ({
+          ...EXPERIENCE,
+          section: label.toLowerCase(),
+          label,
+          position: index + 1,
+          values_hash: `hash-${label.toLowerCase()}-1`,
+          screenshots: EXPERIENCE.screenshots.map((shot) => ({
+            ...shot,
+            id: `${shot.id}-${label.toLowerCase()}`,
+            section: label.toLowerCase(),
+          })),
+        })),
+      }),
+    );
+  },
+};
+
 /** As a job seeker, I want to see that the assistant is still filling, so that I wait instead of starting again. */
 export const FollowTheFilling: Story = {
   beforeEach: () => {

@@ -802,3 +802,130 @@ export function fakeActivityApi(
     }),
   );
 }
+
+/** Three weeks of activity, `count` runs of every kind newest first: only the newest is under way. */
+export function manyWorkflowRuns(count = 60): WorkflowRun[] {
+  return Array.from({ length: count }, (_, index) => {
+    const base = WORKFLOW_RUNS[index % WORKFLOW_RUNS.length] ?? RUN_UNDER_WAY;
+    const minutes = 30 + index * 47;
+    const active = index === 0 && ACTIVE_FLOW_STATUSES.has(base.status);
+    return {
+      ...base,
+      id: `5a1e0c00-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      status:
+        active || !ACTIVE_FLOW_STATUSES.has(base.status)
+          ? base.status
+          : "success",
+      created_at: ago(minutes),
+      started_at: ago(minutes),
+      finished_at: active ? null : ago(minutes - 2),
+      duration_s: active ? null : (base.duration_s ?? 120),
+    };
+  });
+}
+
+const SITES = [
+  "Example Jobs",
+  "Sample Careers",
+  "Demo Board",
+  "Placeholder Hiring",
+  "Invented Openings",
+  "Mock Recruit",
+];
+const siteOf = (step: number) =>
+  SITES[Math.floor(step / 2) % SITES.length] ?? "Example Jobs";
+export const LONG_RUN_ID = "b7e2d4c1-6a3f-4b85-9d07-2c1e8f5a3b96";
+export const LONG_STEP_ID = "b7e2d4c1-6a3f-4b85-9d07-000000000000";
+
+/** A morning sweep of 24 steps: each website searched in turn, every posting found read. */
+export const LONG_RUN: WorkflowRunDetail = {
+  ...run(LONG_RUN_ID, SEARCH, {
+    trigger: { kind: "recorded", words: "The schedule", node: "schedule" },
+    subject: {
+      words:
+        "Data engineer, Analytics engineer, Platform engineer in Lyon, Paris, Remote",
+      job_id: null,
+    },
+    created_at: ago(240),
+    started_at: ago(240),
+    finished_at: ago(170),
+    duration_s: 4210,
+    agent_runs: 24,
+  }),
+  flow: SEARCH.flow,
+  steps: Array.from({ length: 24 }, (_, index) =>
+    agentStep(
+      `b7e2d4c1-6a3f-4b85-9d07-${String(index).padStart(12, "0")}`,
+      index % 2 ? "posting_reader" : "browser_discovery",
+      index % 2
+        ? `Posting reader: ${siteOf(index)}`
+        : `Website search: ${siteOf(index)}`,
+      index === 7 ? "failure" : "success",
+      240 - index * 3,
+      170,
+      index === 7
+        ? {
+            reason:
+              "The site showed a security check the assistant could not pass.",
+          }
+        : {},
+    ),
+  ),
+  input_tokens: 412600,
+  output_tokens: 38120,
+  cost_usd: null,
+  credential_kind: "claude_subscription",
+  reason:
+    "Demo Board: the site showed a security check the assistant could not pass. The other websites were searched.",
+  new_postings: 61,
+};
+
+/** A long log: the website's search pages read one after the other, each posting reported. */
+export const LONG_LOG: RunStep[] = [
+  {
+    seq: 1,
+    at: "2026-11-05T06:00:00Z",
+    kind: "status",
+    data: { status: "queued" },
+  },
+  {
+    seq: 2,
+    at: "2026-11-05T06:00:01Z",
+    kind: "status",
+    data: { status: "running" },
+  },
+  ...Array.from({ length: 40 }, (_, index): RunStep[] => {
+    const seq = 3 + index * 3;
+    const at = `2026-11-05T06:${String(1 + Math.floor(index / 2)).padStart(2, "0")}:${index % 2 ? "30" : "05"}Z`;
+    return [
+      {
+        seq,
+        at,
+        kind: "tool_call",
+        data: { name: "mcp__browser__read_page", input: { page: index + 1 } },
+      },
+      {
+        seq: seq + 1,
+        at,
+        kind: "tool_result",
+        data: {
+          content: `Page ${index + 1} of the search: 25 postings listed, 3 of them new.`,
+        },
+      },
+      {
+        seq: seq + 2,
+        at,
+        kind: "text",
+        data: {
+          text: `Page ${index + 1} read: Data engineer at Example Robotics ${index + 1}, Analytics engineer at Sample Labs, Platform engineer at Demo Systems.`,
+        },
+      },
+    ];
+  }).flat(),
+  {
+    seq: 200,
+    at: "2026-11-05T06:22:00Z",
+    kind: "status",
+    data: { status: "done" },
+  },
+];

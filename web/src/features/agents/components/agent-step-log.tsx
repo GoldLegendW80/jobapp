@@ -168,7 +168,7 @@ export function AgentStepLog({
           ) : null}
         </span>
       </div>
-      <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+      <div className="flex min-w-0 flex-col gap-3 relative lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
         <RunMetrics run={run} now={now} className="@lg:grid-cols-4" />
         <RunLiveView run={run} />
         <Card className="gap-0 py-0">

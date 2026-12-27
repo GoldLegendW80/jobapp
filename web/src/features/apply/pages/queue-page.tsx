@@ -230,9 +230,8 @@ export function QueuePage() {
                   offset={offset}
                   onUnsaved={onUnsaved}
                   selectOf={selectOf}
-                >
-                  <ApproveAll items={waiting} unsaved={unsaved} />
-                </QueueSection>
+                  actions={<ApproveAll items={waiting} unsaved={unsaved} />}
+                />
               ),
             },
             {
@@ -253,8 +252,8 @@ export function QueuePage() {
                     items={underWay}
                     onLeave={leave}
                     offset={offset}
+                    actions={<CancelAll items={underWay} />}
                   >
-                    <CancelAll items={underWay} />
                     <ApplicationBrowsers items={underWay} />
                   </QueueSection>
                   {items.length >= QUEUE_MAX ? (
@@ -308,7 +307,8 @@ export function QueuePage() {
   );
 }
 
-/** One group of the queue, its applications as item cards; `children` come before them. */
+/** One group of the queue, its applications as item cards; `children` come before them, and
+ * `actions` on the group's whole (Approve all, Cancel all) sit by its title. */
 function QueueSection({
   title,
   description,
@@ -318,6 +318,7 @@ function QueueSection({
   offset,
   onUnsaved,
   selectOf,
+  actions,
   children,
 }: {
   title: ReactNode;
@@ -328,10 +329,11 @@ function QueueSection({
   offset: number;
   onUnsaved?: (id: string, count: number) => void;
   selectOf?: (item: QueueItem) => ComponentProps<typeof QueueCard>["select"];
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <Section title={title} description={description}>
+    <Section title={title} description={description} actions={actions}>
       {children}
       {items.length > 0 ? (
         <ul className="flex flex-col gap-4">

@@ -6,6 +6,9 @@ import { AppAt } from "@/design-system/app-at";
 import {
   ASSESS_RUN_ID,
   FAILED_RUN_ID,
+  LONG_LOG,
+  LONG_RUN,
+  LONG_RUN_ID,
   PARTIAL_RUN_ID,
   PRIVATE_RUN_ID,
   PRIVATE_STEPS,
@@ -15,6 +18,7 @@ import {
   WEBSITE_STEPS,
   WEBSITE_STEP_IDS,
   fakeActivityApi,
+  manyWorkflowRuns,
 } from "@/design-system/fixtures/activity";
 import { FINISHED_STEPS, RUNNING_STEPS } from "@/design-system/fixtures/runs";
 import { fakeSession, member } from "@/test/auth";
@@ -44,6 +48,20 @@ export const AllWorkflows: Story = {
     fakeSession(member);
     fakeActivityApi();
   },
+};
+
+/** As a job seeker with weeks of activity, I want the page to fit my screen, the runs scrolling in their own panel beside the workflows, so that the filter and the figures stay in view. */
+export const ManyRuns: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeActivityApi({ runs: manyWorkflowRuns(60) });
+  },
+};
+
+/** As a job seeker, I want one workflow's many runs to fit my screen too. */
+export const ManyRunsOfOneWorkflow: Story = {
+  ...ManyRuns,
+  render: () => <AppAt path="/activity/job_search" />,
 };
 
 /** As a job seeker, I want the runs of one workflow only, so that I find the application I am looking for. */
@@ -126,6 +144,27 @@ export const AStepsLogOpen: Story = {
     await userEvent.type(
       await page.findByRole("searchbox", { name: "Filter the log" }),
       "Looker",
+    );
+  },
+};
+
+/** As a job seeker, I want a long run to fit my screen: its summary and 24 steps on the side, the log of the step chosen beside them, each scrolling on its own, and the graph one tab away. */
+export const ALongRun: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeActivityApi({ detail: LONG_RUN, step: { steps: LONG_LOG } });
+  },
+  render: () => <AppAt path={`/activity/runs/${LONG_RUN_ID}`} />,
+};
+
+/** As a job seeker, I want the workflow's graph of a run one click away from its log. */
+export const ALongRunsGraph: Story = {
+  ...ALongRun,
+  name: "A long run's graph",
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(
+      await page.findByRole("tab", { name: "Workflow graph" }),
     );
   },
 };

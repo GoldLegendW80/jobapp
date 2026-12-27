@@ -202,7 +202,7 @@ function SiteProfileRunContent({ id }: { id: string }) {
             />
           ) : null}
         </FitScroll>
-        <aside className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+        <aside className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-1 relative lg:min-h-0 lg:overflow-y-auto lg:pr-1">
           <RunAside run={run} />
         </aside>
       </FitArea>

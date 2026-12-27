@@ -64,7 +64,7 @@ export function ActivityPage() {
         <RunFigures runs={runs.data} underWay={running?.length} />
       ) : null}
       <FitArea className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:grid-rows-[minmax(0,auto)_minmax(0,1fr)] lg:gap-x-5">
-        <div className="flex min-w-0 flex-col lg:col-start-2 lg:row-start-1 lg:min-h-0 lg:overflow-y-auto">
+        <div className="flex min-w-0 flex-col lg:col-start-2 lg:row-start-1 relative lg:min-h-0 lg:overflow-y-auto">
           <WorkflowNav
             workflows={workflows.data ?? []}
             loading={workflows.isPending}
@@ -88,7 +88,7 @@ export function ActivityPage() {
             />
           )}
         </FitScroll>
-        <aside className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-2 lg:min-h-0 lg:overflow-y-auto">
+        <aside className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-2 relative lg:min-h-0 lg:overflow-y-auto">
           {runs.data?.length ? (
             <p className="flex max-w-prose gap-2 text-xs text-muted-foreground">
               <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />

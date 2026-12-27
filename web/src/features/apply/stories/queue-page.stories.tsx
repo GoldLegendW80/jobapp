@@ -106,6 +106,60 @@ export const SeeWhereEveryApplicationStands: Story = {
   },
 };
 
+/** A busy month: 14 applications wait, 18 are under way, 40 ended, 3 follow ups. */
+function fakeManyApplications() {
+  const posting = (n: number) => n % POSTINGS.length;
+  const waits = Array.from({ length: 14 }, (_, index) =>
+    application(100 + index, "ready", posting(index), {
+      shot_id: `shot-${index}`,
+      left: 0,
+      required_left: 0,
+    }),
+  );
+  const going = Array.from({ length: 18 }, (_, index) =>
+    application(200 + index, "queued", posting(index + 3), {
+      needs: "browser_line",
+      place: index + 1,
+    }),
+  );
+  const ended = Array.from({ length: 40 }, (_, index) =>
+    application(
+      300 + index,
+      index % 4 ? "submitted" : "cancelled",
+      posting(index),
+      {
+        submitted_at: `2026-11-${String(27 - (index % 25)).padStart(2, "0")}T09:12:00Z`,
+        updated_at: `2026-11-${String(27 - (index % 25)).padStart(2, "0")}T09:12:00Z`,
+        ...(index % 4 ? {} : { error_code: "cancelled_by_person" }),
+      },
+    ),
+  );
+  fakeQueue(
+    [...waits, ...going],
+    Object.fromEntries(waits.map((item) => [item.id, FILLED])),
+  );
+  fakeRecent([...waits, ...going, ...ended]);
+  fakeFollowUps([followUp(), written(), waiting()]);
+}
+
+/** As a job seeker with many applications, I want the page to fit my screen, each group in its own tab whose list scrolls under its title and actions, so that I never lose Approve all or Cancel all. */
+export const ManyApplications: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeFormShots();
+    fakeManyApplications();
+  },
+};
+
+/** As a job seeker, I want the applications that ended in their own tab, ten at a time. */
+export const ManyApplicationsEnded: Story = {
+  ...ManyApplications,
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(await page.findByRole("tab", { name: "Ended" }));
+  },
+};
+
 /** As a job seeker, I want to read the filled form and approve it in one click, so that it is sent with answers I checked. */
 export const ApproveAReadyApplication: Story = {
   beforeEach: () => {
