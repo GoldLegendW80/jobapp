@@ -215,7 +215,8 @@ async function visit(
 ) {
   if (where === "search") {
     await page.goto("/settings/search");
-    await expect(page.getByRole("form", { name: "Search" })).toBeVisible();
+    // Loaded: the form is there, though the first part, At a glance, shows none of it.
+    await expect(page.getByRole("form", { name: "Search" })).toBeAttached();
     return;
   }
   if (new URL(page.url()).pathname !== `/profile/${where}`)
