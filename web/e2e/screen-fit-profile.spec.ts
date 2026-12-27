@@ -138,10 +138,10 @@ async function measure(page: Page) {
   });
 }
 
-/** Whether one of the page's own scrolling parts (FitScroll) holds more than it shows. */
+/** Whether one of the page's own scrolling parts (FitPanel) holds more than it shows. */
 async function scrollsInside(page: Page) {
   return page
-    .locator("[data-fit-scroll] > div")
+    .locator("[data-slot=fit-panel][data-fits] > div")
     .evaluateAll((all) =>
       all.some((element) => element.scrollHeight > element.clientHeight + 2),
     );
@@ -216,7 +216,9 @@ test.describe("1280 by 720, the long About you", () => {
     const parts = page.getByRole("region", { name: "The parts of About you" });
     await expect(parts).toHaveAttribute("tabindex", "0");
     // One scroller on this tab: the section around the parts does not scroll too.
-    await expect(page.locator("[data-fit-scroll]")).toHaveCount(1);
+    await expect(page.locator("[data-slot=fit-panel][data-fits]")).toHaveCount(
+      1,
+    );
   });
 });
 
@@ -243,7 +245,9 @@ test.describe("1512 by 778, a draft and the width", () => {
     ]) {
       await page.setViewportSize(size);
       // The layout has switched before the draft is looked at.
-      await expect(page.locator("[data-fit-scroll]")).toHaveCount(fits ? 1 : 0);
+      await expect(
+        page.locator("[data-slot=fit-panel][data-fits]"),
+      ).toHaveCount(fits ? 1 : 0);
       const draft = page.locator("[data-draft]");
       await expect(draft, `${size.width} by ${size.height}`).toHaveCount(1);
       await expect(draft).toHaveValue("Example Draft Company");

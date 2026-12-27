@@ -10,7 +10,9 @@ import { queueKey } from "../api/queue-api";
 
 const PATH = "/applications";
 
-const tab = (name: string) => screen.getByRole("tab", { name });
+/** A group's tab, whose name is its label and, once the queue is read, its count. */
+const tab = (name: string) =>
+  screen.getByRole("tab", { name: new RegExp(`^${name}`) });
 /** The tab panel of a group, which holds it whether it is open or not. */
 const panelOf = (name: string) =>
   document.getElementById(tab(name).getAttribute("aria-controls") ?? "");
@@ -30,7 +32,17 @@ describe("the groups of Applications, one tab each", () => {
       within(screen.getByRole("tablist", { name: "Groups of applications" }))
         .getAllByRole("tab")
         .map((one) => one.textContent),
-    ).toEqual(["Waiting for you", "Under way", "Ended", "Follow ups"]);
+    ).toEqual([
+      expect.stringMatching(/^Waiting for you/),
+      expect.stringMatching(/^Under way/),
+      expect.stringMatching(/^Ended/),
+      "Follow ups",
+    ]);
+    // The page no longer opens a tab by itself as the queue moves: each tab says how many it holds.
+    expect(tab("Waiting for you")).toHaveAccessibleName(
+      "Waiting for you, 1 waiting",
+    );
+    expect(tab("Under way")).toHaveAccessibleName("Under way (1)");
     expect(tab("Waiting for you")).toHaveAttribute("aria-selected", "true");
     expect(panelOf("Waiting for you")).toHaveAttribute("data-state", "active");
     // Every group stays mounted, so a draft typed in a card survives a switch.

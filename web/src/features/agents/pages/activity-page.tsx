@@ -9,11 +9,9 @@ import { useParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
-import { STICKY_HEADERS } from "@/components/blocks/fit-area";
 import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { useTitle } from "@/hooks/use-title";
-import { cn } from "@/lib/utils";
 import { WORDING } from "@/lib/wording";
 
 import { ACTIVE_FLOW_STATUSES } from "../api/activity-api";
@@ -67,7 +65,7 @@ export function ActivityPage() {
       <PageBody
         fill
         // Children unshrunk, so a clipping card keeps its height in the scrolling column.
-        className={cn("gap-8 *:shrink-0", STICKY_HEADERS)}
+        className="gap-8 *:shrink-0"
         lead={
           <WorkflowNav
             workflows={workflows.data ?? []}

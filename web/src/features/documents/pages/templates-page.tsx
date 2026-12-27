@@ -123,7 +123,10 @@ export function TemplatesPage() {
           ) : null}
         </div>
         {/* The filters and the count stay in view; the gallery scrolls in its own panel. */}
-        <FitPanel>
+        <FitPanel
+          className="flex flex-col gap-4"
+          plainClassName="flex flex-col gap-4"
+        >
           {templates.isPending ? (
             <GalleryLoading />
           ) : templates.isError ? (

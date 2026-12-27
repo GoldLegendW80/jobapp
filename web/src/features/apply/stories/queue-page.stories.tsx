@@ -157,7 +157,7 @@ export const ManyApplicationsEnded: Story = {
   ...ManyApplications,
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await userEvent.click(await page.findByRole("tab", { name: "Ended" }));
+    await userEvent.click(await page.findByRole("tab", { name: /^Ended/ }));
   },
 };
 

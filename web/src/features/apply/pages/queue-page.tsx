@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Link } from "react-router";
 
+import { CountBadge } from "@/components/blocks/count-badge";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { KeyFigure } from "@/components/blocks/key-figure";
 import { LoadError } from "@/components/blocks/load-error";
@@ -204,7 +205,14 @@ export function QueuePage() {
           tabs={[
             {
               value: "waiting",
-              label: "Waiting for you",
+              label: (
+                <>
+                  Waiting for you
+                  {query.data ? (
+                    <CountBadge count={waiting.length} words="waiting" />
+                  ) : null}
+                </>
+              ),
               content: query.data ? (
                 <ApproveAll items={waiting} unsaved={unsaved}>
                   {({ action, results }) => (
@@ -247,7 +255,11 @@ export function QueuePage() {
             },
             {
               value: "under",
-              label: "Under way",
+              label: query.data ? (
+                <GroupTitle label="Under way" count={underWay.length} />
+              ) : (
+                "Under way"
+              ),
               content: query.data ? (
                 <CancelAll items={underWay}>
                   {({ action, results }) => (
@@ -288,7 +300,11 @@ export function QueuePage() {
             },
             {
               value: "ended",
-              label: "Ended",
+              label: ended ? (
+                <GroupTitle label="Ended" count={ended.length} />
+              ) : (
+                "Ended"
+              ),
               content: query.data ? (
                 ended?.length === 0 ? (
                   <p className="text-sm text-muted-foreground">

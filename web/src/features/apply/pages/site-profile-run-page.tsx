@@ -4,7 +4,6 @@ import { useParams } from "react-router";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
-import { STICKY_HEADERS } from "@/components/blocks/fit-area";
 import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { ProgressBar } from "@/components/blocks/progress-bar";
@@ -19,7 +18,6 @@ import { LiveBrowser } from "@/components/shared/browser/live-browser";
 import { LaterHandoffBanner } from "@/components/shared/browser/later-handoff-banner";
 import { useBrowser } from "@/features/browser/api/use-browser";
 import { describeError, errorDetail, isApiError } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { siteProfileProblem, siteProfileStateWord } from "@/lib/wording";
 import { autosaveSentence, type ProfileRun } from "../api/site-profile-api";
 import {
@@ -135,7 +133,7 @@ function SiteProfileRunContent({ id }: { id: string }) {
       <PageBody
         fill
         // Children unshrunk, so a clipping card keeps its height in the scrolling column.
-        className={cn("*:shrink-0", STICKY_HEADERS)}
+        className="*:shrink-0"
         aside={<RunAside run={run} />}
       >
         {operation.error && (
