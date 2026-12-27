@@ -23,8 +23,8 @@ export function AdminFrame({
 }) {
   return (
     <SettingsFrame actions={actions}>
-      <PageTabs label="Admin views" tabs={VIEWS}>
-        <PageBody>{children}</PageBody>
+      <PageTabs label="Admin views" tabs={VIEWS} fill>
+        <PageBody fill>{children}</PageBody>
       </PageTabs>
     </SettingsFrame>
   );

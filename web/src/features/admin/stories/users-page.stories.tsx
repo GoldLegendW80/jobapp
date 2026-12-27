@@ -7,6 +7,7 @@ import {
   ACCOUNTS,
   INVITES,
   invitesPage,
+  manyAccounts,
   manyInvites,
   usersPage,
 } from "@/design-system/fixtures/admin-users";
@@ -125,6 +126,14 @@ export const PageThroughManyLinks: Story = {
         });
       }),
     );
+  },
+};
+
+/** As an administrator of a busy install, I want the accounts and the links one at a time beside their list, each scrolling on its own, so that the page fits my screen and Invite someone stays in view. */
+export const ManyAccountsAndLinks: Story = {
+  beforeEach: () => {
+    fakeSession(admin);
+    fakeLists(manyAccounts(40), manyInvites(20));
   },
 };
 

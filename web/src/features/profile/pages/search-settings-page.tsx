@@ -49,7 +49,7 @@ export function SearchSettingsPage() {
       ) : query.isError ? (
         <LoadError query={query}>Your settings could not be loaded.</LoadError>
       ) : (
-        <PageBody>
+        <PageBody fill>
           <SearchSummary search={query.data.sections.search} />
           <SearchTab
             key={generation}

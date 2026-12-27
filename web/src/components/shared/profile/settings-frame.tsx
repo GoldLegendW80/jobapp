@@ -50,6 +50,8 @@ const ADMIN_TAB: SettingsTab = {
  * Settings: one header, the views as tabs that change the address (Search, Applying, Account, and
  * Admin for an admin), the open view's purpose in one line, then its body. `actions` are the open
  * view's own (History on Search, the setup wizard on Account, Invite someone on Admin, Users).
+ * The body takes the height the header and the tabs leave: what is longer scrolls in its own
+ * panel (`FitPanel`, `Parts`), so the page fits the screen.
  */
 export function SettingsFrame({
   actions,
@@ -64,14 +66,14 @@ export function SettingsFrame({
     user?.role === "admin" ? [...SETTINGS_TABS, ADMIN_TAB] : SETTINGS_TABS;
   const open = openTab(tabs, pathname);
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         title="Settings"
         description="How the search works, how the app applies for you, and your account."
         actions={actions}
       />
-      <PageTabs label="Settings" tabs={tabs}>
-        <div className="flex flex-col gap-4">
+      <PageTabs label="Settings" tabs={tabs} fill>
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
           <p className="max-w-prose text-sm text-muted-foreground">
             {open?.purpose}
           </p>

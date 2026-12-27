@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/blocks/empty-state";
 import { KeyFigure } from "@/components/blocks/key-figure";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
+import { Part, Parts } from "@/components/blocks/parts";
 import { Section } from "@/components/blocks/section";
 import { AdminFrame } from "@/components/shared/admin/admin-frame";
 import { Moment } from "@/components/shared/admin/moment";
@@ -30,9 +31,9 @@ import { useAdminAgents } from "../api/use-admin-agents";
 import { WorkflowDiagram } from "@/components/shared/agents/workflow-diagram";
 
 /**
- * Admin, Agents: the counts at a glance and a link to each category first, then every agent of
- * the app, what it runs on and when it last ran, grouped by category (agents A8), each category's
- * workflow drawn above its table (agents A9).
+ * Admin, Agents: the counts at a glance first, then every agent of the app, what it runs on and
+ * when it last ran, grouped by category (agents A8), one category at a time beside the list of
+ * categories, each category's workflow drawn above its table (agents A9).
  */
 export function AdminAgentsPage() {
   useTitle("Agents");
@@ -97,26 +98,41 @@ function AgentGroups({ list, now }: { list: AgentList; now: Date }) {
   return (
     <>
       <AgentsSummary list={list} groups={groups} />
-      {groups.map((group) => (
-        <div key={group.key} id={anchorOf(group)} className="scroll-mt-6">
-          <Section
-            title={
-              <>
-                {group.title}{" "}
-                <span className="font-normal text-muted-foreground tabular-nums">
-                  ({group.agents.length})
-                </span>
-              </>
-            }
-            description={group.sentence}
-          >
-            {group.flow?.nodes.length ? (
-              <WorkflowDiagram title={group.title} flow={group.flow} />
-            ) : null}
-            <AgentsTable title={group.title} items={group.agents} now={now} />
-          </Section>
-        </div>
-      ))}
+      <Parts
+        label="Categories"
+        parts={groups.map((group) => ({
+          id: group.key,
+          label: `${group.title} (${String(group.agents.length)})`,
+          description: group.sentence,
+        }))}
+      >
+        {groups.map((group) => (
+          <Part key={group.key} id={group.key}>
+            <div id={anchorOf(group)}>
+              <Section
+                title={
+                  <>
+                    {group.title}{" "}
+                    <span className="font-normal text-muted-foreground tabular-nums">
+                      ({group.agents.length})
+                    </span>
+                  </>
+                }
+                description={group.sentence}
+              >
+                {group.flow?.nodes.length ? (
+                  <WorkflowDiagram title={group.title} flow={group.flow} />
+                ) : null}
+                <AgentsTable
+                  title={group.title}
+                  items={group.agents}
+                  now={now}
+                />
+              </Section>
+            </div>
+          </Part>
+        ))}
+      </Parts>
     </>
   );
 }
@@ -125,7 +141,7 @@ const anchorOf = (group: AgentGroup) => `agents-${group.key}`;
 
 /**
  * The top of the list: how many agents, in how many categories, how many run a version saved
- * here and how many of those the code changed since; then a link to each category's section.
+ * here and how many of those the code changed since.
  */
 function AgentsSummary({
   list,
@@ -161,23 +177,6 @@ function AgentsSummary({
           note={changed ? "Their page says what changed" : "Nothing to check"}
         />
       </section>
-      <nav aria-label="Categories">
-        <ul className="flex flex-wrap gap-2">
-          {groups.map((group) => (
-            <li key={group.key}>
-              <a
-                href={`#${anchorOf(group)}`}
-                className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              >
-                {group.title}
-                <span className="text-muted-foreground tabular-nums">
-                  {group.agents.length}
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
     </div>
   );
 }

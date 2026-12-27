@@ -65,6 +65,31 @@ export const SeeWhatTheCodeChanged: Story = {
   },
 };
 
+/** The code's prompt of a large agent: many rules, each on its own line. */
+const LONG_PROMPT = Array.from(
+  { length: 120 },
+  (_, index) =>
+    `Rule ${String(index + 1)}: read the page once, keep what the person asked for, and report what you verified on it.`,
+).join("\n");
+
+/** As an administrator, I want a long prompt in its own part, scrolling inside its field, with the list of the agent's parts beside it, so that the page fits my screen while I read and edit it. */
+export const EditALongPrompt: Story = {
+  beforeEach: () => {
+    fakeSession(admin);
+    const code = { ...AGENT_PAGE.code, system_prompt: LONG_PROMPT };
+    fakeAgent({ ...AGENT_PAGE, code, effective: code });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /^System prompt/ }),
+    );
+    await expect(
+      canvas.getByRole("textbox", { name: "System prompt" }),
+    ).toBeVisible();
+  },
+};
+
 /** As an administrator, I want a field I cannot save with marked next to it, so that I fix it before saving a version the runs would fail on. */
 export const FixAFieldBeforeSaving: Story = {
   beforeEach: () => {
