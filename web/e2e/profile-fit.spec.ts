@@ -153,14 +153,18 @@ async function expectFits(where: string) {
 
 /** The long part of the page scrolls inside its own panel, which is itself in view. */
 async function expectScrollsInside(where: string) {
-  const inner = page.locator("[data-fit-scroll] > div").first();
-  await expect(inner, where).toBeInViewport();
-  expect(
-    await inner.evaluate(
-      (element) => element.scrollHeight > element.clientHeight,
-    ),
-    `${where}: its long part scrolls inside`,
-  ).toBe(true);
+  const panels = page.locator("[data-fit-scroll] > div");
+  await expect(panels.first(), where).toBeInViewport();
+  // A part may hold another (About you: the section, then its parts): one of them scrolls.
+  await expect
+    .poll(
+      () =>
+        panels.evaluateAll((all) =>
+          all.some((element) => element.scrollHeight > element.clientHeight),
+        ),
+      { message: `${where}: its long part scrolls inside` },
+    )
+    .toBe(true);
 }
 
 test("a long profile gets its account, its profile and a CV", async () => {
