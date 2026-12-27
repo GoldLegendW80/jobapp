@@ -20,8 +20,9 @@ export function FitArea({
     <div className="flex min-w-0 flex-col lg:relative lg:min-h-64 lg:flex-1">
       <div
         data-slot="fit-area"
+        // Scrolls itself when what stands above its panels is taller than the room, never the shell.
         className={cn(
-          "flex min-w-0 flex-col gap-4 lg:absolute lg:inset-0",
+          "flex min-w-0 flex-col gap-4 lg:absolute lg:inset-0 lg:overflow-y-auto",
           className,
         )}
       >

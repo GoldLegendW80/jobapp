@@ -1,5 +1,5 @@
 import { CheckCheck } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -45,16 +45,19 @@ export const APPROVE_ALL_FROM = 2;
  * approvals are the cards' own reads (`approvalKey`), so nothing is read twice. An item that
  * changed or stopped waiting after the confirmation opened is left out, and the result of each
  * is said in words. `unsaved` counts the answers typed in a card and not saved yet: such a form
- * waits for its own click.
+ * waits for its own click. `children` places its two parts: `action`, the button and its sentence,
+ * and `results`, the status that says each result, with the confirmation.
  */
 export function ApproveAll({
   items,
   unsaved,
+  children,
 }: {
   items: readonly QueueItem[];
   unsaved: Readonly<Record<string, number>>;
+  children: (parts: { action: ReactNode; results: ReactNode }) => ReactNode;
 }) {
-  const results = useRef<HTMLDivElement>(null);
+  const status = useRef<HTMLDivElement>(null);
   const [named, setNamed] = useState<Named[] | null>(null);
   const [lines, setLines] = useState<string[]>([]);
   const candidates = items.filter(
@@ -110,32 +113,33 @@ export function ApproveAll({
         ? `${plural(approve.data.approved)} approved.`
         : `${plural(approve.data.approved)} approved, ${String(approve.data.left_out)} left out.`;
 
-  return (
-    <div className="flex flex-col gap-3">
-      {ready.length >= APPROVE_ALL_FROM ? (
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
-          <Button
-            className="w-full sm:w-fit"
-            disabled={approve.isPending}
-            onClick={() => {
-              setLines([]);
-              approve.reset();
-              setNamed(ready);
-            }}
-          >
-            <CheckCheck aria-hidden="true" />
-            Approve all ready ({ready.length})
-          </Button>
-          <p className="text-sm text-muted-foreground">
-            {waitingMore > 0
-              ? `${plural(ready.length)} complete. ${String(waitingMore)} more ${waitingMore === 1 ? "needs" : "need"} you first.`
-              : `${plural(ready.length)} complete, each checked again before it is sent.`}
-          </p>
-        </div>
-      ) : null}
+  const action =
+    ready.length >= APPROVE_ALL_FROM ? (
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+        <Button
+          className="w-full sm:w-fit"
+          disabled={approve.isPending}
+          onClick={() => {
+            setLines([]);
+            approve.reset();
+            setNamed(ready);
+          }}
+        >
+          <CheckCheck aria-hidden="true" />
+          Approve all ready ({ready.length})
+        </Button>
+        <p className="text-sm text-muted-foreground">
+          {waitingMore > 0
+            ? `${plural(ready.length)} complete. ${String(waitingMore)} more ${waitingMore === 1 ? "needs" : "need"} you first.`
+            : `${plural(ready.length)} complete, each checked again before it is sent.`}
+        </p>
+      </div>
+    ) : null;
+  const results = (
+    <>
       {/* Always in the page, so a screen reader hears the results when they arrive. */}
       <div
-        ref={results}
+        ref={status}
         role="status"
         tabIndex={-1}
         className="outline-none empty:hidden"
@@ -168,7 +172,7 @@ export function ApproveAll({
             if (lines.length === 0) return;
             // The results take the focus: the button may be gone with what it approved.
             event.preventDefault();
-            results.current?.focus();
+            status.current?.focus();
           }}
         >
           <AlertDialogHeader>
@@ -219,8 +223,9 @@ export function ApproveAll({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
+  return children({ action, results });
 }
 
 function plural(count: number): string {

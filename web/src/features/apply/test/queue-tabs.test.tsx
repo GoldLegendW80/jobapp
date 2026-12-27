@@ -1,10 +1,12 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { fakeQueue, queueItem } from "@/test/apply-queue";
 import { fakeSession, member } from "@/test/auth";
 import { renderApp } from "@/test/render";
+
+import { queueKey } from "../api/queue-api";
 
 const PATH = "/applications";
 
@@ -69,5 +71,60 @@ describe("the groups of Applications, one tab each", () => {
       }),
     ).toBeInTheDocument();
     expect(panelOf("Under way")).toHaveTextContent("Nothing is under way.");
+  });
+
+  it("keeps Under way open when an application starts to wait", async () => {
+    fakeSession(member);
+    const api = fakeQueue([
+      queueItem(2, "queued", { needs: "browser_line", place: 1 }),
+    ]);
+    const { client } = renderApp(PATH);
+    await screen.findByRole("region", { name: "Under way (1)" });
+    expect(tab("Under way")).toHaveAttribute("aria-selected", "true");
+
+    api.items = [queueItem(1, "ready"), ...api.items];
+    await client.invalidateQueries({ queryKey: queueKey });
+
+    await screen.findByRole("region", { name: "Waiting for you (1)" });
+    expect(tab("Under way")).toHaveAttribute("aria-selected", "true");
+    expect(panelOf("Waiting for you")).toHaveAttribute(
+      "data-state",
+      "inactive",
+    );
+  });
+
+  it("keeps Waiting for you and the focus on the results when Approve all approves every form", async () => {
+    fakeSession(member);
+    const api = fakeQueue([queueItem(1, "ready"), queueItem(2, "ready")]);
+    const user = userEvent.setup();
+    const { client } = renderApp(PATH);
+    await user.click(
+      await screen.findByRole("button", { name: "Approve all ready (2)" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Approve and submit all" }),
+    );
+
+    const status = (await screen.findByText("2 forms approved.")).closest(
+      "[role=status]",
+    );
+    // Both are under way now: Waiting for you is empty and stays open.
+    const waiting = await screen.findByRole("region", {
+      name: "Waiting for you (0)",
+    });
+    expect(tab("Waiting for you")).toHaveAttribute("aria-selected", "true");
+    expect(panelOf("Waiting for you")).toContainElement(status as HTMLElement);
+    // The results flow before the section, never in its heading row that stays in view.
+    expect(waiting).not.toContainElement(status as HTMLElement);
+    await waitFor(() => {
+      expect(status).toHaveFocus();
+    });
+
+    // Sent and gone: the queue is empty, and the results keep the focus.
+    api.items = [];
+    await client.invalidateQueries({ queryKey: queueKey });
+    await screen.findByText("Your queue is empty");
+    expect(status).toHaveFocus();
   });
 });

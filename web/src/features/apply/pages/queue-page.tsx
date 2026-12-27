@@ -82,10 +82,11 @@ export function QueuePage() {
   const recent = useRecentApplications();
   const ended = query.data && recent.data ? endedOf(recent.data, items) : null;
   const followUps = useFollowUps();
-  // Until the person picks a group, the page opens the first one that holds an application.
-  const [picked, setPicked] = useState<string | null>(null);
-  const group =
-    picked ?? (waiting.length || !underWay.length ? "waiting" : "under");
+  // Chosen once, on the first data, and never moved by itself: a person watching Under way stays there.
+  const [group, setGroup] = useState<string | null>(null);
+  if (group === null && query.data) {
+    setGroup(waiting.length || !underWay.length ? "waiting" : "under");
+  }
   // A card that left the queue by a click hands the focus to the page's title.
   const leave = useCallback(() => {
     title.current?.focus();
@@ -198,72 +199,92 @@ export function QueuePage() {
         <FullAutoSummary on={fullAuto} />
         <FitTabs
           label="Groups of applications"
-          value={group}
-          onValueChange={setPicked}
+          value={group ?? "waiting"}
+          onValueChange={setGroup}
           tabs={[
             {
               value: "waiting",
               label: "Waiting for you",
-              content: !query.data ? null : items.length === 0 ? (
-                <EmptyState
-                  icon={Inbox}
-                  title="Your queue is empty"
-                  description="Like postings on the Jobs page: each application appears here."
-                  actions={
-                    <Button asChild>
-                      <Link to="/jobs">Open Jobs</Link>
-                    </Button>
-                  }
-                />
-              ) : (
-                <QueueSection
-                  title={
-                    <GroupTitle
-                      label="Waiting for you"
-                      count={waiting.length}
-                    />
-                  }
-                  description="Each one says what happened and what you can do."
-                  empty="Nothing waits for you."
-                  items={waiting}
-                  onLeave={leave}
-                  offset={offset}
-                  onUnsaved={onUnsaved}
-                  selectOf={selectOf}
-                  actions={<ApproveAll items={waiting} unsaved={unsaved} />}
-                />
-              ),
+              content: query.data ? (
+                <ApproveAll items={waiting} unsaved={unsaved}>
+                  {({ action, results }) => (
+                    <>
+                      {/* Before the section, so the results scroll with the cards and survive an empty queue. */}
+                      {results}
+                      {items.length === 0 ? (
+                        <EmptyState
+                          icon={Inbox}
+                          title="Your queue is empty"
+                          description="Like postings on the Jobs page: each application appears here."
+                          actions={
+                            <Button asChild>
+                              <Link to="/jobs">Open Jobs</Link>
+                            </Button>
+                          }
+                        />
+                      ) : (
+                        <QueueSection
+                          title={
+                            <GroupTitle
+                              label="Waiting for you"
+                              count={waiting.length}
+                            />
+                          }
+                          description="Each one says what happened and what you can do."
+                          empty="Nothing waits for you."
+                          items={waiting}
+                          onLeave={leave}
+                          offset={offset}
+                          onUnsaved={onUnsaved}
+                          selectOf={selectOf}
+                          actions={action}
+                        />
+                      )}
+                    </>
+                  )}
+                </ApproveAll>
+              ) : null,
             },
             {
               value: "under",
               label: "Under way",
-              content: !query.data ? null : items.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Nothing is under way.
-                </p>
-              ) : (
-                <>
-                  <QueueSection
-                    title={
-                      <GroupTitle label="Under way" count={underWay.length} />
-                    }
-                    description="The app works on these by itself. You can cancel one until it is sent."
-                    empty="Nothing is under way."
-                    items={underWay}
-                    onLeave={leave}
-                    offset={offset}
-                    actions={<CancelAll items={underWay} />}
-                  >
-                    <ApplicationBrowsers items={underWay} />
-                  </QueueSection>
-                  {items.length >= QUEUE_MAX ? (
-                    <p className="text-sm text-muted-foreground">
-                      Only the first {QUEUE_MAX} applications are shown. The
-                      next ones appear as these leave the queue.
-                    </p>
-                  ) : null}
-                </>
-              ),
+              content: query.data ? (
+                <CancelAll items={underWay}>
+                  {({ action, results }) => (
+                    <>
+                      {results}
+                      {items.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                          Nothing is under way.
+                        </p>
+                      ) : (
+                        <QueueSection
+                          title={
+                            <GroupTitle
+                              label="Under way"
+                              count={underWay.length}
+                            />
+                          }
+                          description="The app works on these by itself. You can cancel one until it is sent."
+                          empty="Nothing is under way."
+                          items={underWay}
+                          onLeave={leave}
+                          offset={offset}
+                          actions={action}
+                        >
+                          <ApplicationBrowsers items={underWay} />
+                        </QueueSection>
+                      )}
+                      {items.length >= QUEUE_MAX ? (
+                        <p className="text-sm text-muted-foreground">
+                          Only the first {QUEUE_MAX} applications are shown. The
+                          next ones appear as these leave the queue.
+                        </p>
+                      ) : null}
+                    </>
+                  )}
+                </CancelAll>
+              ) : null,
             },
             {
               value: "ended",
