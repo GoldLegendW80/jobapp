@@ -196,3 +196,34 @@ test.describe("1280 by 720, the long About you", () => {
     ).toBeInViewport({ ratio: 1 });
   });
 });
+
+test.describe("1512 by 778, a draft and the width", () => {
+  test.use({ viewport: { width: 1512, height: 778 } });
+  test("keeps an unsaved field mounted across 1280 by 640", async ({
+    page,
+  }) => {
+    await page.goto(
+      "/iframe.html?id=pages-profile-profile--list-my-jobs-and-schools&viewMode=story",
+    );
+    await expect(page.getByText(/Add employer/).first()).toBeVisible();
+    const field = page.getByRole("tabpanel").getByRole("textbox").first();
+    // A remount would give a new element without the mark, at its saved value.
+    await field.evaluate((element) => {
+      element.setAttribute("data-draft", "");
+    });
+    await field.fill("Example Draft Company");
+    for (const { fits, ...size } of [
+      { width: 1100, height: 778, fits: false },
+      { width: 1512, height: 778, fits: true },
+      { width: 1512, height: 600, fits: false },
+      { width: 1512, height: 778, fits: true },
+    ]) {
+      await page.setViewportSize(size);
+      // The layout has switched before the draft is looked at.
+      await expect(page.locator("[data-fit-scroll]")).toHaveCount(fits ? 1 : 0);
+      const draft = page.locator("[data-draft]");
+      await expect(draft, `${size.width} by ${size.height}`).toHaveCount(1);
+      await expect(draft).toHaveValue("Example Draft Company");
+    }
+  });
+});
