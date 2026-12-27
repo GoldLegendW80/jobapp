@@ -106,8 +106,9 @@ async function watchedRun(): Promise<AgentRun> {
 }
 
 test("A watches, signs in through the banner's live view, and the run goes on", async () => {
-  await pageA.setViewportSize({ width: 390, height: 844 });
+  // Connected services is opened on the desktop first: it stays open after the shots' desktop pass.
   const agent = await watchedRun();
+  await pageA.setViewportSize({ width: 390, height: 844 });
   const takeOver = pageA.getByRole("button", {
     name: "Use the browser myself",
   });
