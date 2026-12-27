@@ -32,8 +32,8 @@ export function JobDetailPage() {
     return <NotFoundPage />;
 
   return (
-    <Page>
-      <JobPosting id={id} trail={[{ to: backTo, label: "Jobs" }]} />
+    <Page fill>
+      <JobPosting fill id={id} trail={[{ to: backTo, label: "Jobs" }]} />
     </Page>
   );
 }

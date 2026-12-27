@@ -183,13 +183,15 @@ export function DeckPage() {
 
   return (
     // A swiped card flies past the stage: clipped here so the page does not scroll sideways.
-    <div className="overflow-x-clip">
-      <Page>
+    <div className="overflow-x-clip sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
+      <Page fill>
         <DeckTopBar mode={deck.mode} left={top ? deck.left : undefined} />
         <p className="sr-only" aria-live="polite" data-testid="deck-announce">
           {announcement}
         </p>
         <PageBody
+          fill
+          className="@4xl:overflow-x-hidden"
           aside={
             <>
               {top ? <WhyItFits card={top} /> : null}
@@ -203,7 +205,7 @@ export function DeckPage() {
           }
         >
           <div className="flex min-w-0 flex-col gap-5">
-            <div className="relative isolate flex min-h-[24rem] flex-col items-center justify-center rounded-2xl px-0 pt-1 pb-3 sm:min-h-[36rem] sm:px-6 sm:py-4">
+            <div className="relative isolate flex min-h-[24rem] flex-col items-center justify-center rounded-2xl px-0 pt-1 pb-3 sm:px-6 sm:py-4">
               <DeckBackdrop signals={signals} motion={motion} />
               {deck.query.isPending ? (
                 <div
@@ -244,7 +246,7 @@ export function DeckPage() {
                     onMore={() => {
                       setMoreOpen(true);
                     }}
-                    className="h-[clamp(20rem,calc(100dvh-32rem),27rem)] w-full sm:h-[37rem]"
+                    className="h-[clamp(20rem,calc(100dvh-32rem),27rem)] w-full sm:h-[clamp(18rem,calc(100dvh-24rem),37rem)]"
                   >
                     <DeckScene
                       scene="Reaction"

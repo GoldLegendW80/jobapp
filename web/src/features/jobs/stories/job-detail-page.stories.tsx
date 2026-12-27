@@ -86,7 +86,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "One posting, route /jobs/:id, in the order of weight. The header names it, with the company, the place and the pay on one line, Like, Pass, Chat and Edit details; its notices (a visa, a language) follow, then Why it fits: the blend first, the keyword fit, career and culture as figures. The posting itself (its status, fit, contract and work mode, its text, the competencies and gaps, the link to the original), the notes and the files fill the main column, the history and imported fields folded under them; the side rail holds what the person acts with: Your application with Apply first, the CV and the letter, status and fit, the interview, the assessments, then the dates and sources. The Jobs list's detail pane shows the same content, stacked when the pane is narrow.",
+          "One posting, route /jobs/:id, in the order of weight. The header names it, with the company, the place and the pay on one line, Like, Pass, Chat and Edit details; its notices (a visa, a language) follow, then Why it fits: the blend first, the keyword fit, career and culture as figures. The posting itself (its status, fit, contract and work mode, its text, the competencies and gaps, the link to the original), the notes and the files fill the main column, the history and imported fields folded under them; the side rail holds what the person acts with: Your application with Apply first, the CV and the letter, status and fit, the interview, the assessments, then the dates and sources. From 640 px wide the page fits the screen: the main column and the side rail scroll each on their own under the header. The Jobs list's detail pane shows the same content, stacked when the pane is narrow.",
       },
     },
   },
@@ -133,6 +133,31 @@ export const SeeEverythingAboutAPosting: Story = {
       postingDocument("letter", first.id, {
         id: "letter-doc",
         latest: fakeVersion(),
+        generation: { status: "done", wait_reason: null },
+      }),
+    ]);
+  },
+};
+
+/** The worked on posting read by the assistant, with a text five times the usual length. */
+const LONG: JobDetail = {
+  ...WORKED_ON,
+  blend: 81,
+  match: MATCH,
+  notices: LANGUAGE_NOTICES,
+  description: Array.from(
+    { length: 5 },
+    () => postingDetail(first).description ?? "",
+  ).join("\n\n"),
+};
+
+/** As a job seeker on a laptop, I want a long posting to scroll inside its column, with its title, Like, Pass and Apply in view, so that the page never scrolls away from them. */
+export const ReadALongPosting: Story = {
+  beforeEach: () => {
+    fakePostingDetails([LONG]);
+    fakePostingDocuments(LONG, [
+      postingDocument("cv", first.id, {
+        latest: fakeVersion({ number: 2 }),
         generation: { status: "done", wait_reason: null },
       }),
     ]);

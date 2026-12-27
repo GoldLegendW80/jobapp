@@ -4,6 +4,7 @@ import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
+import { cn } from "@/lib/utils";
 import { useIsPhone } from "@/hooks/use-media-query";
 
 import {
@@ -59,18 +60,21 @@ type Header = Omit<ComponentProps<typeof PageHeader>, "actions"> & {
  * page's header, which holds the PDF of the version shown and, on a phone, opens the chat.
  * `generation` is what the caller knows of the document's latest generation (the list of base
  * CVs, or the posting's card); while it is open the document is read again every POLL_MS
- * (WAITING_POLL_MS while it waits for the person), and once more when it ends.
+ * (WAITING_POLL_MS while it waits for the person), and once more when it ends. `fill` takes the
+ * height the page leaves, the main column and the rail then scrolling each on their own.
  */
 export function DocumentView({
   documentId,
   generation = null,
   capture = null,
   header,
+  fill = false,
 }: {
   documentId: string;
   generation?: Generation | GenerationBrief | null;
   capture?: Generation | null;
   header?: Header;
+  fill?: boolean;
 }) {
   const query = useLiveDocument(documentId, generation);
   const refreshCaptured = useRefreshCaptured(documentId);
@@ -113,6 +117,7 @@ export function DocumentView({
       document={query.data}
       generation={generation}
       header={header}
+      fill={fill}
     />
   );
 }
@@ -121,7 +126,8 @@ function LoadedDocument({
   document,
   generation,
   header,
-}: PanelProps & { header: Header | undefined }) {
+  fill,
+}: PanelProps & { header: Header | undefined; fill: boolean }) {
   const { history, rows, shown, latestNumber, choose } =
     useVersionHistory(document);
   const actions = useVersionActions(document);
@@ -166,8 +172,12 @@ function LoadedDocument({
   return (
     <>
       {header ? <PageHeader {...header} actions={headerActions} /> : null}
-      <div data-testid="document-view">
+      <div
+        data-testid="document-view"
+        className={cn(fill && "flex flex-col sm:min-h-0 sm:flex-1")}
+      >
         <PageBody
+          fill={fill}
           aside={
             <>
               {chatInHeader ? null : <ChatSection {...panel} />}

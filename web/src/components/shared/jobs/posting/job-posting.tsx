@@ -15,6 +15,7 @@ import { PostingDocumentsSection } from "@/components/shared/documents/posting-d
 import { InterviewPrepSection } from "@/components/shared/documents/interview-prep/interview-prep-section";
 import { OfferNotesSection } from "@/components/shared/documents/offer-notes/offer-notes-section";
 import { isApiError } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 import type { JobDetail } from "@/features/jobs/api/jobs-api";
 import { useJob } from "@/features/jobs/api/use-job";
@@ -47,18 +48,21 @@ const RHYTHM = "flex flex-col gap-4 sm:gap-5";
  * One posting, loaded by id, as both the posting page (/jobs/:id) and the Jobs list's detail pane
  * show it, so the two never drift. `titleLevel` is 2 in the pane, under the Jobs page's h1;
  * `trail` is the page's breadcrumb, the list above it; `actions` go first among the posting's own
- * buttons (the pane's "Open full page").
+ * buttons (the pane's "Open full page"); `fill` takes the height the page leaves, the posting and
+ * the rail then scrolling each on their own (the posting page).
  */
 export function JobPosting({
   id,
   titleLevel = 1,
   trail,
   actions,
+  fill = false,
 }: {
   id: string;
   titleLevel?: 1 | 2;
   trail?: readonly Crumb[];
   actions?: ReactNode;
+  fill?: boolean;
 }) {
   const job = useJob(id);
   if (job.isPending) return <PostingSkeleton trail={trail !== undefined} />;
@@ -78,6 +82,7 @@ export function JobPosting({
       titleLevel={titleLevel}
       trail={trail}
       actions={actions}
+      fill={fill}
     />
   );
 }
@@ -95,18 +100,23 @@ function JobDetailView({
   titleLevel,
   trail,
   actions,
+  fill,
 }: {
   job: JobDetail;
   titleLevel: 1 | 2;
   trail?: readonly Crumb[];
   actions?: ReactNode;
+  fill: boolean;
 }) {
   const titleId = useId();
   const save = useJobEditor(job.id);
   const link = safeHttpUrl(job.url);
   const legacy = Object.entries(job.legacy);
   return (
-    <article aria-labelledby={titleId} className={RHYTHM}>
+    <article
+      aria-labelledby={titleId}
+      className={cn(RHYTHM, fill && "sm:min-h-0 sm:flex-1")}
+    >
       <PostingHeader
         job={job}
         save={save}
@@ -119,6 +129,7 @@ function JobDetailView({
       <ListedNotice job={job} />
       <PostingFitSummary job={job} />
       <PageBody
+        fill={fill}
         lead={
           <>
             <ApplySection job={job} />

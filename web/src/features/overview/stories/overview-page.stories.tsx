@@ -19,7 +19,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The signed in home, where the brand, sign in and / lead. Its jobs: see what needs you and act on it, then see how the search goes and what to apply to next. First What needs you (applications waiting for an answer, a review or a sign in, runs that failed), then the key figures with today's change, then the searches and the best matches beside the next search and the applications under way. Each card has its one action, and its own loading, empty and error states. Route /overview.",
+          "The signed in home, where the brand, sign in and / lead. Its jobs: see what needs you and act on it, then see how the search goes and what to apply to next. First What needs you (applications waiting for an answer, a review or a sign in, runs that failed), then the key figures with today's change, then the searches and the best matches beside the next search and the applications under way, the two columns scrolling each on their own from 640 px wide so the page fits the screen. Each card has its one action, and its own loading, empty and error states. Route /overview.",
       },
     },
   },
@@ -58,6 +58,23 @@ export const ResumeAStoppedApplication: Story = {
   beforeEach: () => {
     fakeSession(member);
     fakeOverview(Date.now(), true);
+  },
+};
+
+/** As a job seeker with much waiting for me, I want the whole Overview on my laptop's screen, each column scrolling on its own, so that the page never scrolls away from what needs me. */
+export const OnABusyDay: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeOverview(
+      Date.now(),
+      true,
+      Array.from({ length: 8 }, (_, index) =>
+        queueItem(20 + index, "needs_person", {
+          title: `Platform engineer ${String(index + 1)}`,
+          company: "Example Robotics",
+        }),
+      ),
+    );
   },
 };
 
