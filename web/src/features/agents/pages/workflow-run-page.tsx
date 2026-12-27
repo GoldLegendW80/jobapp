@@ -1,18 +1,20 @@
 /**
  * /activity/runs/:id: one workflow run, as a GitHub Actions run page. Its status by the title,
- * why it failed or ended with a problem first, then its summary (trigger, who,
- * status, total duration, tokens, cost), the workflow's graph with each step's status and
- * duration, its steps listed on the side, and the log of the agent step chosen (`?step=`), live.
+ * why it failed or ended with a problem first, then on the side its summary (trigger, who,
+ * status, total duration, tokens, cost) and its steps, and beside them two tabs: the log of the
+ * agent step chosen (`?step=`), live, and the workflow's graph with each step's status and
+ * duration. On a wide screen the page fits the window and each column scrolls on its own.
  * While the run goes on its statuses and durations are read again by themselves, and the steps
  * still to come show as waiting. `:id` may be an agent run's id (an old /runs/:id link): the
  * page then moves to its workflow run's address with that step open.
  */
 import { SearchX } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
+import { FitArea, FitScroll, FitTabs } from "@/components/blocks/fit-area";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
@@ -51,6 +53,17 @@ export function WorkflowRunPage() {
     agentSteps.find((step) => ACTIVE_FLOW_STATUSES.has(step.status)) ??
     agentSteps.at(-1);
   const selected = selectedStep?.id ?? null;
+  // The tab the person chose holds until another step is asked for, which opens its log.
+  const [choice, setChoice] = useState<{
+    tab: string;
+    step: string | null;
+  } | null>(null);
+  const tab =
+    choice && choice.step === asked
+      ? choice.tab
+      : selectedStep || !run?.flow
+        ? "log"
+        : "graph";
 
   useEffect(() => {
     if (run && run.id !== id) {
@@ -85,8 +98,20 @@ export function WorkflowRunPage() {
       </Page>
     );
   }
+  const log: ReactNode = selectedStep ? (
+    <AgentStepLog
+      key={selectedStep.id}
+      runId={selectedStep.id}
+      title={selectedStep.name}
+      titleRef={titleRef}
+    />
+  ) : (
+    <p className="text-sm text-muted-foreground">
+      No agent has worked in this run yet.
+    </p>
+  );
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         trail={trail}
         titleRef={titleRef}
@@ -94,48 +119,56 @@ export function WorkflowRunPage() {
         description={`${run.workflow_title}, started ${formatDateTime(run.created_at)}`}
         actions={<FlowStatusPill status={run.status} />}
       />
-      <div
-        className="flex min-w-0 flex-col gap-6"
-        data-workflow-status={run.status}
-      >
+      <FitArea>
         <RunReason run={run} />
-        <WorkflowRunSummary run={run} now={now} />
         {query.isRefetchError ? (
           <p className="text-xs text-warning" role="status">
             Could not refresh this run; it tries again in a moment.
           </p>
         ) : null}
-        {run.flow ? (
-          <WorkflowDiagram
-            title={run.workflow_title}
-            flow={run.flow}
-            runs={nodeStates(run, now)}
-            groupRuns={groupStates(run, now)}
-            selected={selectedStep?.node ?? undefined}
-            linkAgents={false}
-          />
-        ) : null}
-        <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-          <WorkflowRunSteps
-            runId={run.id}
-            steps={run.steps}
-            selected={selected}
-            now={now}
-          />
-          {selectedStep ? (
-            <AgentStepLog
-              key={selectedStep.id}
-              runId={selectedStep.id}
-              title={selectedStep.name}
-              titleRef={titleRef}
+        <div
+          className="flex min-w-0 flex-col gap-5 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[18rem_minmax(0,1fr)]"
+          data-workflow-status={run.status}
+        >
+          <FitScroll className="gap-4">
+            <WorkflowRunSummary run={run} now={now} />
+            <WorkflowRunSteps
+              runId={run.id}
+              steps={run.steps}
+              selected={selected}
+              now={now}
+            />
+          </FitScroll>
+          {run.flow ? (
+            <FitTabs
+              label="Views of this run"
+              value={tab}
+              onValueChange={(next) => {
+                setChoice({ tab: next, step: asked });
+              }}
+              tabs={[
+                { value: "log", label: "Step log", content: log },
+                {
+                  value: "graph",
+                  label: "Workflow graph",
+                  content: (
+                    <WorkflowDiagram
+                      title={run.workflow_title}
+                      flow={run.flow}
+                      runs={nodeStates(run, now)}
+                      groupRuns={groupStates(run, now)}
+                      selected={selectedStep?.node ?? undefined}
+                      linkAgents={false}
+                    />
+                  ),
+                },
+              ]}
             />
           ) : (
-            <p className="text-sm text-muted-foreground">
-              No agent has worked in this run yet.
-            </p>
+            <div className="flex min-w-0 flex-col lg:min-h-0">{log}</div>
           )}
         </div>
-      </div>
+      </FitArea>
     </Page>
   );
 }

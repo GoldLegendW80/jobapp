@@ -148,9 +148,9 @@ export function AgentStepLog({
       data-testid="run-panel"
       data-status={shown}
       aria-labelledby={`${filterId}-title`}
-      className="flex min-w-0 flex-col gap-3"
+      className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
         <h2 id={`${filterId}-title`} className="text-base font-semibold">
           {title}
         </h2>
@@ -168,65 +168,67 @@ export function AgentStepLog({
           ) : null}
         </span>
       </div>
-      <RunMetrics run={run} now={now} className="@lg:grid-cols-4" />
-      <RunLiveView run={run} />
-      <Card className="gap-0 py-0">
-        <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-          <InputGroup className="h-8 min-w-0 flex-1">
-            <InputGroupAddon>
-              <Search aria-hidden="true" />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              aria-label="Filter the log"
-              value={filter}
-              placeholder="Filter the log"
-              onChange={(event) => {
-                setFilter(event.target.value);
-              }}
-            />
-          </InputGroup>
-          <ConnectionState state={connection} />
-          {detail.isRefetchError ? (
-            <span className="text-xs text-warning">
-              Could not refresh the totals; they update with the next step.
-            </span>
-          ) : null}
-        </div>
-        <div
-          role="list"
-          aria-label="Steps"
-          className="flex flex-col gap-0.5 p-2"
-        >
-          {groups.length === 0 ? (
-            <p
-              role="listitem"
-              className="px-2 py-1.5 text-sm text-muted-foreground"
-            >
-              No step yet.
-            </p>
-          ) : kept.length === 0 ? (
-            <p
-              role="listitem"
-              className="px-2 py-1.5 text-sm text-muted-foreground"
-            >
-              No line of the log holds these words.
-            </p>
-          ) : (
-            kept.map((group) => (
-              <Group
-                // A filter opens what it keeps: the key changes with it.
-                key={filter.trim() ? `${group.key} ${filter}` : group.key}
-                group={filter.trim() ? { ...group, open: true } : group}
-                start={run.started_at ?? run.created_at}
+      <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+        <RunMetrics run={run} now={now} className="@lg:grid-cols-4" />
+        <RunLiveView run={run} />
+        <Card className="gap-0 py-0">
+          <div className="flex flex-wrap items-center gap-2 rounded-t-xl border-b bg-card px-3 py-2 lg:sticky lg:top-0 lg:z-10">
+            <InputGroup className="h-8 min-w-0 flex-1">
+              <InputGroupAddon>
+                <Search aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                type="search"
+                aria-label="Filter the log"
+                value={filter}
+                placeholder="Filter the log"
+                onChange={(event) => {
+                  setFilter(event.target.value);
+                }}
               />
-            ))
-          )}
-        </div>
-        <p className="sr-only" role="status" aria-live="polite">
-          {groups.at(-1)?.head.title ?? ""}
-        </p>
-      </Card>
+            </InputGroup>
+            <ConnectionState state={connection} />
+            {detail.isRefetchError ? (
+              <span className="text-xs text-warning">
+                Could not refresh the totals; they update with the next step.
+              </span>
+            ) : null}
+          </div>
+          <div
+            role="list"
+            aria-label="Steps"
+            className="flex flex-col gap-0.5 p-2"
+          >
+            {groups.length === 0 ? (
+              <p
+                role="listitem"
+                className="px-2 py-1.5 text-sm text-muted-foreground"
+              >
+                No step yet.
+              </p>
+            ) : kept.length === 0 ? (
+              <p
+                role="listitem"
+                className="px-2 py-1.5 text-sm text-muted-foreground"
+              >
+                No line of the log holds these words.
+              </p>
+            ) : (
+              kept.map((group) => (
+                <Group
+                  // A filter opens what it keeps: the key changes with it.
+                  key={filter.trim() ? `${group.key} ${filter}` : group.key}
+                  group={filter.trim() ? { ...group, open: true } : group}
+                  start={run.started_at ?? run.created_at}
+                />
+              ))
+            )}
+          </div>
+          <p className="sr-only" role="status" aria-live="polite">
+            {groups.at(-1)?.head.title ?? ""}
+          </p>
+        </Card>
+      </div>
     </section>
   );
 }

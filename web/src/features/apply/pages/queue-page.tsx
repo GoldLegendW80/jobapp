@@ -12,7 +12,8 @@ import { EmptyState } from "@/components/blocks/empty-state";
 import { KeyFigure } from "@/components/blocks/key-figure";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
-import { Page, PageBody } from "@/components/blocks/page";
+import { FitArea, FitTabs } from "@/components/blocks/fit-area";
+import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { Section } from "@/components/blocks/section";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ import { isWaiting } from "../helpers/queue-state";
 import { endedOf } from "../helpers/queue-groups";
 import { useApplySettings } from "../api/use-apply-settings";
 import { useRecentApplications } from "../api/use-recent-applications";
+import { useFollowUps } from "../api/use-followups";
 import { RELAUNCH_LIMIT } from "../api/relaunch-api";
 import { RelaunchBar } from "../components/relaunch-bar";
 import { RelaunchDialog } from "../components/relaunch-dialog";
@@ -57,10 +59,11 @@ export const FULL_AUTO_INTRO =
 
 /**
  * /applications, Applications (SPEC-apply.md, "Frontend"): the person's applications (of a Like
- * or of an Apply click), in three groups with their counts first as key figures: Waiting for you,
- * each card's sentence of what happened and its one action; Under way, with the live view of each
- * one the assistant works on in the person's browser and each one's place in line; then, after
- * Full auto's day and the follow ups, Ended. The page reads the queue again by itself while
+ * or of an Apply click), their counts first as key figures, then Full auto's day, then one tab
+ * per group: Waiting for you, each card's sentence of what happened and its one action; Under
+ * way, with the live view of each one the assistant works on in the person's browser and each
+ * one's place in line; Ended; and the follow ups. On a wide screen the page fits the window and
+ * the open tab scrolls on its own. The page reads the queue again by itself while
  * something is under way, and keeps the app shell's count in step. A40: a box on each
  * application that can be relaunched (one that may have been sent, failed, not sent or
  * cancelled), the count of the selection and "Relaunch N applications" with its confirmation.
@@ -78,6 +81,11 @@ export function QueuePage() {
   const underWay = items.filter((item) => !isWaiting(item));
   const recent = useRecentApplications();
   const ended = query.data && recent.data ? endedOf(recent.data, items) : null;
+  const followUps = useFollowUps();
+  // Until the person picks a group, the page opens the first one that holds an application.
+  const [picked, setPicked] = useState<string | null>(null);
+  const group =
+    picked ?? (waiting.length || !underWay.length ? "waiting" : "under");
   // A card that left the queue by a click hands the focus to the page's title.
   const leave = useCallback(() => {
     title.current?.focus();
@@ -92,7 +100,9 @@ export function QueuePage() {
   // A40: the selection counts only what the page shows as relaunchable now.
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [cut, setCut] = useState(false);
-  const [picked, setPicked] = useState<readonly Relaunchable[] | null>(null);
+  const [relaunching, setRelaunching] = useState<
+    readonly Relaunchable[] | null
+  >(null);
   const relaunchable: Relaunchable[] = [
     ...items
       .filter((item) => item.state === "submit_unknown")
@@ -136,7 +146,7 @@ export function QueuePage() {
       : undefined;
 
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         titleRef={title}
         title="Applications"
@@ -155,7 +165,7 @@ export function QueuePage() {
           </Button>
         }
       />
-      <PageBody>
+      <FitArea>
         {query.data ? (
           <QueueFigures
             waiting={waiting.length}
@@ -172,7 +182,7 @@ export function QueuePage() {
               setCut(false);
             }}
             onRelaunch={() => {
-              setPicked(chosen);
+              setRelaunching(chosen);
             }}
           />
         ) : null}
@@ -180,26 +190,32 @@ export function QueuePage() {
           <LoadingCard>Loading your queue</LoadingCard>
         ) : query.isError && query.data === undefined ? (
           <LoadError query={query}>The queue could not be loaded.</LoadError>
-        ) : (
-          <>
-            {query.isError ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                Could not refresh just now: this may be out of date.
-              </p>
-            ) : null}
-            {items.length === 0 ? (
-              <EmptyState
-                icon={Inbox}
-                title="Your queue is empty"
-                description="Like postings on the Jobs page: each application appears here."
-                actions={
-                  <Button asChild>
-                    <Link to="/jobs">Open Jobs</Link>
-                  </Button>
-                }
-              />
-            ) : (
-              <>
+        ) : query.isError ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Could not refresh just now: this may be out of date.
+          </p>
+        ) : null}
+        <FullAutoSummary on={fullAuto} />
+        <FitTabs
+          label="Groups of applications"
+          value={group}
+          onValueChange={setPicked}
+          tabs={[
+            {
+              value: "waiting",
+              label: "Waiting for you",
+              content: !query.data ? null : items.length === 0 ? (
+                <EmptyState
+                  icon={Inbox}
+                  title="Your queue is empty"
+                  description="Like postings on the Jobs page: each application appears here."
+                  actions={
+                    <Button asChild>
+                      <Link to="/jobs">Open Jobs</Link>
+                    </Button>
+                  }
+                />
+              ) : (
                 <QueueSection
                   title={
                     <GroupTitle
@@ -217,45 +233,77 @@ export function QueuePage() {
                 >
                   <ApproveAll items={waiting} unsaved={unsaved} />
                 </QueueSection>
-                <QueueSection
-                  title={
-                    <GroupTitle label="Under way" count={underWay.length} />
-                  }
-                  description="The app works on these by itself. You can cancel one until it is sent."
-                  empty="Nothing is under way."
-                  items={underWay}
-                  onLeave={leave}
-                  offset={offset}
-                >
-                  <CancelAll items={underWay} />
-                  <ApplicationBrowsers items={underWay} />
-                </QueueSection>
-                {items.length >= QUEUE_MAX ? (
+              ),
+            },
+            {
+              value: "under",
+              label: "Under way",
+              content: !query.data ? null : items.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Nothing is under way.
+                </p>
+              ) : (
+                <>
+                  <QueueSection
+                    title={
+                      <GroupTitle label="Under way" count={underWay.length} />
+                    }
+                    description="The app works on these by itself. You can cancel one until it is sent."
+                    empty="Nothing is under way."
+                    items={underWay}
+                    onLeave={leave}
+                    offset={offset}
+                  >
+                    <CancelAll items={underWay} />
+                    <ApplicationBrowsers items={underWay} />
+                  </QueueSection>
+                  {items.length >= QUEUE_MAX ? (
+                    <p className="text-sm text-muted-foreground">
+                      Only the first {QUEUE_MAX} applications are shown. The
+                      next ones appear as these leave the queue.
+                    </p>
+                  ) : null}
+                </>
+              ),
+            },
+            {
+              value: "ended",
+              label: "Ended",
+              content: query.data ? (
+                ended?.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    Only the first {QUEUE_MAX} applications are shown. The next
-                    ones appear as these leave the queue.
+                    No application has ended yet.
                   </p>
-                ) : null}
-              </>
-            )}
-          </>
-        )}
-        <FullAutoSummary on={fullAuto} />
-        <FollowUps />
-        {query.data ? (
-          <EndedApplications queued={items} selection={selection} />
-        ) : null}
-        <RelaunchDialog
-          picked={picked}
-          onClose={() => {
-            setPicked(null);
-          }}
-          onRelaunched={() => {
-            setSelected(new Set());
-            setCut(false);
-          }}
+                ) : (
+                  <EndedApplications queued={items} selection={selection} />
+                )
+              ) : null,
+            },
+            {
+              value: "follow-ups",
+              label: "Follow ups",
+              content:
+                followUps.data?.enabled && followUps.data.items.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No follow up is due or waits.
+                  </p>
+                ) : (
+                  <FollowUps />
+                ),
+            },
+          ]}
         />
-      </PageBody>
+      </FitArea>
+      <RelaunchDialog
+        picked={relaunching}
+        onClose={() => {
+          setRelaunching(null);
+        }}
+        onRelaunched={() => {
+          setSelected(new Set());
+          setCut(false);
+        }}
+      />
     </Page>
   );
 }
