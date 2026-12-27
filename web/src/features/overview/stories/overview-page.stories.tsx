@@ -19,7 +19,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The signed in home, where the brand, sign in and / lead. Its jobs: see what needs you and act on it, then see how the search goes and what to apply to next. First What needs you (applications waiting for an answer, a review or a sign in, runs that failed), then the key figures with today's change, then the searches and the best matches beside the next search and the applications under way, the two columns scrolling each on their own from 640 px wide so the page fits the screen. Each card has its one action, and its own loading, empty and error states. Route /overview.",
+          "The signed in home, where the brand, sign in and / lead. Its jobs: see what needs you and act on it, then see how the search goes and what to apply to next. First What needs you (applications waiting for an answer, a review or a sign in, runs that failed), then the key figures with today's change, then the searches and the best matches beside the next search and the applications under way, the two columns scrolling each on their own from 640 px wide so the page fits a laptop's screen (a window too short for 16rem of columns scrolls). Each card has its one action, and its own loading, empty and error states. Route /overview.",
       },
     },
   },
