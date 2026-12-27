@@ -9,7 +9,7 @@ import { useParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
-import { FitArea, FitScroll } from "@/components/blocks/fit-area";
+import { FitArea, FitColumn } from "@/components/blocks/fit-area";
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { useTitle } from "@/hooks/use-title";
@@ -89,7 +89,7 @@ export function ActivityPage() {
             ) : null}
           </aside>
         </div>
-        <FitScroll className="order-2 gap-8 lg:order-none lg:col-start-1 lg:row-start-1">
+        <FitColumn className="order-2 gap-8 lg:order-none lg:col-start-1 lg:row-start-1">
           <RunningNow runs={running ?? []} now={now} />
           {runs.isPending ? (
             <WorkflowRunListLoading />
@@ -106,7 +106,7 @@ export function ActivityPage() {
               description="What the assistant and the app do for you appears here, run by run."
             />
           )}
-        </FitScroll>
+        </FitColumn>
       </FitArea>
     </Page>
   );

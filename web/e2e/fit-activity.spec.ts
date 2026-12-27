@@ -8,11 +8,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
  * panel, and the page's header, tabs and actions stay in view at the bottom of that panel. The
  * pages are their Storybook stories, with the fake api's long fixtures (fit-all.config.ts).
  */
-test.skip(
-  !process.env.E2E_STORYBOOK_URL,
-  "run with -c e2e/fit-all.config.ts, which serves Storybook",
-);
-
 // E2E_FIT_SHOTS=<folder> keeps a screenshot of each page as the test leaves it.
 test.afterEach(async ({ page }, info) => {
   const folder = process.env.E2E_FIT_SHOTS;

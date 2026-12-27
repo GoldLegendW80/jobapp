@@ -36,7 +36,6 @@ export function Section({
       )}
     >
       <div
-        data-slot="section-header"
         className={cn(
           "flex flex-wrap items-end justify-between gap-x-4 gap-y-2",
           side && "lg:flex-col lg:items-start lg:justify-start",

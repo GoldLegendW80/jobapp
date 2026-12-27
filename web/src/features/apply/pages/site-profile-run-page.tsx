@@ -4,7 +4,7 @@ import { useParams } from "react-router";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
-import { FitArea, FitScroll } from "@/components/blocks/fit-area";
+import { FitArea, FitColumn } from "@/components/blocks/fit-area";
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { ProgressBar } from "@/components/blocks/progress-bar";
@@ -132,7 +132,7 @@ function SiteProfileRunContent({ id }: { id: string }) {
         }
       />
       <FitArea className="lg:grid lg:grid-cols-[minmax(0,1fr)_16rem] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-5 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
-        <FitScroll className="lg:col-start-1 lg:row-start-1">
+        <FitColumn className="lg:col-start-1 lg:row-start-1">
           {operation.error && (
             <Alert variant="destructive">
               <CircleAlert aria-hidden="true" />
@@ -201,7 +201,7 @@ function SiteProfileRunContent({ id }: { id: string }) {
               }
             />
           ) : null}
-        </FitScroll>
+        </FitColumn>
         <aside className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-1 relative *:shrink-0 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
           <RunAside run={run} />
         </aside>

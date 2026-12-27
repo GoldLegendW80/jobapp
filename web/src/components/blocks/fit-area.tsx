@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * The room a page leaves under its header on a wide screen (from `lg`): its children are laid out
- * inside it, so the page fits the panel, and what is too long scrolls in a `FitScroll` of its own
+ * inside it, so the page fits the panel, and what is too long scrolls in a `FitColumn` of its own
  * with what stands above it kept in view. Below `lg` they flow and the page scrolls, as on a phone.
  * Its page is `Page fill`.
  */
@@ -31,15 +31,15 @@ export function FitArea({
   );
 }
 
-/** The heading row of each Section in a FitScroll stays at its top while the section scrolls. */
+/** The heading row of each Section in a FitColumn stays at its top while the section scrolls. */
 const STICKY_HEADERS =
-  "lg:[&_[data-slot=section-header]]:sticky lg:[&_[data-slot=section-header]]:top-0 lg:[&_[data-slot=section-header]]:z-10 lg:[&_[data-slot=section-header]]:bg-background lg:[&_[data-slot=section-header]]:pb-2";
+  "lg:[&_section[aria-labelledby]>div:first-child]:sticky lg:[&_section[aria-labelledby]>div:first-child]:top-0 lg:[&_section[aria-labelledby]>div:first-child]:z-10 lg:[&_section[aria-labelledby]>div:first-child]:bg-background lg:[&_section[aria-labelledby]>div:first-child]:pb-2";
 
 /**
  * A panel of a FitArea that takes the height left and scrolls what it holds, as the Jobs list
  * does; the heading and actions of a Section inside stay in view.
  */
-export function FitScroll({
+export function FitColumn({
   className,
   label,
   children,

@@ -14,7 +14,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
-import { FitArea, FitScroll, FitTabs } from "@/components/blocks/fit-area";
+import { FitArea, FitColumn, FitTabs } from "@/components/blocks/fit-area";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
@@ -130,7 +130,7 @@ export function WorkflowRunPage() {
           className="flex min-w-0 flex-col gap-5 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
           data-workflow-status={run.status}
         >
-          <FitScroll className="gap-4">
+          <FitColumn className="gap-4">
             <WorkflowRunSummary run={run} now={now} />
             <WorkflowRunSteps
               runId={run.id}
@@ -138,7 +138,7 @@ export function WorkflowRunPage() {
               selected={selected}
               now={now}
             />
-          </FitScroll>
+          </FitColumn>
           {run.flow ? (
             <FitTabs
               label="Views of this run"
