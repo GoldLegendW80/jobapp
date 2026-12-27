@@ -303,6 +303,16 @@ describe("why it fits", () => {
     );
   });
 
+  it("follows the card and its Pass and Like in the page, as it shows stacked", async () => {
+    await open();
+    const panel = await why();
+    const before = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    for (const name of ["Pass", "Like"])
+      expect(before(screen.getByRole("button", { name }), panel)).toBe(true);
+    expect(before(screen.getByTestId("deck-controls"), panel)).toBe(true);
+  });
+
   it("says when the assistant has not read the posting yet, with the fit alone", async () => {
     await open();
     const panel = await why();

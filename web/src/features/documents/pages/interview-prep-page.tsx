@@ -56,7 +56,7 @@ export function InterviewPrepPage() {
   const writing = prep.data?.writing?.status;
   const written = document !== null && document.versions > 0;
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         trail={trail}
         title="Interview preparation"
@@ -96,6 +96,7 @@ export function InterviewPrepPage() {
         />
       ) : (
         <PageBody
+          fill
           lead={
             <PrepPractice
               jobId={id}
