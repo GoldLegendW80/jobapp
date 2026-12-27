@@ -145,6 +145,7 @@ test("the writing rules are saved at once and read back after a reload", async (
   await shots(page, "writing-rules");
 
   await page.reload();
+  await openPart(page, "Writing rules");
   await expect(
     page.getByRole("switch", { name: "No dashes as separators" }),
   ).toBeChecked();
