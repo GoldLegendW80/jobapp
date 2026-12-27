@@ -1,11 +1,13 @@
 import { useCallback, useEffect, type ComponentType } from "react";
 import { useSearchParams } from "react-router";
 
+import { FitScroll } from "@/components/blocks/fit-scroll";
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFitsScreen } from "@/hooks/use-media-query";
 import { useTitle } from "@/hooks/use-title";
 import { cn } from "@/lib/utils";
 
@@ -79,10 +81,12 @@ function defaultStep(hasDocuments: boolean): Step {
 /**
  * /profile/fill, "Fill my profile with an agent": three steps, one open at a time, the open one
  * in `?step=`. An address that names a step that does not exist, or is not ready, opens the
- * default one (`defaultStep`), once the list of documents says which. The profile itself is never changed from this page without the user's decision.
+ * default one (`defaultStep`), once the list of documents says which. On a wide window the page
+ * fits the screen: the open step scrolls inside, under the steps and its heading. The profile itself is never changed from this page without the user's decision.
  */
 export function FillPage() {
   useTitle("Fill my profile");
+  const fit = useFitsScreen();
   const [params, setParams] = useSearchParams();
   const requested = params.get("step");
   const wanted = isStepId(requested)
@@ -119,7 +123,7 @@ export function FillPage() {
   const number = STEPS.indexOf(current) + 1;
   const Panel = current.Panel;
   return (
-    <Page>
+    <Page fill={fit}>
       <PageHeader
         trail={[{ to: "/profile", label: "Profile" }]}
         title="Fill my profile with an agent"
@@ -150,7 +154,7 @@ export function FillPage() {
       ) : (
         <section
           aria-labelledby="step-heading"
-          className="flex flex-col gap-4"
+          className={cn("flex flex-col gap-4", fit && "min-h-0 flex-1")}
           data-step={current.id}
         >
           <div className="flex flex-col gap-1">
@@ -168,7 +172,9 @@ export function FillPage() {
               <span className="sr-only">Step {number}:</span> {current.heading}
             </h2>
           </div>
-          <Panel goTo={goTo} />
+          <FitScroll fit={fit}>
+            <Panel goTo={goTo} />
+          </FitScroll>
         </section>
       )}
     </Page>

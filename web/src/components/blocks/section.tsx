@@ -2,17 +2,21 @@ import { useId, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
+import { FitScroll } from "./fit-scroll";
+
 /**
  * One part of a page: an h2, a line on what it holds, its own actions, then its content on one
  * surface (a Card, a table, a list of item cards; never a card in a card). `side` puts the
  * heading in a column beside the content, for settings: what a group does on the left, its
- * controls on the right.
+ * controls on the right. `fill` (a page that fits the screen) gives it the height its column
+ * leaves, its content scrolling inside under the heading and the actions.
  */
 export function Section({
   title,
   description,
   actions,
   layout = "stacked",
+  fill = false,
   className,
   children,
 }: {
@@ -20,6 +24,7 @@ export function Section({
   description?: ReactNode;
   actions?: ReactNode;
   layout?: "stacked" | "side";
+  fill?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -30,6 +35,7 @@ export function Section({
       aria-labelledby={id}
       className={cn(
         "flex min-w-0 flex-col gap-3",
+        fill && "min-h-0 flex-1",
         side &&
           "lg:grid lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:gap-x-10",
         className,
@@ -55,7 +61,9 @@ export function Section({
           <div className="flex flex-wrap items-center gap-2">{actions}</div>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-col gap-2">{children}</div>
+      <FitScroll fit={fill} className="flex min-w-0 flex-col gap-2">
+        {children}
+      </FitScroll>
     </section>
   );
 }

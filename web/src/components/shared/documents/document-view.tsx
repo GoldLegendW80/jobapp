@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
+import { FitScroll } from "@/components/blocks/fit-scroll";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
 import { PageBody } from "@/components/blocks/page";
@@ -66,11 +67,14 @@ export function DocumentView({
   generation = null,
   capture = null,
   header,
+  fit = false,
 }: {
   documentId: string;
   generation?: Generation | GenerationBrief | null;
   capture?: Generation | null;
   header?: Header;
+  /** The page fits the screen (`useFitsScreen`): the document and the rail each scroll inside. */
+  fit?: boolean;
 }) {
   const query = useLiveDocument(documentId, generation);
   const refreshCaptured = useRefreshCaptured(documentId);
@@ -113,6 +117,7 @@ export function DocumentView({
       document={query.data}
       generation={generation}
       header={header}
+      fit={fit}
     />
   );
 }
@@ -121,7 +126,8 @@ function LoadedDocument({
   document,
   generation,
   header,
-}: PanelProps & { header: Header | undefined }) {
+  fit,
+}: PanelProps & { header: Header | undefined; fit: boolean }) {
   const { history, rows, shown, latestNumber, choose } =
     useVersionHistory(document);
   const actions = useVersionActions(document);
@@ -166,8 +172,12 @@ function LoadedDocument({
   return (
     <>
       {header ? <PageHeader {...header} actions={headerActions} /> : null}
-      <div data-testid="document-view">
+      <div
+        data-testid="document-view"
+        className={fit ? "flex min-h-0 flex-1 flex-col" : undefined}
+      >
         <PageBody
+          fill={fit}
           aside={
             <>
               {chatInHeader ? null : <ChatSection {...panel} />}
@@ -199,34 +209,36 @@ function LoadedDocument({
             </>
           }
         >
-          <div ref={top} className="flex scroll-mt-4 flex-col gap-5">
-            <DocumentStatus
-              open={isOpen(generation)}
-              rendering={document.render.state !== "idle"}
-              generation={generation}
-              renderMessage={document.render.message}
-              kind={document.kind}
-              hasVersion={shown !== undefined}
-            />
-            {isLatest ? <CoverageNote document={document} /> : null}
-            {shown === undefined && !isOpen(generation) ? (
-              <p className="text-sm text-muted-foreground">
-                Nothing has been written for this document yet.
-              </p>
-            ) : null}
-            {shown !== undefined && !isLatest ? (
-              <VersionSheet
-                document={document}
-                version={shown}
-                heading={heading}
+          <MainColumn fit={fit}>
+            <div ref={top} className="flex scroll-mt-4 flex-col gap-5">
+              <DocumentStatus
+                open={isOpen(generation)}
+                rendering={document.render.state !== "idle"}
+                generation={generation}
+                renderMessage={document.render.message}
+                kind={document.kind}
+                hasVersion={shown !== undefined}
               />
-            ) : (
-              <EditPanel {...panel} heading={heading} />
-            )}
-          </div>
-          <TemplatePanel {...panel} />
-          <PanelPanel {...panel} />
-          {compare.available ? <compare.ComparePanel /> : null}
+              {isLatest ? <CoverageNote document={document} /> : null}
+              {shown === undefined && !isOpen(generation) ? (
+                <p className="text-sm text-muted-foreground">
+                  Nothing has been written for this document yet.
+                </p>
+              ) : null}
+              {shown !== undefined && !isLatest ? (
+                <VersionSheet
+                  document={document}
+                  version={shown}
+                  heading={heading}
+                />
+              ) : (
+                <EditPanel {...panel} heading={heading} />
+              )}
+            </div>
+            <TemplatePanel {...panel} />
+            <PanelPanel {...panel} />
+            {compare.available ? <compare.ComparePanel /> : null}
+          </MainColumn>
         </PageBody>
       </div>
       <RestoreVersionDialog
@@ -240,5 +252,15 @@ function LoadedDocument({
         }}
       />
     </>
+  );
+}
+
+/** The main column's parts, in one panel that scrolls when the page fits the screen. */
+function MainColumn({ fit, children }: { fit: boolean; children: ReactNode }) {
+  if (!fit) return <>{children}</>;
+  return (
+    <FitScroll fit className="flex flex-col gap-5">
+      {children}
+    </FitScroll>
   );
 }

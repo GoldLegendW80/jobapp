@@ -10,6 +10,7 @@ import { DocumentView } from "@/components/shared/documents/document-view";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBaseCvs } from "@/features/documents/api/use-base-cvs";
 import { SOURCE_LABELS } from "@/features/documents/helpers/labels";
+import { useFitsScreen } from "@/hooks/use-media-query";
 import { useTitle } from "@/hooks/use-title";
 
 import { CaptureStatus } from "../components/capture-status";
@@ -21,7 +22,8 @@ const TRAIL = [{ to: CVS_PATH, label: "Profile" }];
 /**
  * One base CV on its own page (/profile/cv/:id), below the profile: its name, what it is for
  * (the default or not), Make default, Rename and Delete, then for an uploaded CV the copy of its
- * design, then the CV itself.
+ * design, then the CV itself. On a wide window the page fits the screen: the CV and its rail
+ * scroll inside, under the header.
  */
 export function CvPage() {
   const { id } = useParams();
@@ -29,6 +31,7 @@ export function CvPage() {
   const cvs = list.data?.base_cvs ?? [];
   const cv = cvs.find((one) => one.id === id);
   useTitle(cv?.name ?? "CV");
+  const fit = useFitsScreen();
 
   if (list.isPending)
     return (
@@ -62,7 +65,7 @@ export function CvPage() {
     );
 
   return (
-    <Page>
+    <Page fill={fit}>
       <PageHeader
         trail={TRAIL}
         title={cv.name}
@@ -88,6 +91,7 @@ export function CvPage() {
         documentId={cv.id}
         generation={cv.generation}
         capture={cv.design_generation}
+        fit={fit}
       />
     </Page>
   );

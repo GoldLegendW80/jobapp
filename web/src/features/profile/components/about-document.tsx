@@ -20,9 +20,11 @@ import { AboutEditor, type PlainForms } from "./about/about-editor";
 export function AboutDocument({
   profile,
   forms,
+  fit = false,
 }: {
   profile: Profile;
   forms: PlainForms;
+  fit?: boolean;
 }) {
   const query = useAbout();
   if (query.isPending)
@@ -34,5 +36,7 @@ export function AboutDocument({
       </div>
     );
   if (query.isError) return <LoadError query={query}>{W.notLoaded}.</LoadError>;
-  return <AboutEditor about={query.data} profile={profile} forms={forms} />;
+  return (
+    <AboutEditor about={query.data} profile={profile} forms={forms} fit={fit} />
+  );
 }

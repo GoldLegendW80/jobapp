@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
+import { FitScroll } from "./fit-scroll";
+
 /**
  * The frame of every signed-in page, in this order: PageHeader, PageTabs when the area has
  * several views, then PageBody. It spans the panel's full width, at every window width and sets the rhythm between them.
@@ -43,7 +45,10 @@ export function PageBody({
   lead?: ReactNode;
   aside?: ReactNode;
   className?: string;
-  /** Takes the height the page leaves, as `Page fill`; without a side rail. */
+  /**
+   * Takes the height the page leaves, as `Page fill`. With a rail it is for a wide window
+   * (`useFitsScreen`): the rail, `lead` then `aside`, scrolls on its own beside the main column.
+   */
   fill?: boolean;
   children: ReactNode;
 }) {
@@ -57,6 +62,24 @@ export function PageBody({
         )}
       >
         {children}
+      </div>
+    );
+  if (fill)
+    return (
+      <div className="@container flex min-h-0 flex-1 flex-col">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_20rem] gap-5 @6xl:grid-cols-[minmax(0,1fr)_24rem]">
+          <div className={cn("flex min-h-0 min-w-0 flex-col gap-5", className)}>
+            {children}
+          </div>
+          <div className="flex min-h-0 min-w-0 flex-col">
+            <FitScroll fit className="flex min-w-0 flex-col gap-4">
+              {lead}
+              {aside ? (
+                <aside className="flex min-w-0 flex-col gap-4">{aside}</aside>
+              ) : null}
+            </FitScroll>
+          </div>
+        </div>
       </div>
     );
   return (
