@@ -24,7 +24,8 @@ src/
     root-layout.tsx       what every page shares: session, tooltips, toasts, scroll
     layouts/              the signed in frame: dark frame, sidebar, header, theme, user menu, phone tab bar;
                           on a wide screen the frame fills the window and its white panel (ScrollPanel,
-                          components/blocks) scrolls the page; on a phone the window does
+                          components/blocks) holds the page, which fits it (A page fits the screen);
+                          on a phone the window scrolls
     test/                 the tests of app/
   components/
     ui/                   shadcn primitives, restyled by the design system
@@ -130,6 +131,26 @@ Every signed-in page has one structure (Storybook: Patterns, Page structure):
 - **States:** `LoadError` for what could not be loaded (with Retry, and `reason` when the server's
   own words must not show), `EmptyState` for a view with nothing in it (with the action that fills
   it), skeletons or `LoadingCard` while loading.
+
+## A page fits the screen
+
+Owner, 2026-12-26: on a window of 1280 by 640 or more (the `fit:` variant of `index.css`, and
+`useFitsScreen`, kept equal) the white panel of the frame never scrolls (`fit:overflow-hidden`),
+nor the window. The page takes the height the panel leaves (`Page fill`, `PageTabs fill`), its
+header, tabs and actions stay in view, and only its long parts scroll, each in its own block.
+Below that size the page flows and the panel scrolls it; a phone scrolls the window. Every block
+switches at that one size, and every scrolling region is a tab stop only while it overflows
+(`useOverflows`). `e2e/screen-fit-routes.spec.ts` opens a story of every route of `routes.tsx` at
+1280 by 720 and 1512 by 778 and fails when the panel or the window could scroll; a new route
+needs its story there. Storybook: Foundations, Page layout.
+
+| Block                | Use it for                                                                                                                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `FitPanel`           | the one scrolling block: takes the height its column leaves and scrolls what it holds, out of the flow; Section headings stick at its top |
+| `Section fill`       | a Section whose content is a `FitPanel` under its heading and actions (`scrolls={false}` leaves the scrolling to the content)             |
+| `PageBody fill`      | a main column and a side rail that each scroll on their own                                                                               |
+| `FitArea`, `FitTabs` | the room under the header for figures above panels, and views without an address whose open panel scrolls                                 |
+| `Parts`              | a long page as a list of parts and the open part, in a `FitPanel`                                                                         |
 
 ## How data flows
 

@@ -184,7 +184,9 @@ for (const size of SIZES) {
       for (const story of cover.stories) {
         test(`${route} fits the screen (${story})`, async ({ page }) => {
           await page.goto(`/iframe.html?id=${story}&viewMode=story`);
-          await expect(page.locator("h1").first()).toBeVisible();
+          await expect(
+            page.locator("#storybook-root h1").first(),
+          ).toBeVisible();
           await page.waitForLoadState("networkidle");
           await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
           await page.evaluate(() => document.fonts.ready);
