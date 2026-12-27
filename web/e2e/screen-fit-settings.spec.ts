@@ -5,7 +5,8 @@ import { expect, test, type Page } from "@playwright/test";
  * content area (the white panel, `[data-scroll-panel]`) does not scroll, and every part of a long
  * page is one click away in the list beside it. Each page is a Pages story of Storybook: the real
  * routes and shell, with the fake api and fixtures of the stories (many agents, a long prompt,
- * many accounts and links). Run through fit-all.config.ts, which starts Storybook.
+ * many accounts and links). Run through screen-fit-all.config.ts, which builds and serves
+ * Storybook.
  */
 const SCREENS = [
   { width: 1280, height: 720 },
