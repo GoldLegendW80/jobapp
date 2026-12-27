@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -8,6 +9,7 @@ import { ABOUT_TEXT, fakeAbout } from "@/test/about";
 import { fakeDocuments } from "@/test/documents";
 import { fakeProfile, haraldLike } from "@/test/profile";
 import { renderApp } from "@/test/render";
+import { server } from "@/test/server";
 import { setSlider } from "@/test/slider";
 
 import type { Answers, Skills } from "../api/profile-api";
@@ -475,5 +477,50 @@ describe("Answers without a model key", () => {
     await screen.findByText("Answers saved.");
     expect(savedAnswers(state).notice_period).toBe("One month.");
     expect(state.saves.at(-1)?.body.base_revision).toBe(0);
+  });
+});
+
+describe("a fact part done, then a field saved", () => {
+  it("saves the answers on the revision the fact part's Done wrote, with no conflict", async () => {
+    const { user, state } = await openPage();
+    // The api applies a fact part at Done: a new revision of the facts section.
+    server.use(
+      http.post("*/api/profile/about/done", () => {
+        state.sections.facts = {
+          blocks: [{ title: "Projects", body: "- Search" }],
+        };
+        state.revision += 1;
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Edit Projects" }));
+    await user.type(
+      within(screen.getByRole("region", { name: "Projects" })).getByLabelText(
+        "Text",
+      ),
+      "\n- Search",
+    );
+    await user.click(
+      within(screen.getByRole("region", { name: "Projects" })).getByRole(
+        "button",
+        { name: "Done" },
+      ),
+    );
+    await screen.findByText("Applied to your profile:");
+    const form = answers();
+    await openGroups(user, "Availability");
+    const notice = within(form).getByLabelText("Notice period");
+    await user.clear(notice);
+    await user.type(notice, "Two months.");
+    await user.click(
+      within(form).getByRole("button", { name: "Save answers" }),
+    );
+    await screen.findByText("Answers saved.");
+    expect(
+      screen.queryByRole("alertdialog", {
+        name: "This section changed elsewhere",
+      }),
+    ).toBeNull();
+    expect(state.saves.at(-1)?.body.base_revision).toBe(7);
+    expect(savedAnswers(state).notice_period).toBe("Two months.");
   });
 });
