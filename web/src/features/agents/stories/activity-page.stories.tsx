@@ -169,6 +169,27 @@ export const ALongRunsGraph: Story = {
   },
 };
 
+/** As a job seeker, I want a run's long failure reason to scroll in its own card, so that the steps and the log keep their room. */
+export const ALongRunsLongReason: Story = {
+  name: "A long run's long reason",
+  beforeEach: () => {
+    fakeSession(member);
+    fakeActivityApi({
+      detail: {
+        ...LONG_RUN,
+        status: "failure",
+        reason: Array.from(
+          { length: 12 },
+          (_, index) =>
+            `Example Board ${String(index + 1)}: the site showed a security check the assistant could not pass, so its search pages were not read.`,
+        ).join(" "),
+      },
+      step: { steps: LONG_LOG },
+    });
+  },
+  render: () => <AppAt path={`/activity/runs/${LONG_RUN_ID}`} />,
+};
+
 /** As a job seeker, I want a private run's log to name each step without its content, so that my documents never show in a log. */
 export const APrivateRun: Story = {
   beforeEach: () => {

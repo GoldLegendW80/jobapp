@@ -134,12 +134,13 @@ function fakeManyApplications() {
       },
     ),
   );
-  fakeQueue(
+  const api = fakeQueue(
     [...waits, ...going],
     Object.fromEntries(waits.map((item) => [item.id, FILLED])),
   );
   fakeRecent([...waits, ...going, ...ended]);
   fakeFollowUps([followUp(), written(), waiting()]);
+  return { api, waits };
 }
 
 /** As a job seeker with many applications, I want the page to fit my screen, each group in its own tab whose list scrolls under its title and actions, so that I never lose Approve all or Cancel all. */
@@ -157,6 +158,37 @@ export const ManyApplicationsEnded: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await userEvent.click(await page.findByRole("tab", { name: "Ended" }));
+  },
+};
+
+let manyApplications: ReturnType<typeof fakeManyApplications> | null = null;
+
+/** As a job seeker, after Approve all ready on many forms, I want its results above the cards, so that I can still reach the ones it left out. */
+export const ManyApplicationsApprovedAll: Story = {
+  name: "Many applications, approved all",
+  beforeEach: () => {
+    fakeSession(member);
+    fakeFormShots();
+    manyApplications = fakeManyApplications();
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(
+      await page.findByRole("button", { name: "Approve all ready (14)" }),
+    );
+    const dialog = within(
+      await within(canvasElement.ownerDocument.body).findByRole("alertdialog"),
+    );
+    if (!manyApplications) return;
+    const { api, waits } = manyApplications;
+    // Every other form changes after the confirmation opened: those 7 are left out.
+    waits.forEach((item, index) => {
+      if (index % 2) api.versions[item.id] = 2;
+    });
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Approve and submit all" }),
+    );
+    await page.findByText("7 forms approved, 7 left out.");
   },
 };
 

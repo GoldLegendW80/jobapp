@@ -171,6 +171,71 @@ for (const size of SIZES) {
       await expect(page.getByRole("tab", { name: "Ended" })).toBeInViewport();
     });
 
+    test(`Approve all's results scroll with the cards it left out, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(
+        page,
+        "pages-applications-applications--many-applications-approved-all",
+      );
+      const results = page.getByRole("list", { name: "Approve all ready" });
+      await expect(results.getByRole("listitem")).toHaveCount(14);
+      await expect(
+        page.getByRole("region", { name: "Waiting for you (7)" }),
+      ).toBeVisible();
+      await expectFits(page);
+      // The first card left out can be brought into the panel, uncovered by the heading row.
+      const card = page.getByRole("tabpanel").getByRole("article").first();
+      await card.evaluate((element) => {
+        element.scrollIntoView({ block: "center" });
+      });
+      const hit = await card.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const top = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        );
+        return top !== null && element.contains(top);
+      });
+      expect(hit, "the card's middle is not covered").toBe(true);
+      await expect(
+        page.getByRole("button", { name: /^Approve all ready/ }),
+      ).toBeInViewport();
+    });
+
+    test(`a run's long reason scrolls in its card, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(page, "pages-activity--a-long-runs-long-reason");
+      const reason = page.getByTestId("run-reason");
+      await expect(reason).toBeVisible();
+      await expectFits(page);
+      await scrollsOnItsOwn(page, reason);
+      await expect(
+        page.getByRole("searchbox", { name: "Filter the log" }),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("tab", { name: "Workflow graph" }),
+      ).toBeInViewport();
+    });
+
+    test(`what stands above the panels scrolls in the fit area, never the shell, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(page, "pages-activity--a-long-run");
+      const area = page.locator("[data-slot=fit-area]");
+      await expect(area).toBeVisible();
+      // Banners taller than the window, before the panels.
+      await area.evaluate((element) => {
+        const banner = document.createElement("div");
+        banner.style.height = "2000px";
+        banner.style.flexShrink = "0";
+        element.prepend(banner);
+      });
+      await expectFits(page);
+      await scrollsOnItsOwn(page, area);
+    });
+
     test(`many ended applications fit, at ${at}`, async ({ page }) => {
       await openStory(
         page,
