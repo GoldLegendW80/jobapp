@@ -112,6 +112,14 @@ function JobDetailView({
   const save = useJobEditor(job.id);
   const link = safeHttpUrl(job.url);
   const legacy = Object.entries(job.legacy);
+  // With `fill` they open the main column, so the columns get the screen's height under the header.
+  const why = (
+    <>
+      <PostingNotices notices={job.notices} />
+      <ListedNotice job={job} />
+      <PostingFitSummary job={job} />
+    </>
+  );
   return (
     <article
       aria-labelledby={titleId}
@@ -125,9 +133,7 @@ function JobDetailView({
         trail={trail}
         actions={actions}
       />
-      <PostingNotices notices={job.notices} />
-      <ListedNotice job={job} />
-      <PostingFitSummary job={job} />
+      {fill ? null : why}
       <PageBody
         fill={fill}
         lead={
@@ -144,6 +150,7 @@ function JobDetailView({
           </>
         }
       >
+        {fill ? why : null}
         <PostingContent job={job} link={link} />
         <PostingMatch match={job.match} />
         <AssessmentDetails job={job} />

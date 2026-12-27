@@ -16,8 +16,8 @@ import { UnderWayCard } from "../components/under-way-card";
 /**
  * /overview, the signed in home (#931, UI2): what needs the person first (with Finish setting up
  * while the wizard is put off), then the key figures, and under them, the searches and the best
- * matches beside the scheduled searches and the applications under way, the two columns scrolling
- * each on their own so the page fits the screen. Each card has its own loading, empty and error states and its one action.
+ * matches, in a column beside the scheduled searches and the applications under way, the two
+ * columns scrolling each on their own so the page fits the screen. Each card has its own loading, empty and error states and its one action.
  */
 export function OverviewPage() {
   useTitle("Overview");
@@ -32,8 +32,6 @@ export function OverviewPage() {
         description="Your search at a glance: what needs you first, then how it goes."
       />
       <FinishSetupCard />
-      <NeedsYouCard now={now.getTime()} />
-      <KeyFigures now={now} />
       <PageBody
         fill
         aside={
@@ -43,6 +41,8 @@ export function OverviewPage() {
           </>
         }
       >
+        <NeedsYouCard now={now.getTime()} />
+        <KeyFigures now={now} />
         <SearchesCard />
         <BestMatchesCard />
       </PageBody>
