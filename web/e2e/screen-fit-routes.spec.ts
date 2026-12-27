@@ -50,7 +50,13 @@ const ROUTES: Record<string, Cover> = {
       "pages-jobs-jobs--select-a-posting",
     ],
   },
-  "/jobs/map": { stories: ["pages-jobs-map--see-where-the-postings-are"] },
+  "/jobs/map": {
+    stories: [
+      "pages-jobs-map--see-where-the-postings-are",
+      "pages-jobs-map--see-the-map-under-the-setup-reminder",
+      "pages-jobs-map--see-the-map-while-a-search-runs",
+    ],
+  },
   "/jobs/insights": {
     stories: ["pages-jobs-your-search-in-numbers--see-where-my-search-stands"],
   },

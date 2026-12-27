@@ -5,7 +5,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { BulkBar } from "@/components/shared/jobs/jobs-actions/bulk-bar";
 import { FiltersToolbar } from "@/components/shared/jobs/filters/filters-toolbar";
 import { JobsFrame } from "@/components/shared/jobs/jobs-frame";
+import { useFitsScreen } from "@/hooks/use-media-query";
 import { useTitle } from "@/hooks/use-title";
+import { cn } from "@/lib/utils";
 
 import { listQuery } from "../api/jobs-api";
 import { usePlaces } from "../api/map/use-places";
@@ -13,6 +15,7 @@ import { useJobs } from "../api/use-jobs";
 import { useSweepRunner } from "../api/use-sweep-runner";
 import { SweepProgress } from "@/components/shared/jobs/find-jobs";
 import { HeaderActions } from "@/components/shared/jobs/jobs-actions/header-actions";
+import { PinLegend } from "../components/map/pin-legend";
 import { PlacesPanel } from "../components/map/places-panel";
 import { WorldMap } from "../components/map/world-map";
 import { NoPostingsYet } from "@/components/shared/jobs/no-postings-yet";
@@ -46,9 +49,11 @@ export function JobsMapPage() {
   const from = `/map${query ? `?${query}` : ""}`;
   // Nothing to place yet: no posting at all, and no filter that hides some.
   const empty = data !== undefined && data.total === 0 && !filtered;
+  const fit = useFitsScreen();
 
   return (
     <JobsFrame
+      fill={fit}
       query={query}
       description={
         <span role="status" aria-live="polite" className="tabular-nums">
@@ -78,9 +83,14 @@ export function JobsMapPage() {
           ) : (
             <div
               aria-busy={places.isFetching}
-              className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]"
+              className={cn(
+                "grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]",
+                // The height left under what is above the map, 11rem at least: the flex basis, as FillColumns.
+                fit && "min-h-0 flex-[1_0_11rem] grid-rows-[minmax(0,1fr)]",
+              )}
             >
               <WorldMap
+                fill={fit}
                 places={data?.places ?? []}
                 selected={selected}
                 onSelect={setSelected}
@@ -94,6 +104,11 @@ export function JobsMapPage() {
                     onSelect={setSelected}
                     from={from}
                     selection={selection}
+                    footer={
+                      fit ? (
+                        <PinLegend places={data.places} className="px-4" />
+                      ) : null
+                    }
                     className="lg:absolute lg:inset-0"
                   />
                 ) : (

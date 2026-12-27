@@ -25,7 +25,7 @@ export function JobsFrame({
   query: string;
   description: ReactNode;
   actions: ReactNode;
-  /** The view takes the height the panel leaves (the List's panes), instead of its own. */
+  /** The view takes the height the panel leaves (the List's panes, the Map), instead of its own. */
   fill?: boolean;
   children: ReactNode;
 }) {

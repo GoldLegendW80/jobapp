@@ -119,6 +119,80 @@ for (const size of SIZES) {
   });
 }
 
+/**
+ * The Map under what real data adds above it (#1052): the reminder to finish setting up, and a
+ * search in progress too. The map and the places take the height left, the pin legend at the foot
+ * of the places, so nothing scrolls the panel or runs under the shell's footer. The rule starts at
+ * 1280 by 640. A search in progress at 1280 by 720 is not here: the map's 11rem floor runs under
+ * the footer there (the pull request of #1052 has the figure).
+ */
+const MAP_CASES: {
+  name: string;
+  story: string;
+  ready: (page: Page) => ReturnType<Page["getByLabel"]>;
+  size: { width: number; height: number };
+  map: number;
+}[] = [
+  ...[
+    { size: { width: 1280, height: 640 }, map: 100 },
+    { size: { width: 1280, height: 720 }, map: 100 },
+    { size: { width: 1512, height: 778 }, map: 225 },
+  ].map((one) => ({
+    ...one,
+    name: "the setup reminder",
+    story: "pages-jobs-map--see-the-map-under-the-setup-reminder",
+    ready: (page: Page) =>
+      page.getByRole("heading", { name: "Finish setting up" }),
+  })),
+  {
+    name: "the setup reminder and a search in progress",
+    story: "pages-jobs-map--see-the-map-while-a-search-runs",
+    ready: (page) => page.getByLabel("Search in progress"),
+    size: { width: 1512, height: 778 },
+    map: 100,
+  },
+];
+
+for (const { name, story, ready, size, map } of MAP_CASES) {
+  test(`the map fits under ${name} at ${String(size.width)} by ${String(size.height)}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.goto(`/iframe.html?id=${story}&viewMode=story`);
+    await expect(ready(page)).toBeVisible();
+    await expect(page.getByText(/postings? placed/).first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const fit = await measure(page);
+    expect(fit, "the shell's white panel is on the page").not.toBeNull();
+    expect(fit!.overflow, "the map scrolls the panel").toBeLessThanOrEqual(2);
+    const boxes = await page.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)?.getBoundingClientRect();
+      const group = document.querySelector(
+        '[role="group"][aria-label="World map"]',
+      );
+      return {
+        footer: box("[data-scroll-panel] footer")?.top ?? -1,
+        legend: box('ul[aria-label^="Pin colours"]')?.bottom ?? -1,
+        grid: group?.closest("section")?.getBoundingClientRect().bottom ?? -1,
+        map: group?.getBoundingClientRect().height ?? -1,
+      };
+    });
+    expect(boxes.footer, "the shell's footer is on the page").toBeGreaterThan(
+      0,
+    );
+    expect(boxes.legend, "the pin legend is on the page").toBeGreaterThan(0);
+    expect(
+      boxes.legend,
+      "the pin legend ends above the footer",
+    ).toBeLessThanOrEqual(boxes.footer + 2);
+    expect(boxes.grid, "the map ends above the footer").toBeLessThanOrEqual(
+      boxes.footer + 2,
+    );
+    expect(boxes.map, "the map's height").toBeGreaterThanOrEqual(map);
+  });
+}
+
 /** Below the measured sizes the panel may scroll, but no column is squeezed out of sight. */
 const SHORT_SIZES = [
   { width: 844, height: 390 },
