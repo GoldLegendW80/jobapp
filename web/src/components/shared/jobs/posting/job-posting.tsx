@@ -113,11 +113,10 @@ function JobDetailView({
   const link = safeHttpUrl(job.url);
   const legacy = Object.entries(job.legacy);
   // With `fill` they open the main column, so the columns get the screen's height under the header.
-  const why = (
+  const notices = (
     <>
       <PostingNotices notices={job.notices} />
       <ListedNotice job={job} />
-      <PostingFitSummary job={job} />
     </>
   );
   return (
@@ -133,7 +132,8 @@ function JobDetailView({
         trail={trail}
         actions={actions}
       />
-      {fill ? null : why}
+      {fill ? null : notices}
+      <PostingFitSummary job={job} />
       <PageBody
         fill={fill}
         lead={
@@ -150,7 +150,7 @@ function JobDetailView({
           </>
         }
       >
-        {fill ? why : null}
+        {fill ? notices : null}
         <PostingContent job={job} link={link} />
         <PostingMatch match={job.match} />
         <AssessmentDetails job={job} />
