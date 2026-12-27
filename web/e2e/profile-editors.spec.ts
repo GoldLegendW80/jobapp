@@ -7,6 +7,7 @@ import {
   cliLink,
   makeShots,
   newContext,
+  openPart,
   setPassword,
   watchErrors,
 } from "./stack";
@@ -165,7 +166,8 @@ function importProfile(email: string) {
 async function visit(page: Page, where: "about" | "search") {
   if (where === "search") {
     await page.goto("/settings/search");
-    await expect(page.getByRole("form", { name: "Search" })).toBeVisible();
+    // Loaded: the form is there, though the first part, At a glance, shows none of it.
+    await expect(page.getByRole("form", { name: "Search" })).toBeAttached();
     return;
   }
   if (new URL(page.url()).pathname !== `/profile/${where}`)
@@ -313,6 +315,7 @@ test("Skills without a model key: the years change by hand, the expressions are 
 
 test("Search: no boards shown nor held, toggle contracts", async () => {
   await visit(page, "search");
+  await openPart(page, "Where the search runs");
   // Owner, 2026-10-28: searches run the job websites ticked in Find jobs alone, so the tab shows
   // no company boards and the profile holds none.
   await expect(page.getByRole("table", { name: "Boards" })).toHaveCount(0);
@@ -323,6 +326,7 @@ test("Search: no boards shown nor held, toggle contracts", async () => {
     page.getByText("Searches run the job websites ticked in Find jobs."),
   ).toBeVisible();
 
+  await openPart(page, "Where and how");
   await page.getByRole("button", { name: "VIE" }).click();
   await expect(page.getByRole("button", { name: "VIE" })).toHaveAttribute(
     "aria-pressed",
@@ -352,6 +356,7 @@ test("a reload shows every saved change", async () => {
     }),
   ).toBeVisible();
   await visit(page, "search");
+  await openPart(page, "Where and how");
   await expect(page.getByRole("button", { name: "VIE" })).toHaveAttribute(
     "aria-pressed",
     "true",

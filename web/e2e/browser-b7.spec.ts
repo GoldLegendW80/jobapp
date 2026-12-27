@@ -16,6 +16,7 @@ import {
   cliLink,
   makeShots,
   newContext,
+  openPart,
   setPassword,
   watchErrors,
 } from "./stack";
@@ -188,6 +189,7 @@ test("A signs in to the site through the live view, on a phone", async () => {
 
   // Account lists the site, with its Sign in, and nothing else of the old card.
   await pageA.goto("/account");
+  await openPart(pageA, "Connected services");
   const listed = pageA.getByRole("list", { name: LISTED });
   await expect(listed.getByRole("listitem")).toHaveCount(1);
   await expect(listed.getByRole("listitem")).toContainText(HOST);
@@ -223,6 +225,7 @@ test("the login is in an assistant's lease, and after a restart of the browser",
   expect(profileB).not.toBe(profileA);
   expect(profileOnDisk(profileB)).toBe(true);
   await pageB.goto("/account");
+  await openPart(pageB, "Connected services");
   await pageB.getByRole("button", { name: "Forget all logins" }).click();
   await pageB
     .getByRole("alertdialog", { name: "Forget all logins?" })
@@ -247,6 +250,7 @@ test("the login is in an assistant's lease, and after a restart of the browser",
 
 test("A forgets all logins and the next lease starts empty", async () => {
   await pageA.goto("/account");
+  await openPart(pageA, "Connected services");
   await pageA.getByRole("button", { name: "Forget all logins" }).click();
   const dialog = pageA.getByRole("alertdialog", {
     name: "Forget all logins?",
@@ -261,6 +265,7 @@ test("A forgets all logins and the next lease starts empty", async () => {
   expect((await browserOf(pageA)).profile.exists).toBe(false);
   // The site's login went with the profile: the list says where sign in happens.
   await pageA.reload();
+  await openPart(pageA, "Connected services");
   await expect(
     pageA.getByText(
       "None yet. You sign in to a website from its line in Find jobs.",

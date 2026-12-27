@@ -2,8 +2,10 @@ import { FilePlus2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { FitScroll } from "@/components/blocks/fit-scroll";
 import { Button } from "@/components/ui/button";
 import { describeError } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 import {
   joinParts,
@@ -19,6 +21,7 @@ import {
   kindAnchors,
   moveId,
   newPartHeading,
+  partAnchor,
   shownPart,
 } from "@/features/profile/helpers/about-parts";
 import { ABOUT_WORDS as W } from "@/features/profile/helpers/about-words";
@@ -75,10 +78,13 @@ export function AboutEditor({
   about,
   profile,
   forms,
+  fit = false,
 }: {
   about: About;
   profile: Profile;
   forms: PlainForms;
+  /** The page fits the screen: the parts scroll inside, Add a part and the size stay under them. */
+  fit?: boolean;
 }) {
   const doc = useAboutAutosave(about);
   const actions = useAboutActions(doc.flush);
@@ -102,6 +108,8 @@ export function AboutEditor({
   const [moved, setMoved] = useState("");
   // The fact part just moved: its button keeps the focus at its new place.
   const focusAfterMove = useRef<{ index: number; up: boolean } | null>(null);
+  // The part just added: its heading field takes the focus once its editor is drawn.
+  const focusAfterAdd = useRef<number | null>(null);
   const { preamble, parts } = splitParts(doc.text);
   const anchors = kindAnchors(about, parts);
   const items = itemsOf(about, parts);
@@ -126,6 +134,18 @@ export function AboutEditor({
     (usable(same) ?? usable(other))?.focus();
   });
 
+  useEffect(() => {
+    if (focusAfterAdd.current === null) return;
+    const card = document.getElementById(partAnchor(focusAfterAdd.current));
+    const field = card?.querySelector<HTMLInputElement>(
+      'input[id$="-heading"]',
+    );
+    if (!card || !field) return;
+    focusAfterAdd.current = null;
+    card.scrollIntoView({ block: "nearest" });
+    field.focus();
+  });
+
   const setPart = (index: number, part: Part) => {
     const next = parts.map((one, i) => (i === index ? part : one));
     doc.change(joinParts(preamble, next));
@@ -135,6 +155,7 @@ export function AboutEditor({
     const heading = newPartHeading(parts);
     doc.change(joinParts(preamble, [...parts, { heading, body: "" }]));
     setEditing(parts.length);
+    focusAfterAdd.current = parts.length;
   };
 
   const movePart = (index: number, up: boolean) => {
@@ -156,74 +177,82 @@ export function AboutEditor({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className={cn("flex flex-col gap-4", fit && "min-h-0 flex-1")}>
       {doc.status.state === "conflict" ? (
         <SaveConflictAlert onSettle={doc.settle} />
       ) : null}
-      <div className="flex min-w-0 flex-col gap-4">
-        {items.map((item) => {
-          if (item.kind === "skills")
+      <div
+        className={cn("flex min-w-0 flex-col gap-4", fit && "min-h-0 flex-1")}
+      >
+        <FitScroll
+          fit={fit}
+          label={W.partsLabel}
+          className="flex min-w-0 flex-col gap-4"
+        >
+          {items.map((item) => {
+            if (item.kind === "skills")
+              return (
+                <PlainSkills
+                  key={`skills-${forms.keys.skills}`}
+                  profile={profile}
+                  advanced={about.advanced}
+                  onDirtyChange={forms.onDirty.skills}
+                  onSaved={onSkillsSaved}
+                />
+              );
+            if (item.kind === "answers")
+              return (
+                <PlainAnswers
+                  key={`answers-${forms.keys.answers}`}
+                  profile={profile}
+                  onDirtyChange={forms.onDirty.answers}
+                  onSaved={onAnswersSaved}
+                />
+              );
+            const { index } = item;
+            const part = parts[index];
+            if (!part) return null;
+            const position = facts.indexOf(index);
             return (
-              <PlainSkills
-                key={`skills-${forms.keys.skills}`}
-                profile={profile}
-                advanced={about.advanced}
-                onDirtyChange={forms.onDirty.skills}
-                onSaved={onSkillsSaved}
+              <AboutPartCard
+                kindAnchor={anchors[index]}
+                key={index}
+                index={index}
+                move={
+                  position < 0
+                    ? undefined
+                    : {
+                        position,
+                        count: facts.length,
+                        disabled:
+                          editing !== null ||
+                          actions.busy ||
+                          doc.status.state === "conflict",
+                        onMove: (direction) => {
+                          movePart(index, direction === "up");
+                        },
+                      }
+                }
+                about={about}
+                part={part}
+                shown={shownPart(about, part.heading)}
+                editing={editing === index}
+                busy={actions.busy}
+                status={doc.status}
+                onEdit={() => {
+                  setEditing(index);
+                }}
+                onChange={(next) => {
+                  setPart(index, next);
+                }}
+                onDone={async (heading) => {
+                  if (await actions.finishPart(heading)) setEditing(null);
+                }}
+                onAct={(action) => void actions.runAction(action)}
               />
             );
-          if (item.kind === "answers")
-            return (
-              <PlainAnswers
-                key={`answers-${forms.keys.answers}`}
-                profile={profile}
-                onDirtyChange={forms.onDirty.answers}
-                onSaved={onAnswersSaved}
-              />
-            );
-          const { index } = item;
-          const part = parts[index];
-          if (!part) return null;
-          const position = facts.indexOf(index);
-          return (
-            <AboutPartCard
-              kindAnchor={anchors[index]}
-              key={index}
-              index={index}
-              move={
-                position < 0
-                  ? undefined
-                  : {
-                      position,
-                      count: facts.length,
-                      disabled:
-                        editing !== null ||
-                        actions.busy ||
-                        doc.status.state === "conflict",
-                      onMove: (direction) => {
-                        movePart(index, direction === "up");
-                      },
-                    }
-              }
-              about={about}
-              part={part}
-              shown={shownPart(about, part.heading)}
-              editing={editing === index}
-              busy={actions.busy}
-              status={doc.status}
-              onEdit={() => {
-                setEditing(index);
-              }}
-              onChange={(next) => {
-                setPart(index, next);
-              }}
-              onDone={async (heading) => {
-                if (await actions.finishPart(heading)) setEditing(null);
-              }}
-              onAct={(action) => void actions.runAction(action)}
-            />
-          );
-        })}
+          })}
+        </FitScroll>
         <p className="sr-only" aria-live="polite">
           {moved}
         </p>

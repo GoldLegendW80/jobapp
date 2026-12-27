@@ -21,7 +21,8 @@ const TRAIL = [{ to: CVS_PATH, label: "Profile" }];
 /**
  * One base CV on its own page (/profile/cv/:id), below the profile: its name, what it is for
  * (the default or not), Make default, Rename and Delete, then for an uploaded CV the copy of its
- * design, then the CV itself.
+ * design, then the CV itself. From `sm` up the page fits the screen: the CV and its rail
+ * each scroll on their own, under the header.
  */
 export function CvPage() {
   const { id } = useParams();
@@ -62,7 +63,7 @@ export function CvPage() {
     );
 
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         trail={TRAIL}
         title={cv.name}
@@ -88,6 +89,7 @@ export function CvPage() {
         documentId={cv.id}
         generation={cv.generation}
         capture={cv.design_generation}
+        fill
       />
     </Page>
   );

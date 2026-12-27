@@ -10,6 +10,7 @@ import {
   newContext,
   setPassword,
   watchErrors,
+  openPart,
 } from "./stack";
 
 const shots = makeShots("identity-i7", "throttle");
@@ -127,6 +128,7 @@ test("the password card waits out a 429 too", async () => {
   );
   await account(SECOND);
   await page.goto("/account");
+  await openPart(page, "Signing in");
   const form = page.getByRole("form", { name: "Change password" });
   const button = form.getByRole("button", {
     name: /Change password|Try again/,

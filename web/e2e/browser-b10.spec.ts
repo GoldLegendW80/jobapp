@@ -14,6 +14,7 @@ import {
   cliLink,
   makeShots,
   newContext,
+  openPart,
   root,
   setPassword,
   watchErrors,
@@ -265,6 +266,7 @@ test("C meets LinkedIn's security check: no pause is recorded, and LinkedIn is s
   const state = await linkedinOf(page);
   expect(state.paused_until).toBeNull();
   await page.goto("/account");
+  await openPart(page, "Connected services");
   await expect(
     page.getByRole("region", { name: "LinkedIn", exact: true }),
   ).toHaveCount(0);

@@ -61,6 +61,9 @@ export function useAboutActions(flush: () => Promise<About | undefined>) {
         aboutKey,
         await doneAbout(heading, saved.version),
       );
+      // The api applies a fact part at once: the next save of the page needs its new revision.
+      if (kind === "facts")
+        await queryClient.invalidateQueries({ queryKey: profileKey });
       return true;
     } catch (error) {
       const theirs = staleAbout(error);

@@ -4,12 +4,15 @@
  * stance and contract types, what the person aims for (target-fields.tsx, O4), the minimum fit to
  * shortlist and the posting age window, where the search runs with the sign in to job websites
  * (B17), the never-apply rules and the writing rules. Then, with its own Save, the preferences
- * section (preferences-card.tsx). Searches run the job websites
- * ticked in Find jobs alone (owner, 2026-10-28): the company boards, the starter list, the fixed
- * browser readers and the freelance feeds are deleted, and the api drops any it still holds.
+ * section (preferences-card.tsx). Each group is a part, shown one at a time beside their list
+ * (`Parts`); "Save search" shows with the parts it saves, and on every part while unsaved.
+ * Searches run the job websites ticked in Find jobs alone (owner, 2026-10-28): the company
+ * boards, the starter list, the fixed browser readers and the freelance feeds are deleted, and
+ * the api drops any it still holds.
  */
 import { Plus } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Part, Parts, WithParts } from "@/components/blocks/parts";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { Link } from "react-router";
 
@@ -64,25 +67,83 @@ import {
 } from "@/components/shared/profile/section-ui";
 import { useSectionForm } from "../api/use-section-form";
 
+/** The parts of the search settings, one at a time beside their list (UI21). */
+const PARTS = [
+  {
+    id: "glance",
+    label: "At a glance",
+    description: "What the search uses now, as saved.",
+  },
+  {
+    id: "titles",
+    label: "Titles and places",
+    description: "The words a posting's title and place match.",
+  },
+  {
+    id: "where",
+    label: "Where and how",
+    description: "Remote stance, contracts, and what you aim for.",
+  },
+  {
+    id: "shortlist",
+    label: "Shortlist",
+    description: "The fit and the age a posting needs.",
+  },
+  {
+    id: "runs",
+    label: "Where the search runs",
+    description: "The job websites and when the search runs.",
+  },
+  {
+    id: "never",
+    label: "Never apply",
+    description: "Postings the app never applies to.",
+  },
+  {
+    id: "writing",
+    label: "Writing rules",
+    description: "Rules the writer follows for your CVs and letters.",
+  },
+  {
+    id: "preferences",
+    label: "Preferences",
+    description: "How your CVs and letters read.",
+  },
+] as const;
+
+// The parts whose fields "Save search" saves; the others show it only while an edit is unsaved.
+const SEARCH_FORM_PARTS = ["titles", "where", "shortlist", "never"];
+
 // The same words as the wizard and the postings (lib/wording.ts): one name for one thing.
 const STANCE_LABELS: Record<(typeof REMOTE_STANCES)[number], string> =
   REMOTE_WORDS;
 
 export function SearchTab({
   profile,
+  summary,
   onDirtyChange,
 }: {
   profile: Profile;
+  /** What the search uses now, as saved: the first part. */
+  summary: ReactNode;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  return <SearchForms profile={profile} onDirtyChange={onDirtyChange} />;
+  return (
+    <SearchForms
+      profile={profile}
+      summary={summary}
+      onDirtyChange={onDirtyChange}
+    />
+  );
 }
 
 function SearchForms({
   profile,
+  summary,
   onDirtyChange,
 }: {
   profile: Profile;
+  summary: ReactNode;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   // Two forms on one tab (search and preferences): the page is dirty while either is.
@@ -110,7 +171,8 @@ function SearchForms({
   const { control } = form;
 
   return (
-    <>
+    <Parts label="Search settings parts" parts={PARTS}>
+      <Part id="glance">{summary}</Part>
       <Form {...form}>
         <form
           noValidate
@@ -119,49 +181,58 @@ function SearchForms({
           onSubmit={(event) => void onSubmit(event)}
         >
           <FormErrorAlert message={formError} />
-          {/* Jobs J33: one sentence on what every search shares and what is the main one's. */}
-          <p className="text-sm text-muted-foreground">
-            This is your main search. The never apply rules, the minimum fit,
-            what you aim for and the pay apply to every search, your saved
-            searches of Find jobs too.
-          </p>
-          <SettingsSection
-            title="Titles and places"
-            className="@container max-w-none"
-            description="Each word or phrase matches as a whole word, in any case, with an optional plural."
-          >
-            <SearchLists form={form} columns />
-          </SettingsSection>
-          <SettingsColumns>
+          <Part id="titles">
+            {/* Jobs J33: one sentence on what every search shares and what is the main one's. */}
+            <p className="text-sm text-muted-foreground">
+              This is your main search. The never apply rules, the minimum fit,
+              what you aim for and the pay apply to every search, your saved
+              searches of Find jobs too.
+            </p>
             <SettingsSection
-              title="Where and how"
-              description="How far from home you work, and on which contracts. The search assistants keep a posting of another work mode or contract too, with a badge in Jobs."
+              title="Titles and places"
+              className="@container max-w-none"
+              description="Each word or phrase matches as a whole word, in any case, with an optional plural."
             >
-              <FormField
-                control={control}
-                name="remote_stance"
-                render={({ field }) => (
-                  <FormItem className="max-w-64">
-                    <FormLabel>Remote stance</FormLabel>
-                    <FormControl>
-                      <NativeSelect {...field}>
-                        <option value="">Not set</option>
-                        {REMOTE_STANCES.map((stance) => (
-                          <option key={stance} value={stance}>
-                            {STANCE_LABELS[stance]}
-                          </option>
-                        ))}
-                      </NativeSelect>
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <ContractTypes form={form} />
+              <SearchLists form={form} columns />
             </SettingsSection>
-            <SettingsSection title="What you aim for" description={BONUS_NOTE}>
-              <TargetFields form={form} bare />
-            </SettingsSection>
+          </Part>
+          <Part id="where">
+            <SettingsColumns>
+              <SettingsSection
+                title="Where and how"
+                description="How far from home you work, and on which contracts. The search assistants keep a posting of another work mode or contract too, with a badge in Jobs."
+              >
+                <FormField
+                  control={control}
+                  name="remote_stance"
+                  render={({ field }) => (
+                    <FormItem className="max-w-64">
+                      <FormLabel>Remote stance</FormLabel>
+                      <FormControl>
+                        <NativeSelect {...field}>
+                          <option value="">Not set</option>
+                          {REMOTE_STANCES.map((stance) => (
+                            <option key={stance} value={stance}>
+                              {STANCE_LABELS[stance]}
+                            </option>
+                          ))}
+                        </NativeSelect>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <ContractTypes form={form} />
+              </SettingsSection>
+              <SettingsSection
+                title="What you aim for"
+                description={BONUS_NOTE}
+              >
+                <TargetFields form={form} bare />
+              </SettingsSection>
+            </SettingsColumns>
+          </Part>
+          <Part id="shortlist">
             <SettingsSection
               title="Shortlist"
               description="Which of the postings found are proposed for your shortlist."
@@ -210,6 +281,8 @@ function SearchForms({
                 description="The search assistants keep a posting published earlier too, with a badge in Jobs."
               />
             </SettingsSection>
+          </Part>
+          <Part id="runs">
             {/* Owner, 2026-10-28: searches run the job websites ticked in Find jobs alone. The
               company boards, fixed readers and feeds are deleted; the api drops any it holds. */}
             <SettingsSection
@@ -224,14 +297,23 @@ function SearchForms({
                 )}
               />
             </SettingsSection>
+          </Part>
+          <Part id="never">
             <NeverApply form={form} />
+          </Part>
+          <Part id="writing">
             <WritingRulesCard />
-          </SettingsColumns>
-          <SaveBar
-            label="Search"
-            saving={saving}
-            dirty={form.formState.isDirty}
-          />
+          </Part>
+          <WithParts
+            parts={SEARCH_FORM_PARTS}
+            always={form.formState.isDirty || saving}
+          >
+            <SaveBar
+              label="Search"
+              saving={saving}
+              dirty={form.formState.isDirty}
+            />
+          </WithParts>
         </form>
       </Form>
       <ConflictDialog
@@ -240,8 +322,10 @@ function SearchForms({
         onKeepEditing={keepEditing}
         onReload={reload}
       />
-      <PreferencesCard profile={profile} onDirtyChange={onPreferencesDirty} />
-    </>
+      <Part id="preferences">
+        <PreferencesCard profile={profile} onDirtyChange={onPreferencesDirty} />
+      </Part>
+    </Parts>
   );
 }
 

@@ -64,6 +64,9 @@ export const PasswordsDoNotMatch: Story = {
   },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
+    await userEvent.click(
+      await page.findByRole("button", { name: /^Signing in/ }),
+    );
     const form = within(
       await page.findByRole("form", { name: "Change password" }),
     );
@@ -88,12 +91,34 @@ export const PasswordsDoNotMatch: Story = {
   },
 };
 
-/** As a job seeker following an old link or a mail to /account, I want to land on Settings, Account, so that the link still works. */
+/** As a job seeker following an old link or a mail to /account#adzuna-key, I want to land on Settings, Account with the card it names in view, so that the link still works. */
 export const FromAnOldLink: Story = {
-  render: () => <AppAt path="/account" />,
+  render: () => <AppAt path="/account#adzuna-key" />,
   beforeEach: () => {
     fakeSession(member);
     fakeConnectedAccount();
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(await page.findByText("Adzuna key")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Other keys/ }),
+    ).toHaveAttribute("aria-current", "true");
+  },
+};
+
+/** As a job seeker back from Google, I want Connected services open with the result, so that I see my Gmail is connected. */
+export const BackFromGoogle: Story = {
+  render: () => <AppAt path="/account?gmail=connected" />,
+  beforeEach: () => {
+    fakeSession(member);
+    fakeConnectedAccount();
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(
+      await page.findByRole("button", { name: /^Connected services/ }),
+    ).toHaveAttribute("aria-current", "true");
   },
 };
 

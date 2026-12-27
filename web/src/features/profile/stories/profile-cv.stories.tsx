@@ -24,7 +24,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's base CVs, the ones every document for a posting is written from: the list is the first tab of the profile page, CVs (/profile, where /profile/cv lands), and each CV has a page of its own below the profile (/profile/cv/:id: its name, Make default, Rename and Delete, then the CV).",
+          "The person's base CVs, the ones every document for a posting is written from: the list is the first tab of the profile page, CVs (/profile, where /profile/cv lands), and each CV has a page of its own below the profile (/profile/cv/:id: its name, Make default, Rename and Delete, then the CV). On a window of 1280 by 640 and more the page of one CV fits the screen: the CV and its rail each scroll inside, under the header.",
       },
     },
   },

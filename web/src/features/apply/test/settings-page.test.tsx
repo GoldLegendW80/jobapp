@@ -203,6 +203,20 @@ describe("the Applications page", () => {
     );
   });
 
+  it("opens How the app applies once the settings load, not the first part shown while they load", async () => {
+    fakeSettings();
+    fakeCaps([]);
+    fakeBank([]);
+    await openPage();
+    const nav = screen.getByRole("navigation", { name: "Applying parts" });
+    expect(
+      within(nav)
+        .getAllByRole("button")
+        .filter((button) => button.getAttribute("aria-current") === "true")
+        .map((button) => button.firstChild?.textContent),
+    ).toEqual(["How the app applies"]);
+  });
+
   it("leaves the review box unticked by default, and ticking it saves review_before_send", async () => {
     const api = fakeSettings();
     fakeCaps([]);

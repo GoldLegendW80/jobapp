@@ -145,3 +145,22 @@ export const manyInvites = (count: number): AdminInvite[] =>
       created_at: ago((index + 1) * HOUR),
     }),
   );
+
+/** The accounts of a busy install: the small one's, then invented members up to `count`. */
+export const manyAccounts = (count: number): AdminUser[] => [
+  ...ACCOUNTS,
+  ...Array.from(
+    { length: Math.max(0, count - ACCOUNTS.length) },
+    (_, index) => ({
+      id: id(600 + index),
+      email: `e2e-member-${String(index + 1)}@example.org`,
+      name: `Member ${String(index + 1)}`,
+      role: "member" as const,
+      is_active: index % 7 !== 3,
+      created_at: ago((index + 2) * DAY),
+      last_login_at: index % 4 === 0 ? null : ago((index + 1) * HOUR),
+      sessions: index % 3,
+      browsers: 2,
+    }),
+  ),
+];

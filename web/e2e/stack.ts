@@ -413,3 +413,17 @@ export async function createLink(
   await expect(page.locator("body")).not.toContainText(new URL(link).pathname);
   return link;
 }
+
+/**
+ * Opens one part of a page split into parts (Settings, Admin, an agent: `Parts` of
+ * components/blocks): from 640 px wide only the open part shows, so a journey names the part
+ * before it reaches what is in it.
+ */
+export async function openPart(page: Page, name: string) {
+  // Below 640 px every part shows, one under the other, and the list is hidden.
+  if ((page.viewportSize()?.width ?? 1280) < 640) return;
+  await page
+    .locator("nav[aria-label$=' parts'], nav[aria-label='Categories']")
+    .getByRole("button", { name: new RegExp(`^${name}`) })
+    .click();
+}

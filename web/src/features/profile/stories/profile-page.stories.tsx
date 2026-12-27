@@ -6,7 +6,9 @@ import { AppAt } from "@/design-system/app-at";
 import { profileCvs } from "@/design-system/fixtures/camille-cvs";
 import {
   CAMILLE_ABOUT,
+  CAMILLE_LONG_ABOUT,
   camille,
+  camilleLongProfile,
   camilleProfile,
   SKILLS_READ,
 } from "@/design-system/fixtures/camille-profile";
@@ -24,7 +26,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Everything the search, the documents and the forms read about the person, one tab per part so no part needs a long scroll (owner, 2026-11-07): CVs (/profile), Experience (/profile/experience), About you (/profile/about: Markdown, with the skills and answers as fields while no model key is saved, and fact parts that move up and down above the size of the fact base), and Contact (/profile/contact). Skills stored as regular expressions keep scoring; the page that edited them is gone (owner, 2026-11-08). What the profile still needs for each use (scoring postings, writing CVs, filling forms), with the button that fixes it, opens the page above the tabs at every width; the person stays in the side rail. The old addresses `?tab=`, `#contact` and the like, and /profile/cv land on the tab that holds what they showed.",
+          "Everything the search, the documents and the forms read about the person, one tab per part so no part needs a long scroll (owner, 2026-11-07): CVs (/profile), Experience (/profile/experience), About you (/profile/about: Markdown, with the skills and answers as fields while no model key is saved, and fact parts that move up and down above the size of the fact base), and Contact (/profile/contact). Skills stored as regular expressions keep scoring; the page that edited them is gone (owner, 2026-11-08). What the profile still needs for each use (scoring postings, writing CVs, filling forms), with the button that fixes it, opens the side rail above the person (above the tabs on a phone). On a window of 1280 by 640 and more the page fits the screen (owner, 2026-12-26): the open tab scrolls inside its own panel under its heading, and the rail on its own. The old addresses `?tab=`, `#contact` and the like, and /profile/cv land on the tab that holds what they showed.",
       },
     },
   },
@@ -283,6 +285,28 @@ export const ListMyJobsAndSchools: Story = {
   render: () => <AppAt path="/profile/experience" />,
   beforeEach: () => {
     camilleAccount();
+  },
+};
+
+/** As a job seeker with a long career, I want my jobs and schools to scroll under the tabs, so that the page fits my screen and the tabs stay in reach. */
+export const KeepALongCareerOnOneScreen: Story = {
+  render: () => <AppAt path="/profile/experience" />,
+  beforeEach: () => {
+    fakeSession(camille);
+    fakeProfile(camilleLongProfile());
+    fakeDocuments({ cvs: profileCvs() });
+    fakeAbout({ text: CAMILLE_LONG_ABOUT, key: "api_key" });
+  },
+};
+
+/** As a job seeker with a long About you, I want its parts to scroll under the tabs with Add a part in view, so that the page fits my screen. */
+export const ReadALongAboutYou: Story = {
+  render: () => <AppAt path="/profile/about" />,
+  beforeEach: () => {
+    fakeSession(camille);
+    fakeProfile(camilleLongProfile());
+    fakeDocuments({ cvs: profileCvs() });
+    fakeAbout({ text: CAMILLE_LONG_ABOUT, key: "api_key" });
   },
 };
 

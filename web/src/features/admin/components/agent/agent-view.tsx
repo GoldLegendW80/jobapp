@@ -1,4 +1,5 @@
 import { Page, PageBody } from "@/components/blocks/page";
+import { Part, Parts } from "@/components/blocks/parts";
 import { PageHeader } from "@/components/blocks/page-header";
 
 import type { AgentPage } from "../../api/agents-api";
@@ -18,9 +19,46 @@ import { SystemPromptSection } from "./system-prompt-section";
 import { ToolsSection } from "./tools-section";
 import { VersionHistorySection } from "./version-history-section";
 
+const PARTS = [
+  {
+    id: "glance",
+    label: "At a glance",
+    description: "How it runs now: model, version, last run, tools.",
+  },
+  {
+    id: "edit",
+    label: "Description and model",
+    description: "What it is for, its model, effort and limits.",
+  },
+  {
+    id: "prompt",
+    label: "System prompt",
+    description: "Its instructions, and how they differ from the code's.",
+  },
+  {
+    id: "message",
+    label: "First message",
+    description: "The message a run starts from.",
+  },
+  { id: "tools", label: "Tools", description: "The tools it may call." },
+  {
+    id: "save",
+    label: "Save",
+    description: "Your changes as a new version.",
+  },
+  { id: "runs", label: "Recent runs", description: "Its last runs." },
+  {
+    id: "input",
+    label: "Input and Claude Code",
+    description: "What a run takes, and how Claude Code runs it.",
+  },
+  { id: "versions", label: "Versions", description: "Every saved version." },
+] as const;
+
 /**
- * One agent: what the code changed, then how it runs at a glance; its editable parts as a draft
- * and their save; then what is read only (its runs, its input, how Claude Code runs it, versions).
+ * One agent: what the code changed, then its parts, one at a time beside their list: how it runs
+ * at a glance, the editable ones as a draft and their save, then what is read only (its
+ * runs, its input, how Claude Code runs it, versions).
  */
 export function AgentView({ page }: { page: AgentPage }) {
   const agent = useAgentDraft(page);
@@ -32,13 +70,13 @@ export function AgentView({ page }: { page: AgentPage }) {
   };
 
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         trail={AGENT_TRAIL}
         title={page.name}
         description={page.effective.description}
       />
-      <PageBody>
+      <PageBody fill>
         {page.code_changed.length ? (
           <CodeChangedNotice
             page={page}
@@ -46,17 +84,37 @@ export function AgentView({ page }: { page: AgentPage }) {
             busy={agent.saving}
           />
         ) : null}
-        <AgentSummary page={page} />
-        <IdentitySection {...fields} />
-        <SystemPromptSection {...fields} />
-        <FirstMessageSection {...fields} />
-        <ToolsSection {...fields} />
-        <ModelSection {...fields} />
-        <SaveSection page={page} agent={agent} />
-        <RecentRunsSection page={page} />
-        <ParametersSection page={page} />
-        <ClaudeCodeSection page={page} />
-        <VersionHistorySection page={page} />
+        <Parts label="Agent parts" parts={PARTS}>
+          <Part id="glance">
+            <AgentSummary page={page} />
+          </Part>
+          <Part id="edit">
+            <IdentitySection {...fields} />
+            <ModelSection {...fields} />
+          </Part>
+          <Part id="prompt">
+            <SystemPromptSection {...fields} />
+          </Part>
+          <Part id="message">
+            <FirstMessageSection {...fields} />
+          </Part>
+          <Part id="tools">
+            <ToolsSection {...fields} />
+          </Part>
+          <Part id="save">
+            <SaveSection page={page} agent={agent} />
+          </Part>
+          <Part id="runs">
+            <RecentRunsSection page={page} />
+          </Part>
+          <Part id="input">
+            <ParametersSection page={page} />
+            <ClaudeCodeSection page={page} />
+          </Part>
+          <Part id="versions">
+            <VersionHistorySection page={page} />
+          </Part>
+        </Parts>
       </PageBody>
 
       <RevertDialog

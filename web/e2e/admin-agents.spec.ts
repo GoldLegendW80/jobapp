@@ -8,6 +8,7 @@ import {
   cliLink,
   makeShots,
   newContext,
+  openPart,
   setPassword,
   watchErrors,
 } from "./stack";
@@ -74,18 +75,21 @@ async function openAgent(target: Page, shoot = false) {
 
 test("the admin sees everything that makes the website search agent", async () => {
   await openAgent(page, true);
-  for (const title of [
-    "Identity",
-    "System prompt",
-    "Tools",
-    "How Claude Code is run for it",
-  ])
+  for (const [part, title] of [
+    ["Description and model", "Identity"],
+    ["System prompt", "System prompt"],
+    ["Tools", "Tools"],
+    ["Input and Claude Code", "How Claude Code is run for it"],
+  ] as const) {
+    await openPart(page, part);
     await expect(
       page.getByRole("heading", { name: title, level: 2 }),
     ).toBeVisible();
+  }
   await expect(page.getByLabel("Claude Agent SDK options")).toContainText(
     '"permission_mode": "dontAsk"',
   );
+  await openPart(page, "System prompt");
   await expect(
     page.getByText("Whatever a saved prompt says, the code keeps its guards", {
       exact: false,
@@ -101,25 +105,30 @@ test("the admin edits the prompt, saves, sees the version, then reverts", async 
     "never edits a real agent on the Jetson",
   );
   await openAgent(page);
+  await openPart(page, "System prompt");
   const prompt = page.getByRole("textbox", { name: "System prompt" });
   const before = await prompt.inputValue();
   await prompt.fill(`${before}\n${LINE}`);
   await expect(
     page.getByRole("list", { name: "Changes from the code's prompt" }),
   ).toContainText(LINE);
+  await openPart(page, "Save");
   await page.getByLabel("Note, optional").fill(`Journey ${run}`);
   await page.getByRole("button", { name: "Save as a new version" }).click();
+  await openPart(page, "Versions");
   const history = page.getByRole("list", { name: "Versions, newest first" });
   const newest = history.getByRole("listitem").first();
   await expect(newest).toContainText("(runs use it)");
   await expect(newest).toContainText("Changes system_prompt.");
   await expect(newest).toContainText(`Journey ${run}`);
   await page.reload();
+  await openPart(page, "System prompt");
   await expect(
     page.getByRole("textbox", { name: "System prompt" }),
   ).toHaveValue(`${before}\n${LINE}`);
   await shots(page, "saved-version");
 
+  await openPart(page, "Save");
   await page
     .getByRole("button", { name: "Revert to the code's version" })
     .click();
@@ -127,9 +136,11 @@ test("the admin edits the prompt, saves, sees the version, then reverts", async 
     .getByRole("alertdialog")
     .getByRole("button", { name: "Revert" })
     .click();
+  await openPart(page, "Versions");
   await expect(history.getByRole("listitem").first()).toContainText(
     "No change: the code's definition.",
   );
+  await openPart(page, "System prompt");
   await expect(
     page.getByRole("textbox", { name: "System prompt" }),
   ).toHaveValue(before);
