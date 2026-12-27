@@ -7,6 +7,7 @@ import {
   clearAttempts,
   cliLink,
   createLink,
+  finishWelcome,
   makeShots,
   menuButton,
   newContext,
@@ -246,7 +247,9 @@ test("the friend demotes the original admin, then restores them", async () => {
   await expect(dialog).toContainText(`Make ${adminName} a member?`);
   await confirm(friend, "Make member", `${adminName} is now a member.`);
 
+  // A member whose profile is empty must finish the wizard (owner, 2026-11-30), an old admin too.
   await admin.goto("/");
+  await finishWelcome(admin);
   await expect(menuButton(admin, adminName)).toBeVisible();
   await expect(await adminTab(admin)).toHaveCount(0);
   await admin.goto("/admin/users");

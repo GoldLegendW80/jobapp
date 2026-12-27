@@ -162,6 +162,36 @@ describe("the order of the fact parts", () => {
     });
   });
 
+  it("moves a part saved at Done, on the blocks and revision that Done wrote", async () => {
+    const { user, state } = await openPage(null);
+    // The api applies a fact part at Done: its block joins the fact base in a new revision.
+    server.use(
+      http.post("*/api/profile/about/done", () => {
+        state.sections.facts = {
+          blocks: [
+            ...haraldLike().facts.blocks,
+            { title: "Draft", body: "Not saved yet." },
+          ],
+        };
+        state.revision += 1;
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Edit Draft" }));
+    const draft = screen.getByRole("region", { name: "Draft" });
+    await user.click(within(draft).getByRole("button", { name: "Done" }));
+    await within(draft).findByText("Applied to your profile:");
+    await user.click(screen.getByRole("button", { name: "Move Draft up" }));
+    await waitFor(() => {
+      expect(factSaves(state)).toHaveLength(1);
+    });
+    expect(factSaves(state)[0]!.body.base_revision).toBe(7);
+    expect(titles(factSaves(state)[0]!.body.data)).toEqual([
+      RULES,
+      "Draft",
+      "POSITIONING",
+    ]);
+  });
+
   it("says so when the order could not be saved", async () => {
     const { user } = await openPage();
     server.use(
