@@ -6,6 +6,9 @@ import { AppAt } from "@/design-system/app-at";
 import {
   ASSESS_RUN_ID,
   FAILED_RUN_ID,
+  LONG_LOG,
+  LONG_RUN,
+  LONG_RUN_ID,
   PARTIAL_RUN_ID,
   PRIVATE_RUN_ID,
   PRIVATE_STEPS,
@@ -15,6 +18,7 @@ import {
   WEBSITE_STEPS,
   WEBSITE_STEP_IDS,
   fakeActivityApi,
+  manyWorkflowRuns,
 } from "@/design-system/fixtures/activity";
 import { FINISHED_STEPS, RUNNING_STEPS } from "@/design-system/fixtures/runs";
 import { fakeSession, member } from "@/test/auth";
@@ -28,7 +32,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's workflow runs: what needs a look first (failed, done with a problem), then what is under way, then what ended, each group newest first with its count, and a key figure for each above them on a wide screen. The workflows are a filter in the side rail. Each run says how it was triggered, what it is about, its status, when and how long. A run's page shows its status by the title, why it failed or ended with a problem first with the posting to open, then its summary, the workflow's graph with each step's status and duration, its steps, and the log of the agent step chosen, live while it runs. Routes /activity, /activity/:workflow and /activity/runs/:id; /runs and /runs/:id lead there. Activity is in the main navigation.",
+          "The person's workflow runs: what needs a look first (failed, done with a problem), then what is under way, then what ended, each group newest first with its count, and a key figure for each above them on a wide screen. The workflows are a filter in the side rail. Each run says how it was triggered, what it is about, its status, when and how long. A run's page shows its status by the title, why it failed or ended with a problem first with the posting to open, then on the side its summary and its steps, and beside them two tabs: the log of the agent step chosen, live while it runs, and the workflow's graph with each step's status and duration. On a wide screen each page fits the window: the runs, the steps and the log scroll in their own panels. Routes /activity, /activity/:workflow and /activity/runs/:id; /runs and /runs/:id lead there. Activity is in the main navigation.",
       },
     },
   },
@@ -44,6 +48,20 @@ export const AllWorkflows: Story = {
     fakeSession(member);
     fakeActivityApi();
   },
+};
+
+/** As a job seeker with weeks of activity, I want the page to fit my screen, the runs scrolling in their own panel beside the workflows, so that the filter and the figures stay in view. */
+export const ManyRuns: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeActivityApi({ runs: manyWorkflowRuns(60) });
+  },
+};
+
+/** As a job seeker, I want one workflow's many runs to fit my screen too. */
+export const ManyRunsOfOneWorkflow: Story = {
+  ...ManyRuns,
+  render: () => <AppAt path="/activity/job_search" />,
 };
 
 /** As a job seeker, I want the runs of one workflow only, so that I find the application I am looking for. */
@@ -128,6 +146,48 @@ export const AStepsLogOpen: Story = {
       "Looker",
     );
   },
+};
+
+/** As a job seeker, I want a long run to fit my screen: its summary and 24 steps on the side, the log of the step chosen beside them, each scrolling on its own, and the graph one tab away. */
+export const ALongRun: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeActivityApi({ detail: LONG_RUN, step: { steps: LONG_LOG } });
+  },
+  render: () => <AppAt path={`/activity/runs/${LONG_RUN_ID}`} />,
+};
+
+/** As a job seeker, I want the workflow's graph of a run one click away from its log. */
+export const ALongRunsGraph: Story = {
+  ...ALongRun,
+  name: "A long run's graph",
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(
+      await page.findByRole("tab", { name: "Workflow graph" }),
+    );
+  },
+};
+
+/** As a job seeker, I want a run's long failure reason to scroll in its own card, so that the steps and the log keep their room. */
+export const ALongRunsLongReason: Story = {
+  name: "A long run's long reason",
+  beforeEach: () => {
+    fakeSession(member);
+    fakeActivityApi({
+      detail: {
+        ...LONG_RUN,
+        status: "failure",
+        reason: Array.from(
+          { length: 12 },
+          (_, index) =>
+            `Example Board ${String(index + 1)}: the site showed a security check the assistant could not pass, so its search pages were not read.`,
+        ).join(" "),
+      },
+      step: { steps: LONG_LOG },
+    });
+  },
+  render: () => <AppAt path={`/activity/runs/${LONG_RUN_ID}`} />,
 };
 
 /** As a job seeker, I want a private run's log to name each step without its content, so that my documents never show in a log. */

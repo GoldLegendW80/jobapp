@@ -46,7 +46,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's applications, of a Like or of an Apply click, in three groups counted at the top: what waits for them first (each card says what happened, with its stage in a pill and its one action first), then what is under way with its place in line, then what ended. Route /applications. Nothing is submitted without the person: Approve, a Like in Full auto or the Apply click is that approval.",
+          "The person's applications, of a Like or of an Apply click, in three groups counted at the top and one tab each: what waits for them (each card says what happened, with its stage in a pill and its one action first), what is under way with its place in line, what ended; a fourth tab holds the follow ups. On a wide screen the page fits the window and the open tab scrolls under its title and actions. Route /applications. Nothing is submitted without the person: Approve, a Like in Full auto or the Apply click is that approval.",
       },
     },
   },
@@ -103,6 +103,92 @@ export const SeeWhereEveryApplicationStands: Story = {
     });
     fakeQueue([item, writing(), line], { [item.id]: FILLED });
     fakeRecent([item, writing(), line, ...endedLately()]);
+  },
+};
+
+/** A busy month: 14 applications wait, 18 are under way, 40 ended, 3 follow ups. */
+function fakeManyApplications() {
+  const posting = (n: number) => n % POSTINGS.length;
+  const waits = Array.from({ length: 14 }, (_, index) =>
+    application(100 + index, "ready", posting(index), {
+      shot_id: `shot-${index}`,
+      left: 0,
+      required_left: 0,
+    }),
+  );
+  const going = Array.from({ length: 18 }, (_, index) =>
+    application(200 + index, "queued", posting(index + 3), {
+      needs: "browser_line",
+      place: index + 1,
+    }),
+  );
+  const ended = Array.from({ length: 40 }, (_, index) =>
+    application(
+      300 + index,
+      index % 4 ? "submitted" : "cancelled",
+      posting(index),
+      {
+        submitted_at: `2026-11-${String(27 - (index % 25)).padStart(2, "0")}T09:12:00Z`,
+        updated_at: `2026-11-${String(27 - (index % 25)).padStart(2, "0")}T09:12:00Z`,
+        ...(index % 4 ? {} : { error_code: "cancelled_by_person" }),
+      },
+    ),
+  );
+  const api = fakeQueue(
+    [...waits, ...going],
+    Object.fromEntries(waits.map((item) => [item.id, FILLED])),
+  );
+  fakeRecent([...waits, ...going, ...ended]);
+  fakeFollowUps([followUp(), written(), waiting()]);
+  return { api, waits };
+}
+
+/** As a job seeker with many applications, I want the page to fit my screen, each group in its own tab whose list scrolls under its title and actions, so that I never lose Approve all or Cancel all. */
+export const ManyApplications: Story = {
+  beforeEach: () => {
+    fakeSession(member);
+    fakeFormShots();
+    fakeManyApplications();
+  },
+};
+
+/** As a job seeker, I want the applications that ended in their own tab, ten at a time. */
+export const ManyApplicationsEnded: Story = {
+  ...ManyApplications,
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(await page.findByRole("tab", { name: "Ended" }));
+  },
+};
+
+let manyApplications: ReturnType<typeof fakeManyApplications> | null = null;
+
+/** As a job seeker, after Approve all ready on many forms, I want its results above the cards, so that I can still reach the ones it left out. */
+export const ManyApplicationsApprovedAll: Story = {
+  name: "Many applications, approved all",
+  beforeEach: () => {
+    fakeSession(member);
+    fakeFormShots();
+    manyApplications = fakeManyApplications();
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(
+      await page.findByRole("button", { name: "Approve all ready (14)" }),
+    );
+    const dialog = within(
+      await within(canvasElement.ownerDocument.body).findByRole("alertdialog"),
+    );
+    if (!manyApplications) return;
+    const { api, waits } = manyApplications;
+    // Every other form changes after the confirmation opened: those 7 are left out.
+    waits.forEach((item, index) => {
+      if (index % 2) api.versions[item.id] = 2;
+    });
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Approve and submit all" }),
+    );
+    await page.findByText("7 forms approved, 7 left out.");
   },
 };
 

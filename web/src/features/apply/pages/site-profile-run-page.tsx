@@ -4,6 +4,7 @@ import { useParams } from "react-router";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { LoadError } from "@/components/blocks/load-error";
 import { LoadingCard } from "@/components/blocks/loading-card";
+import { STICKY_HEADERS } from "@/components/blocks/fit-area";
 import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { ProgressBar } from "@/components/blocks/progress-bar";
@@ -18,6 +19,7 @@ import { LiveBrowser } from "@/components/shared/browser/live-browser";
 import { LaterHandoffBanner } from "@/components/shared/browser/later-handoff-banner";
 import { useBrowser } from "@/features/browser/api/use-browser";
 import { describeError, errorDetail, isApiError } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { siteProfileProblem, siteProfileStateWord } from "@/lib/wording";
 import { autosaveSentence, type ProfileRun } from "../api/site-profile-api";
 import {
@@ -41,7 +43,7 @@ export function SiteProfileRunPage() {
  * /site-profiles/:id, an item page: a line on what it is for, then the sections to review in the
  * main column, each with its fields table and its Approve and Skip; where the run stands (its
  * state in a pill, the sections done) and the screenshots of the site in the side rail; Stop in
- * the header.
+ * the header. On a wide screen the page fits the window and each column scrolls on its own.
  */
 function SiteProfileRunContent({ id }: { id: string }) {
   const { handoff: currentHandoff } = useHandoff();
@@ -106,7 +108,7 @@ function SiteProfileRunContent({ id }: { id: string }) {
     openingSignin ||
     run.needs === "autosave_confirmation";
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         trail={TRAIL}
         title={`Complete your profile on ${run.host}`}
@@ -130,7 +132,12 @@ function SiteProfileRunContent({ id }: { id: string }) {
           )
         }
       />
-      <PageBody aside={<RunAside run={run} />}>
+      <PageBody
+        fill
+        // Children unshrunk, so a clipping card keeps its height in the scrolling column.
+        className={cn("*:shrink-0", STICKY_HEADERS)}
+        aside={<RunAside run={run} />}
+      >
         {operation.error && (
           <Alert variant="destructive">
             <CircleAlert aria-hidden="true" />

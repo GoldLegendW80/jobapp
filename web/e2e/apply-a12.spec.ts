@@ -96,8 +96,13 @@ async function postingOn(key: Key): Promise<string> {
   return job;
 }
 
+// Hidden too: a card that moved to a closed tab of Applications still counts until it leaves the queue.
 const cardOf = (key: Key): Locator =>
-  page.getByRole("article", { name: titles[key], exact: true });
+  page.getByRole("article", {
+    name: titles[key],
+    exact: true,
+    includeHidden: true,
+  });
 
 /** Every field the assistant left that can be answered here gets an answer, as apply A7 does. */
 async function answerWhatIsLeft(card: Locator) {
@@ -176,10 +181,13 @@ test("Like the three postings on the jobs list: all three appear in the queue", 
   await expect(
     page.getByRole("heading", { level: 1, name: "Applications" }),
   ).toBeVisible();
-  for (const key of KEYS) await expect(cardOf(key)).toBeVisible();
+  // In whichever tab the page opened: the tab is chosen once, on the first read of the queue.
+  for (const key of KEYS) await expect(cardOf(key)).toHaveCount(1);
 });
 
 test("the Greenhouse item: its documents, an edited answer, approved, submitted once", async () => {
+  // The page never moves to another tab by itself: each form is approved where it waits.
+  await page.getByRole("tab", { name: "Waiting for you" }).click();
   const card = cardOf("greenhouse");
   // The worker's tick starts the fill within 30 seconds; the page reads the queue by itself.
   // Another form may be filled first: the three share the one browser.

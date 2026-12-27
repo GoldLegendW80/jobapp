@@ -39,7 +39,11 @@ export function RunReason({ run }: { run: WorkflowRunDetail }) {
         ) : null
       }
     >
-      <p className="max-w-prose text-[15px]" data-testid="run-reason">
+      {/* Clamped on a wide screen, where the run's page fits the window: a long reason scrolls here. */}
+      <p
+        className="max-w-prose text-[15px] lg:max-h-[20dvh] lg:overflow-y-auto"
+        data-testid="run-reason"
+      >
         {run.reason}
       </p>
     </TitledCard>
