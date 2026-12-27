@@ -63,14 +63,33 @@ export function ActivityPage() {
       {runs.data?.length ? (
         <RunFigures runs={runs.data} underWay={running?.length} />
       ) : null}
-      <FitArea className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:grid-rows-[minmax(0,auto)_minmax(0,1fr)] lg:gap-x-5">
-        <div className="flex min-w-0 flex-col lg:col-start-2 lg:row-start-1 relative lg:min-h-0 lg:overflow-y-auto">
-          <WorkflowNav
-            workflows={workflows.data ?? []}
-            loading={workflows.isPending}
-          />
+      <FitArea className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-5">
+        {/* The side rail scrolls as one on a wide screen; on a narrow one its parts flow around the runs. */}
+        <div className="contents lg:relative lg:col-start-2 lg:row-start-1 lg:flex lg:min-h-0 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:*:shrink-0">
+          <div className="order-1 flex min-w-0 flex-col lg:order-none">
+            <WorkflowNav
+              workflows={workflows.data ?? []}
+              loading={workflows.isPending}
+            />
+          </div>
+          <aside className="order-3 flex min-w-0 flex-col gap-4 lg:order-none">
+            {runs.data?.length ? (
+              <p className="flex max-w-prose gap-2 text-xs text-muted-foreground">
+                <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+                <span>
+                  On a Claude subscription the amount of a run is an estimate at
+                  API prices, not a bill: each run counts toward your
+                  plan&apos;s usage limits, and what you pay is set by your
+                  plan.
+                </span>
+              </p>
+            ) : null}
+            {testAgents.length && !key ? (
+              <TestRunCard agents={testAgents} />
+            ) : null}
+          </aside>
         </div>
-        <FitScroll className="gap-8 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+        <FitScroll className="order-2 gap-8 lg:order-none lg:col-start-1 lg:row-start-1">
           <RunningNow runs={running ?? []} now={now} />
           {runs.isPending ? (
             <WorkflowRunListLoading />
@@ -88,21 +107,6 @@ export function ActivityPage() {
             />
           )}
         </FitScroll>
-        <aside className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-2 relative lg:min-h-0 lg:overflow-y-auto">
-          {runs.data?.length ? (
-            <p className="flex max-w-prose gap-2 text-xs text-muted-foreground">
-              <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-              <span>
-                On a Claude subscription the amount of a run is an estimate at
-                API prices, not a bill: each run counts toward your plan&apos;s
-                usage limits, and what you pay is set by your plan.
-              </span>
-            </p>
-          ) : null}
-          {testAgents.length && !key ? (
-            <TestRunCard agents={testAgents} />
-          ) : null}
-        </aside>
       </FitArea>
     </Page>
   );

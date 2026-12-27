@@ -46,7 +46,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's applications, of a Like or of an Apply click, in three groups counted at the top: what waits for them first (each card says what happened, with its stage in a pill and its one action first), then what is under way with its place in line, then what ended. Route /applications. Nothing is submitted without the person: Approve, a Like in Full auto or the Apply click is that approval.",
+          "The person's applications, of a Like or of an Apply click, in three groups counted at the top and one tab each: what waits for them (each card says what happened, with its stage in a pill and its one action first), what is under way with its place in line, what ended; a fourth tab holds the follow ups. On a wide screen the page fits the window and the open tab scrolls under its title and actions. Route /applications. Nothing is submitted without the person: Approve, a Like in Full auto or the Apply click is that approval.",
       },
     },
   },

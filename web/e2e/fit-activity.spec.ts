@@ -86,6 +86,9 @@ for (const size of SIZES) {
           .getByRole("navigation", { name: "Workflows" })
           .getByRole("link", { name: "All workflows" }),
       ).toBeInViewport();
+      await expect(
+        page.getByText(/On a Claude subscription the amount of a run/),
+      ).toBeInViewport();
       // The heading of the group shown stays at the top of the panel.
       await expect(
         page.getByRole("heading", { level: 2, name: /^Ended/ }),
@@ -114,6 +117,12 @@ for (const size of SIZES) {
       ).toHaveCount(1);
       await expectFits(page);
       await scrollsOnItsOwn(page, page.locator("[data-slot=fit-scroll]"));
+      await expect(
+        page
+          .getByRole("list", { name: "Steps of this run" })
+          .getByRole("listitem")
+          .last(),
+      ).toBeInViewport();
       await scrollsOnItsOwn(
         page,
         page.getByTestId("run-panel").locator(":scope > div").last(),

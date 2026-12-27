@@ -127,7 +127,7 @@ export function WorkflowRunPage() {
           </p>
         ) : null}
         <div
-          className="flex min-w-0 flex-col gap-5 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[18rem_minmax(0,1fr)]"
+          className="flex min-w-0 flex-col gap-5 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
           data-workflow-status={run.status}
         >
           <FitScroll className="gap-4">

@@ -32,7 +32,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The person's workflow runs: what needs a look first (failed, done with a problem), then what is under way, then what ended, each group newest first with its count, and a key figure for each above them on a wide screen. The workflows are a filter in the side rail. Each run says how it was triggered, what it is about, its status, when and how long. A run's page shows its status by the title, why it failed or ended with a problem first with the posting to open, then its summary, the workflow's graph with each step's status and duration, its steps, and the log of the agent step chosen, live while it runs. Routes /activity, /activity/:workflow and /activity/runs/:id; /runs and /runs/:id lead there. Activity is in the main navigation.",
+          "The person's workflow runs: what needs a look first (failed, done with a problem), then what is under way, then what ended, each group newest first with its count, and a key figure for each above them on a wide screen. The workflows are a filter in the side rail. Each run says how it was triggered, what it is about, its status, when and how long. A run's page shows its status by the title, why it failed or ended with a problem first with the posting to open, then on the side its summary and its steps, and beside them two tabs: the log of the agent step chosen, live while it runs, and the workflow's graph with each step's status and duration. On a wide screen each page fits the window: the runs, the steps and the log scroll in their own panels. Routes /activity, /activity/:workflow and /activity/runs/:id; /runs and /runs/:id lead there. Activity is in the main navigation.",
       },
     },
   },
