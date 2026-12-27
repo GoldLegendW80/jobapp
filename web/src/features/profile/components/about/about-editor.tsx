@@ -2,7 +2,7 @@ import { FilePlus2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { FitScroll } from "@/components/blocks/fit-scroll";
+import { FitPanel } from "@/components/blocks/fit-panel";
 import { Button } from "@/components/ui/button";
 import { describeError } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -184,7 +184,7 @@ export function AboutEditor({
       <div
         className={cn("flex min-w-0 flex-col gap-4", fit && "min-h-0 flex-1")}
       >
-        <FitScroll
+        <FitPanel
           fit={fit}
           label={W.partsLabel}
           className="flex min-w-0 flex-col gap-4"
@@ -252,7 +252,7 @@ export function AboutEditor({
               />
             );
           })}
-        </FitScroll>
+        </FitPanel>
         <p className="sr-only" aria-live="polite">
           {moved}
         </p>

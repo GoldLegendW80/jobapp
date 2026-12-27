@@ -23,8 +23,11 @@ const BOTTOM_BAR = "calc(3.5rem + 1px + env(safe-area-inset-bottom))";
 /**
  * The signed in frame (#931). A wide screen: one dark frame filling the window exactly, holding the
  * dark sidebar (the navigation, the search of postings, the next search) and the white content
- * panel, which scrolls the page inside the frame and whose header holds the theme switch and the
- * account menu. A phone (below `sm`): the window scrolls the page, under a header
+ * panel, whose header holds the theme switch and the account menu. On a window that fits the
+ * screen (`fit:`, 1280 by 640 and more) the page takes the height left and its long parts scroll
+ * in their own panels (web/ARCHITECTURE.md, "A page fits the screen"); the panel keeps its scroll
+ * only as a fallback for data longer than the stories, which e2e/screen-fit-routes.spec.ts keeps
+ * unused. On a smaller window the panel scrolls the page inside the frame. A phone (below `sm`): the window scrolls the page, under a header
  * with the app's name, the theme switch and the account menu (which then holds Profile and Settings), and a bottom tab bar. On every page, a toast says when one of the person's workflow runs
  * ends, and when the apply agent asks for them.
  */
@@ -82,7 +85,7 @@ export function AppShell() {
           <main
             id="main"
             tabIndex={-1}
-            className="flex flex-1 flex-col px-4 py-4 outline-none sm:px-5 sm:pt-1 sm:pb-6 lg:px-6"
+            className="flex flex-1 flex-col px-4 py-4 outline-none sm:px-5 sm:pt-1 sm:pb-6 lg:px-6 fit:min-h-0"
           >
             {/* The header and the navigation stay while a page's code loads. */}
             <Suspense fallback={<PageLoading />}>

@@ -1,6 +1,7 @@
 import { BriefcaseBusiness, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { FitPanel } from "@/components/blocks/fit-panel";
 import { ScrollPanel } from "@/components/blocks/scroll-panel";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/features/auth/api/use-me";
@@ -60,9 +61,10 @@ export function WizardFrame({
           <main
             id="main"
             tabIndex={-1}
-            className="flex-1 px-4 py-6 outline-none sm:px-5 sm:pt-8 sm:pb-10 lg:px-7"
+            className="flex-1 px-4 py-6 outline-none sm:px-5 sm:pt-8 sm:pb-10 lg:px-7 fit:flex fit:min-h-0 fit:flex-col"
           >
-            {children}
+            {/* A long step scrolls here, its bar at the bottom in view, never the panel. */}
+            <FitPanel label="Setup step">{children}</FitPanel>
           </main>
         </ScrollPanel>
       </div>

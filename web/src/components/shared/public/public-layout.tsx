@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 
 import { Brand } from "@/components/blocks/brand";
+import { FitPanel } from "@/components/blocks/fit-panel";
 import { Page } from "@/components/blocks/page";
 import { PanelFrame } from "@/components/blocks/panel-frame";
 import { PillNav, PillNavLink } from "@/components/blocks/pill-nav";
-import { useTitle } from "@/hooks/use-title";
+import { APP_NAME, useTitle } from "@/hooks/use-title";
 
 import { useNoindex } from "@/features/public/hooks/use-noindex";
 
@@ -45,11 +46,16 @@ export function PublicLayout({
           </PillNav>
         </div>
       </header>
-      <main className="flex-1 px-4 py-6 sm:px-5 sm:pb-10 lg:px-7">
-        <Page>
-          <div className="flex w-full max-w-2xl flex-col gap-6 sm:gap-8">
+      <main className="flex-1 px-4 py-6 sm:px-5 sm:pb-10 lg:px-7 fit:flex fit:min-h-0 fit:flex-col">
+        <Page fill>
+          {/* The header and its links stay in view; a long page scrolls here, never the panel. */}
+          <FitPanel
+            label={title || APP_NAME}
+            className="flex w-full max-w-2xl flex-col gap-6 sm:gap-8"
+            plainClassName="flex w-full max-w-2xl flex-col gap-6 sm:gap-8"
+          >
             {children}
-          </div>
+          </FitPanel>
         </Page>
       </main>
     </PanelFrame>

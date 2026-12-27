@@ -111,7 +111,7 @@ for (const size of SIZES) {
         }),
       ).toHaveCount(1);
       await expectFits(page);
-      await scrollsOnItsOwn(page, page.locator("[data-slot=fit-scroll]"));
+      await scrollsOnItsOwn(page, page.locator("[data-slot=fit-panel] > div"));
       await expect(
         page
           .getByRole("list", { name: "Steps of this run" })

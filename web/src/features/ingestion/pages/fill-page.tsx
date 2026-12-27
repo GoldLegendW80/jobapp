@@ -1,7 +1,7 @@
 import { useCallback, useEffect, type ComponentType } from "react";
 import { useSearchParams } from "react-router";
 
-import { FitScroll } from "@/components/blocks/fit-scroll";
+import { FitPanel } from "@/components/blocks/fit-panel";
 import { Page } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -172,9 +172,9 @@ export function FillPage() {
               <span className="sr-only">Step {number}:</span> {current.heading}
             </h2>
           </div>
-          <FitScroll fit={fit} labelledBy="step-heading">
+          <FitPanel fit={fit} labelledBy="step-heading">
             <Panel goTo={goTo} />
-          </FitScroll>
+          </FitPanel>
         </section>
       )}
     </Page>

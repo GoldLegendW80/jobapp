@@ -2,7 +2,7 @@ import { useId, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { FitScroll } from "./fit-scroll";
+import { FitPanel } from "./fit-panel";
 
 /**
  * One part of a page: an h2, a line on what it holds, its own actions, then its content on one
@@ -45,6 +45,7 @@ export function Section({
       )}
     >
       <div
+        data-slot="section-header"
         className={cn(
           "flex flex-wrap items-end justify-between gap-x-4 gap-y-2",
           side && "lg:flex-col lg:items-start lg:justify-start",
@@ -64,7 +65,7 @@ export function Section({
           <div className="flex flex-wrap items-center gap-2">{actions}</div>
         ) : null}
       </div>
-      <FitScroll
+      <FitPanel
         fit={fill && scrolls}
         labelledBy={id}
         className="flex min-w-0 flex-col gap-2"
@@ -74,7 +75,7 @@ export function Section({
         )}
       >
         {children}
-      </FitScroll>
+      </FitPanel>
     </section>
   );
 }

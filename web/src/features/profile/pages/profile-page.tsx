@@ -16,7 +16,7 @@ import { FileUp } from "lucide-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 
-import { FitScroll } from "@/components/blocks/fit-scroll";
+import { FitPanel } from "@/components/blocks/fit-panel";
 import { LoadError } from "@/components/blocks/load-error";
 import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
@@ -168,11 +168,11 @@ function OneProfilePage() {
       >
         <PageTabs label="Parts of your profile" tabs={TABS} fill={fit}>
           {tab === "cvs" ? (
-            <FitScroll fit={fit} label="Your CVs">
+            <FitPanel fit={fit} label="Your CVs">
               <Anchor id={PROFILE_ANCHORS.cvs}>
                 <YourCvs />
               </Anchor>
-            </FitScroll>
+            </FitPanel>
           ) : null}
           {tab === "experience" ? (
             <Section
