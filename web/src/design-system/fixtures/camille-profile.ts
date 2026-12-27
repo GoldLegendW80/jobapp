@@ -293,3 +293,46 @@ export const TITLE_IDEAS: TitleSuggestions = {
   },
   cost_note: null,
 };
+
+const LONG_LINE =
+  "Led a team of four on a data platform for invented customers, from the first prototype to a service used every day, with its tests and its runbooks.";
+
+/** Camille after fourteen jobs and five schools, with twelve fact parts: a long profile. */
+export function camilleLongProfile(): SectionData {
+  const profile = camilleProfile();
+  return {
+    ...profile,
+    experience: {
+      employers: Array.from({ length: 14 }, (_, i) => ({
+        key: `example-company-${i + 1}`,
+        organisation: `Example Company ${i + 1}`,
+        title: "Data engineer",
+        start: `${2024 - i}-01`,
+        end: i === 0 ? null : `${2024 - i}-12`,
+        location: "Lyon",
+        contract: "CDI",
+      })),
+      education: Array.from({ length: 5 }, (_, i) => ({
+        school: `Example School ${i + 1}`,
+        degree: "Master of Engineering, data science",
+        start: `${2005 + i}-09`,
+        end: `${2006 + i}-06`,
+        location: "Lyon",
+        details: LONG_LINE,
+      })),
+    },
+    facts: {
+      blocks: Array.from({ length: 12 }, (_, i) => ({
+        title: `Project ${i + 1}`,
+        body: Array.from({ length: 6 }, () => `- ${LONG_LINE}`).join("\n"),
+      })),
+    },
+  };
+}
+
+/** Camille's About you with twelve project parts after her own. */
+export const CAMILLE_LONG_ABOUT = `${CAMILLE_ABOUT}${Array.from(
+  { length: 12 },
+  (_, i) =>
+    `\n## Project ${i + 1}\n\n${Array.from({ length: 6 }, () => `- ${LONG_LINE}`).join("\n")}\n`,
+).join("")}`;

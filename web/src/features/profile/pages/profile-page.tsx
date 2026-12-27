@@ -6,7 +6,9 @@
  * skills and the answers are forms), Contact (the identity form, with the languages and the
  * photo). Advanced matching is gone (owner, 2026-11-08): skills stored as regular expressions
  * keep scoring, and About you says they stay. What the profile still lacks for each use, with the
- * fix, opens the page above the tabs; the side rail is the person at a glance. History,
+ * fix, opens the side rail (above the tabs on a phone), over the person at a glance. On a
+ * window of 1280 by 640 and more the page fits the screen (owner, 2026-12-26): the open tab
+ * scrolls inside its own panel under its heading, and the rail on its own. History,
  * Export and Import are under More actions. The search is in Settings, Search. Each
  * form saves on its own; leaving a tab or the page with one unsaved asks first.
  */
@@ -14,6 +16,7 @@ import { FileUp } from "lucide-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 
+import { FitScroll } from "@/components/blocks/fit-scroll";
 import { LoadError } from "@/components/blocks/load-error";
 import { Page, PageBody } from "@/components/blocks/page";
 import { PageHeader } from "@/components/blocks/page-header";
@@ -22,7 +25,9 @@ import { Section } from "@/components/blocks/section";
 import { UnsavedGuard } from "@/components/shared/profile/unsaved-guard";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFitsScreen } from "@/hooks/use-media-query";
 import { useTitle } from "@/hooks/use-title";
+import { cn } from "@/lib/utils";
 
 import type { SectionName } from "../api/profile-api";
 import { useProfile } from "../api/use-profile";
@@ -86,6 +91,7 @@ function OneProfilePage() {
   const tab = tabOf(useLocation().pathname);
   useScrollToAnchor(fallbackAnchor);
   const query = useProfile();
+  const fit = useFitsScreen();
   // The forms with unsaved changes, in the order they were changed.
   const [unsaved, setUnsaved] = useState<FormName[]>([]);
   // Bumped per form after a restore of its section, for every form after an import: a new key
@@ -135,7 +141,7 @@ function OneProfilePage() {
 
   const profile = query.data;
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         title={TITLE}
         description={DESCRIPTION}
@@ -155,16 +161,22 @@ function OneProfilePage() {
           </>
         }
       />
-      <PageBody aside={<ProfileRail profile={profile} />}>
-        <ProfileNeeds profile={profile} />
-        <PageTabs label="Parts of your profile" tabs={TABS}>
+      <PageBody
+        fill
+        lead={<ProfileNeeds profile={profile} />}
+        aside={<ProfileRail profile={profile} />}
+      >
+        <PageTabs label="Parts of your profile" tabs={TABS} fill={fit}>
           {tab === "cvs" ? (
-            <Anchor id={PROFILE_ANCHORS.cvs}>
-              <YourCvs />
-            </Anchor>
+            <FitScroll fit={fit} label="Your CVs">
+              <Anchor id={PROFILE_ANCHORS.cvs}>
+                <YourCvs />
+              </Anchor>
+            </FitScroll>
           ) : null}
           {tab === "experience" ? (
             <Section
+              fill={fit}
               title="Experience and education"
               description="Your jobs and schools, with their dates, as every CV prints them."
             >
@@ -176,17 +188,20 @@ function OneProfilePage() {
             </Section>
           ) : null}
           {tab === "about" ? (
-            <Anchor id={PROFILE_ANCHORS.about}>
+            <Anchor id={PROFILE_ANCHORS.about} fill={fit}>
               <Section
+                fill={fit}
+                scrolls={false}
                 title={ABOUT_WORDS.title}
                 description={ABOUT_WORDS.intro}
               >
-                <AboutDocument profile={profile} forms={plainForms} />
+                <AboutDocument profile={profile} forms={plainForms} fit={fit} />
               </Section>
             </Anchor>
           ) : null}
           {tab === "contact" ? (
             <Section
+              fill={fit}
               title="Contact and links"
               description="Your name, contact details, links, languages and photo, as every document shows them."
             >
@@ -211,9 +226,20 @@ function OneProfilePage() {
 }
 
 /** Where the fixes of What your profile still needs and the links of the page land, clear of the shell's sticky header. */
-function Anchor({ id, children }: { id: string; children: ReactNode }) {
+function Anchor({
+  id,
+  fill = false,
+  children,
+}: {
+  id: string;
+  fill?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div id={id} className="scroll-mt-24">
+    <div
+      id={id}
+      className={cn("scroll-mt-24", fill && "flex min-h-0 flex-1 flex-col")}
+    >
       {children}
     </div>
   );
