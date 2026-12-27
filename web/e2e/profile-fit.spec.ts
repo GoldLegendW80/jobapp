@@ -91,6 +91,16 @@ function longProfile() {
         none: [],
         gates: [],
       },
+      search: {
+        title_include: terms(["data engineer"]),
+        title_exclude: terms([]),
+        location: terms(["Lyon", "Remote"]),
+        contract_types: ["CDI"],
+        remote_stance: "hybrid",
+        min_fit: 70,
+        days: 30,
+        never_apply: [],
+      },
       answers: {
         work_authorization: [
           {

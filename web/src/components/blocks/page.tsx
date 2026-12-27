@@ -64,48 +64,44 @@ export function PageBody({
         {children}
       </div>
     );
-  if (fill)
-    return (
-      <div className="@container flex min-h-0 flex-1 flex-col">
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_20rem] gap-5 @6xl:grid-cols-[minmax(0,1fr)_24rem]">
-          <div className={cn("flex min-h-0 min-w-0 flex-col gap-5", className)}>
-            {children}
-          </div>
-          <div className="flex min-h-0 min-w-0 flex-col">
-            <FitScroll fit className="flex min-w-0 flex-col gap-4">
-              {lead}
-              {aside ? (
-                <aside className="flex min-w-0 flex-col gap-4">{aside}</aside>
-              ) : null}
-            </FitScroll>
-          </div>
-        </div>
-      </div>
-    );
+  // One tree with or without `fill`: crossing the width keeps the forms of the page mounted.
+  // With `fill`, the lead opens the rail and scrolls with it.
   return (
-    <div className="@container">
-      <div className="grid items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_20rem] @4xl:grid-rows-[auto_1fr] @4xl:gap-y-4 @6xl:grid-cols-[minmax(0,1fr)_24rem]">
-        {lead ? (
+    <div className={cn("@container", fill && "flex min-h-0 flex-1 flex-col")}>
+      <div
+        className={cn(
+          "grid gap-5 @4xl:grid-cols-[minmax(0,1fr)_20rem] @6xl:grid-cols-[minmax(0,1fr)_24rem]",
+          fill
+            ? "min-h-0 flex-1 items-stretch @4xl:grid-rows-[minmax(0,1fr)]"
+            : "items-start @4xl:grid-rows-[auto_1fr] @4xl:gap-y-4",
+        )}
+      >
+        {lead && !fill ? (
           <div className="flex min-w-0 flex-col gap-4 @4xl:col-start-2 @4xl:row-start-1">
             {lead}
           </div>
         ) : null}
         <div
           className={cn(
-            "flex min-w-0 flex-col gap-5 @4xl:col-start-1 @4xl:row-span-2 @4xl:row-start-1",
+            "flex min-w-0 flex-col gap-5 @4xl:col-start-1 @4xl:row-start-1",
+            fill ? "min-h-0" : "@4xl:row-span-2",
             className,
           )}
         >
           {children}
         </div>
-        {aside ? (
+        {aside || (lead && fill) ? (
           <aside
             className={cn(
               "flex min-w-0 flex-col gap-4 @4xl:col-start-2",
-              lead ? "@4xl:row-start-2" : "@4xl:row-start-1",
+              lead && !fill ? "@4xl:row-start-2" : "@4xl:row-start-1",
+              fill && "min-h-0",
             )}
           >
-            {aside}
+            <FitScroll fit={fill} className="flex min-w-0 flex-col gap-4">
+              {fill ? lead : null}
+              {aside}
+            </FitScroll>
           </aside>
         ) : null}
       </div>

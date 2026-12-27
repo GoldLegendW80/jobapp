@@ -61,7 +61,11 @@ export function Section({
           <div className="flex flex-wrap items-center gap-2">{actions}</div>
         ) : null}
       </div>
-      <FitScroll fit={fill} className="flex min-w-0 flex-col gap-2">
+      <FitScroll
+        fit={fill}
+        className="flex min-w-0 flex-col gap-2"
+        plainClassName="flex min-w-0 flex-col gap-2"
+      >
         {children}
       </FitScroll>
     </section>

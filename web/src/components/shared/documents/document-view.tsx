@@ -257,9 +257,8 @@ function LoadedDocument({
 
 /** The main column's parts, in one panel that scrolls when the page fits the screen. */
 function MainColumn({ fit, children }: { fit: boolean; children: ReactNode }) {
-  if (!fit) return <>{children}</>;
   return (
-    <FitScroll fit className="flex flex-col gap-5">
+    <FitScroll fit={fit} className="flex flex-col gap-5">
       {children}
     </FitScroll>
   );
