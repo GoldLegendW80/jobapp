@@ -1097,7 +1097,7 @@ describe("the tops of the list and of an agent's page", () => {
       .getByText(label)
       .closest("[data-slot=key-figure]") as HTMLElement;
 
-  it("counts the agents, the categories, the saved versions and the code changes, and links each category", async () => {
+  it("counts the agents, the categories, the saved versions and the code changes, and lists each category beside the open one", async () => {
     fakeSession(admin);
     fakeAgents(makePage(), undefined, [
       agent("finder_one", "finding", {
@@ -1119,22 +1119,22 @@ describe("the tops of the list and of an agent's page", () => {
     expect(figureIn(region, "Code changed since a save")).toHaveTextContent(
       "Code changed since a save1",
     );
-    const links = within(
+    const names = within(
       screen.getByRole("navigation", { name: "Categories" }),
-    ).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual([
-      "Finding jobs2",
-      "Applying1",
+    ).getAllByRole("button");
+    expect(names.map((name) => name.firstChild?.textContent)).toEqual([
+      "Finding jobs (2)",
+      "Applying (1)",
     ]);
-    for (const link of links) {
-      const target = document.getElementById(
-        (link.getAttribute("href") ?? "").slice(1),
-      );
-      expect(target).not.toBeNull();
-      expect(
-        within(target as HTMLElement).getByRole("heading", { level: 2 }),
-      ).toHaveTextContent(link.textContent.replace(/\d+$/, ""));
-    }
+    // Each name opens its category, the first one open at first.
+    expect(names[0]).toHaveAttribute("aria-current", "true");
+    await userEvent.click(names[1] as HTMLElement);
+    expect(names[1]).toHaveAttribute("aria-current", "true");
+    expect(names[0]).not.toHaveAttribute("aria-current");
+    expect(
+      document.getElementById("agents-applying")?.closest("[data-part]")
+        ?.className,
+    ).not.toContain("sm:hidden");
   });
 
   it("shows how the agent runs now, not the unsaved draft, and puts Save after the editable parts", async () => {

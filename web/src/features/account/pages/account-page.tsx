@@ -22,7 +22,7 @@ const PARTS = [
   {
     id: "assistants",
     label: "Your assistants",
-    description: "The model key your assistants run on.",
+    description: "The key your assistants run on.",
   },
   {
     id: "signing-in",

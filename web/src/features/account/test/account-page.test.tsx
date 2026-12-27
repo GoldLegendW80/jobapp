@@ -113,17 +113,26 @@ describe("account page", () => {
       "Websites you are signed in to",
       "Other keys",
     ]);
-    // The cards sit in three groups: the assistants, signing in, the connected services.
-    for (const [group, first] of [
-      ["Your assistants", "Model access"],
-      ["Signing in", "Profile name"],
-      ["Connected services", "Gmail"],
+    // The cards sit in four parts, named in the list beside them: the assistants, signing in,
+    // the connected services, the other keys; each part's first card is its own.
+    const parts = within(
+      screen.getByRole("navigation", { name: "Account parts" }),
+    ).getAllByRole("button");
+    expect(parts.map((part) => part.firstChild?.textContent)).toEqual([
+      "Your assistants",
+      "Signing in",
+      "Connected services",
+      "Other keys",
+    ]);
+    for (const [part, first] of [
+      ["assistants", "Model access"],
+      ["signing-in", "Profile name"],
+      ["services", "Gmail"],
+      ["keys", "Other keys"],
     ] as const) {
+      const shown = document.querySelector(`[data-part="${part}"]`);
       expect(
-        within(screen.getByRole("group", { name: group })).getAllByRole(
-          "heading",
-          { level: 2 },
-        )[0],
+        within(shown as HTMLElement).getAllByRole("heading", { level: 2 })[0],
       ).toHaveTextContent(first);
     }
     // No LinkedIn switch, search words or session of its own on the page any more.
