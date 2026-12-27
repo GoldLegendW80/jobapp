@@ -310,7 +310,7 @@ export function WorldMap({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
-        className="relative aspect-[1000/520] w-full cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset active:cursor-grabbing"
+        className="relative mx-auto aspect-[1000/520] w-full max-w-[max(24rem,calc((100dvh-30rem)*1000/520))] cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset active:cursor-grabbing"
       >
         <p id={hintId} className="sr-only">
           {`${plural(places.length, "place")} on the map. Plus and minus zoom, arrow keys pan, 0 shows the whole world. Tab moves through the pins.`}

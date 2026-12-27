@@ -32,6 +32,7 @@ function Numbers({ data }: { data: Insights }) {
     <>
       <InsightsFigures funnel={data.funnel} />
       <PageBody
+        fill
         aside={
           <>
             <FirstAnswerSection first={data.first_answer} />
@@ -95,7 +96,7 @@ export function InsightsPage() {
   useTitle(TITLE);
   const query = useInsights();
   return (
-    <Page>
+    <Page fill>
       <PageHeader
         trail={[{ to: "/jobs", label: "Jobs" }]}
         title={TITLE}

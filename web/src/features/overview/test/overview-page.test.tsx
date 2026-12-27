@@ -132,6 +132,24 @@ describe("the Overview", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(4);
   });
 
+  it("reads What needs you and the main column before the scheduled searches and what is under way", async () => {
+    fakeOverview(NOW);
+    renderApp("/overview");
+    const needs = await screen.findByRole("list", { name: "What needs you" });
+    const matches = await region("Best matches");
+    const rail = [
+      await region("Scheduled searches"),
+      await region("Applications under way"),
+    ];
+    const before = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(needs, matches)).toBe(true);
+    for (const one of rail) {
+      expect(before(needs, one)).toBe(true);
+      expect(before(matches, one)).toBe(true);
+    }
+  });
+
   it("gives each key figure today's change and the list it counts", async () => {
     fakeOverview(NOW);
     renderApp("/overview");
