@@ -420,6 +420,8 @@ export async function createLink(
  * before it reaches what is in it.
  */
 export async function openPart(page: Page, name: string) {
+  // Below 640 px every part shows, one under the other, and the list is hidden.
+  if ((page.viewportSize()?.width ?? 1280) < 640) return;
   await page
     .locator("nav[aria-label$=' parts'], nav[aria-label='Categories']")
     .getByRole("button", { name: new RegExp(`^${name}`) })

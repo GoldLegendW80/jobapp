@@ -9,6 +9,7 @@ import {
   cliLink,
   makeShots,
   newContext,
+  openPart,
   setPassword,
   watchErrors,
 } from "./stack";
@@ -116,6 +117,7 @@ const terms = (list: string) =>
 
 async function openSearch() {
   await page.goto("/settings/search");
+  await openPart(page, "Titles and places");
   await expect(page.getByRole("form", { name: "Search" })).toBeVisible();
 }
 

@@ -10,6 +10,7 @@ import {
   clearAttempts,
   cliLink,
   newContext,
+  openPart,
   root,
   setPassword,
   watchErrors,
@@ -180,6 +181,7 @@ test("A's whole path, B refused on each of A's identifiers, and no secret in a l
 
     // 1. A watches; the run asks A to sign in; the lease waits for A.
     await pageA.goto("/account");
+    await openPart(pageA, "Connected services");
     await expect(
       pageA.getByText(
         "You are watching your browser. Choose Use the browser myself to type and click in it: the assistant waits.",

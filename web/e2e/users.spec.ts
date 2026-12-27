@@ -145,8 +145,13 @@ test("the admin invites a friend, who accepts in another browser", async () => {
 
 test("the admin sees every account above the invites", async () => {
   await admin.reload();
-  const headings = admin.getByRole("heading", { level: 2 });
-  await expect(headings).toHaveText(["Accounts", "Invites"]);
+  const parts = admin
+    .getByRole("navigation", { name: "Users parts" })
+    .getByRole("button");
+  await expect(parts).toHaveText([/^Accounts/, /^Invitation links/]);
+  await expect(admin.getByRole("heading", { level: 2 })).toHaveText([
+    "Accounts",
+  ]);
 
   const own = userRow(admin, ADMIN);
   await expect(own).toContainText("You");

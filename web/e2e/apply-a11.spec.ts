@@ -172,6 +172,7 @@ test("the person adds a cap of 1 for the company on the Applications page", asyn
     page.getByRole("radio", { name: "Full auto" }),
   ).not.toBeChecked();
 
+  await openPart(page, "Company caps");
   await page.getByRole("button", { name: "Add a cap" }).click();
   const form = page.getByRole("form", { name: "New cap" });
   await expect(form.getByLabel("Company")).toBeFocused();

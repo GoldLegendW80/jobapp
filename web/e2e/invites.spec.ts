@@ -10,6 +10,7 @@ import {
   makeShots,
   menuButton,
   newContext,
+  openPart,
   rowFor,
   setPassword,
   signIn,
@@ -100,6 +101,7 @@ test("the admin from the CLI signs in and opens the admin area", async () => {
   await expect(
     admin.getByRole("tab", { name: "Admin", selected: true }),
   ).toBeVisible();
+  await openPart(admin, "Invitation links");
   await expect(
     admin.getByRole("heading", { name: "Invites", level: 2 }),
   ).toBeVisible();
@@ -187,6 +189,7 @@ test("the friend opens a copied invite in another browser and lands signed in as
 
 test("the admin sees the invite as used, and cannot invite an existing account", async () => {
   await admin.reload();
+  await openPart(admin, "Invitation links");
   const row = rowFor(admin, FRIEND);
   await expect(row).toContainText("Used");
   await expect(row.getByRole("button")).toHaveCount(0);
@@ -231,6 +234,7 @@ test("a reset link from the admin area sets the friend's new password", async ()
   await expect(menuButton(friend, FRIEND_NAME)).toBeVisible();
 
   await admin.reload();
+  await openPart(admin, "Invitation links");
   await expect(rowFor(admin, FRIEND)).toContainText("Used");
   expect(adminErrors).toEqual([]);
 });

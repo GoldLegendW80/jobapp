@@ -9,6 +9,7 @@ import {
   cliLink,
   makeShots,
   newContext,
+  openPart,
   setPassword,
   signIn,
   watchErrors,
@@ -335,6 +336,7 @@ test("a new account gets a profile through the CLI and sees every section", asyn
   // Searches run the job websites ticked in Find jobs (owner, 2026-10-28): Settings, Search
   // shows no company boards.
   await visit(page, "search");
+  await openPart(page, "Where the search runs");
   await expect(
     page.getByText("Searches run the job websites ticked in Find jobs."),
   ).toBeVisible();
