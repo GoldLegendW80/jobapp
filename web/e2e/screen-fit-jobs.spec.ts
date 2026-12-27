@@ -119,6 +119,49 @@ for (const size of SIZES) {
   });
 }
 
+/**
+ * The Map under the reminder to finish setting up, the block real data adds above it (#1052): the
+ * map, the places and the pin legend take the height left, so the legend ends inside the panel.
+ */
+for (const size of SIZES) {
+  test(`the map fits under the setup reminder at ${String(size.width)} by ${String(size.height)}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.goto(
+      "/iframe.html?id=pages-jobs-map--see-the-map-under-the-setup-reminder&viewMode=story",
+    );
+    await expect(
+      page.getByRole("heading", { name: "Finish setting up" }),
+    ).toBeVisible();
+    await expect(page.getByText(/postings? placed/).first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const fit = await measure(page);
+    expect(fit, "the shell's white panel is on the page").not.toBeNull();
+    expect(fit!.overflow, "the map scrolls the panel").toBeLessThanOrEqual(2);
+    const boxes = await page.evaluate(() => {
+      const bottom = (selector: string) =>
+        document.querySelector(selector)?.getBoundingClientRect().bottom ?? -1;
+      const map = document.querySelector(
+        '[role="group"][aria-label="World map"]',
+      );
+      return {
+        panel: bottom("[data-scroll-panel]"),
+        legend: bottom('ul[aria-label^="Pin colours"]'),
+        map: map?.getBoundingClientRect().height ?? -1,
+      };
+    });
+    expect(boxes.legend, "the pin legend is on the page").toBeGreaterThan(0);
+    expect(
+      boxes.legend,
+      "the pin legend ends inside the panel",
+    ).toBeLessThanOrEqual(boxes.panel);
+    expect(boxes.map, "the map is not squeezed flat").toBeGreaterThanOrEqual(
+      100,
+    );
+  });
+}
+
 /** Below the measured sizes the panel may scroll, but no column is squeezed out of sight. */
 const SHORT_SIZES = [
   { width: 844, height: 390 },

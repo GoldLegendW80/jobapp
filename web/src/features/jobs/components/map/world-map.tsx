@@ -110,10 +110,13 @@ export function WorldMap({
   places,
   selected,
   onSelect,
+  fill = false,
 }: {
   places: readonly Place[];
   selected: string | null;
   onSelect: (name: string | null) => void;
+  /** Fills the height its parent gives it, instead of a size capped from the window's height. */
+  fill?: boolean;
 }) {
   const world = useWorld();
   const land = useMemo(() => (world ? landPath(world) : ""), [world]);
@@ -235,7 +238,10 @@ export function WorldMap({
   return (
     <section
       aria-labelledby={`${hintId}-title`}
-      className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground"
+      className={cn(
+        "flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground",
+        fill && "min-h-0",
+      )}
     >
       <h2 id={`${hintId}-title`} className="sr-only">
         World map
@@ -299,120 +305,132 @@ export function WorldMap({
       </div>
 
       <div
-        ref={frame}
-        tabIndex={0}
-        role="group"
-        aria-label="World map"
-        aria-describedby={hintId}
-        data-zoom={zoom.toFixed(2)}
-        onKeyDown={onKeyDown}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerEnd}
-        onPointerCancel={onPointerEnd}
-        className="relative mx-auto aspect-[1000/520] w-full max-w-[max(24rem,calc((100dvh-30rem)*1000/520))] cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset active:cursor-grabbing"
+        className={cn(
+          fill &&
+            "flex min-h-0 flex-1 flex-col justify-center [container-type:size]",
+        )}
       >
-        <p id={hintId} className="sr-only">
-          {`${plural(places.length, "place")} on the map. Plus and minus zoom, arrow keys pan, 0 shows the whole world. Tab moves through the pins.`}
-        </p>
-        <svg
-          aria-hidden="true"
-          viewBox={view.map((v) => v.toFixed(2)).join(" ")}
-          className="absolute inset-0 size-full"
-          data-testid="world-svg"
+        <div
+          ref={frame}
+          tabIndex={0}
+          role="group"
+          aria-label="World map"
+          aria-describedby={hintId}
+          data-zoom={zoom.toFixed(2)}
+          onKeyDown={onKeyDown}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerEnd}
+          onPointerCancel={onPointerEnd}
+          className={cn(
+            "relative mx-auto aspect-[1000/520] cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset active:cursor-grabbing",
+            fill
+              ? "w-[min(100cqw,calc(100cqh*1000/520))]"
+              : "w-full max-w-[max(24rem,calc((100dvh-30rem)*1000/520))]",
+          )}
         >
-          <path d={SPHERE} className="fill-muted/60" />
-          <path
-            d={GRATICULE}
-            className="fill-none stroke-border"
-            strokeWidth={0.6}
-            vectorEffect="non-scaling-stroke"
-          />
-          <path
-            d={land}
-            fillRule="evenodd"
-            className="fill-foreground/10 stroke-foreground/20"
-            strokeWidth={0.7}
-            vectorEffect="non-scaling-stroke"
-            data-testid="land"
-          />
-        </svg>
+          <p id={hintId} className="sr-only">
+            {`${plural(places.length, "place")} on the map. Plus and minus zoom, arrow keys pan, 0 shows the whole world. Tab moves through the pins.`}
+          </p>
+          <svg
+            aria-hidden="true"
+            viewBox={view.map((v) => v.toFixed(2)).join(" ")}
+            className="absolute inset-0 size-full"
+            data-testid="world-svg"
+          >
+            <path d={SPHERE} className="fill-muted/60" />
+            <path
+              d={GRATICULE}
+              className="fill-none stroke-border"
+              strokeWidth={0.6}
+              vectorEffect="non-scaling-stroke"
+            />
+            <path
+              d={land}
+              fillRule="evenodd"
+              className="fill-foreground/10 stroke-foreground/20"
+              strokeWidth={0.7}
+              vectorEffect="non-scaling-stroke"
+              data-testid="land"
+            />
+          </svg>
 
-        {visible.map((pin) => {
-          const isSelected = selected === pin.name;
-          return (
-            <Tooltip key={pin.name} disableHoverableContent>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label={`${pin.name}: ${describePlace(pin.place)}`}
-                  aria-pressed={isSelected}
-                  data-place={pin.name}
-                  data-status={pin.status ?? undefined}
-                  onClick={() => {
-                    onSelect(isSelected ? null : pin.name);
-                  }}
-                  style={{
-                    left: `${pin.fx * 100}%`,
-                    top: `${pin.fy * 100}%`,
-                    // The dot plus 3 px: wider targets would hide crowded neighbours (the
-                    // places list is the full-size alternative). Smaller pins come later, on top.
-                    width: `${pin.r * 2 + 6}px`,
-                    height: `${pin.r * 2 + 6}px`,
-                    zIndex: isSelected ? 3 : 2,
-                  }}
-                  className="group absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full p-0 transition-none hover:bg-transparent focus-visible:ring-ring dark:hover:bg-transparent"
-                >
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      width: `${pin.r * 2}px`,
-                      height: `${pin.r * 2}px`,
+          {visible.map((pin) => {
+            const isSelected = selected === pin.name;
+            return (
+              <Tooltip key={pin.name} disableHoverableContent>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={`${pin.name}: ${describePlace(pin.place)}`}
+                    aria-pressed={isSelected}
+                    data-place={pin.name}
+                    data-status={pin.status ?? undefined}
+                    onClick={() => {
+                      onSelect(isSelected ? null : pin.name);
                     }}
-                    className={cn(
-                      "block rounded-full opacity-90 ring-2 ring-card transition-[filter] group-hover:brightness-90",
-                      pin.status
-                        ? STATUS_FILL[pin.status]
-                        : "bg-muted-foreground",
-                      isSelected && "opacity-100 ring-foreground",
-                    )}
-                  />
-                </Button>
-              </TooltipTrigger>
-              {/* Above the pin, or below it near the top edge. */}
-              <TooltipContent
-                side={pin.fy < 0.3 ? "bottom" : "top"}
-                sideOffset={4}
-                className="max-w-56 motion-reduce:animate-none!"
-              >
-                <span className="block font-medium">{pin.name}</span>
-                <span className="block text-background/80">
-                  {describePlace(pin.place)}
-                </span>
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
+                    style={{
+                      left: `${pin.fx * 100}%`,
+                      top: `${pin.fy * 100}%`,
+                      // The dot plus 3 px: wider targets would hide crowded neighbours (the
+                      // places list is the full-size alternative). Smaller pins come later, on top.
+                      width: `${pin.r * 2 + 6}px`,
+                      height: `${pin.r * 2 + 6}px`,
+                      zIndex: isSelected ? 3 : 2,
+                    }}
+                    className="group absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full p-0 transition-none hover:bg-transparent focus-visible:ring-ring dark:hover:bg-transparent"
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: `${pin.r * 2}px`,
+                        height: `${pin.r * 2}px`,
+                      }}
+                      className={cn(
+                        "block rounded-full opacity-90 ring-2 ring-card transition-[filter] group-hover:brightness-90",
+                        pin.status
+                          ? STATUS_FILL[pin.status]
+                          : "bg-muted-foreground",
+                        isSelected && "opacity-100 ring-foreground",
+                      )}
+                    />
+                  </Button>
+                </TooltipTrigger>
+                {/* Above the pin, or below it near the top edge. */}
+                <TooltipContent
+                  side={pin.fy < 0.3 ? "bottom" : "top"}
+                  sideOffset={4}
+                  className="max-w-56 motion-reduce:animate-none!"
+                >
+                  <span className="block font-medium">{pin.name}</span>
+                  <span className="block text-background/80">
+                    {describePlace(pin.place)}
+                  </span>
+                </TooltipContent>
+              </Tooltip>
+            );
+          })}
 
-        {visible.map((pin) => {
-          const side = labels.get(pin.name);
-          if (!side) return null;
-          return (
-            <span
-              key={`label-${pin.name}`}
-              aria-hidden="true"
-              style={{
-                left: `${pin.fx * 100}%`,
-                top: `${pin.fy * 100}%`,
-                transform: `translate(${side > 0 ? `${pin.r + 3}px` : `calc(-100% - ${pin.r + 3}px)`}, -50%)`,
-              }}
-              className="pointer-events-none absolute z-[1] hidden text-[11px] font-medium whitespace-nowrap text-foreground/80 [text-shadow:0_0_3px_var(--card),0_0_3px_var(--card)] sm:block"
-            >
-              {pin.name}
-            </span>
-          );
-        })}
+          {visible.map((pin) => {
+            const side = labels.get(pin.name);
+            if (!side) return null;
+            return (
+              <span
+                key={`label-${pin.name}`}
+                aria-hidden="true"
+                style={{
+                  left: `${pin.fx * 100}%`,
+                  top: `${pin.fy * 100}%`,
+                  transform: `translate(${side > 0 ? `${pin.r + 3}px` : `calc(-100% - ${pin.r + 3}px)`}, -50%)`,
+                }}
+                className="pointer-events-none absolute z-[1] hidden text-[11px] font-medium whitespace-nowrap text-foreground/80 [text-shadow:0_0_3px_var(--card),0_0_3px_var(--card)] sm:block"
+              >
+                {pin.name}
+              </span>
+            );
+          })}
+        </div>
       </div>
 
       {legend.length ? (

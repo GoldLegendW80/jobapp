@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import { userEvent, within } from "storybook/test";
 
 import { AppAt } from "@/design-system/app-at";
+import { filledBefore } from "@/design-system/fixtures/onboarding";
 import { fakePlaces } from "@/design-system/fixtures/places";
 import {
   LONG_TITLE_POSTING,
@@ -11,6 +12,7 @@ import {
 import { POSTINGS } from "@/design-system/fixtures/postings";
 import { member, fakeSession } from "@/test/auth";
 import { fakeJobsApi } from "@/test/jobs";
+import { server } from "@/test/server";
 
 const meta = {
   title: "Pages/Jobs/Map",
@@ -41,6 +43,18 @@ function postings(rows = POSTINGS) {
 export const SeeWhereThePostingsAre: Story = {
   beforeEach: () => {
     postings();
+  },
+};
+
+/** As a job seeker whose profile came before the setup steps, I want the whole map under the reminder to finish setting up, so that I see where the postings are without scrolling. */
+export const SeeTheMapUnderTheSetupReminder: Story = {
+  beforeEach: () => {
+    postings();
+    server.use(
+      http.get("*/api/opportunities/onboarding", () =>
+        HttpResponse.json(filledBefore),
+      ),
+    );
   },
 };
 
