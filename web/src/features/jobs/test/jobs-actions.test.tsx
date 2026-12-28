@@ -365,12 +365,12 @@ describe("bulk actions", () => {
     ).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
     for (const box of rowBoxes()) expect(box).not.toBeChecked();
-    for (const row of [list[0]!, list[2]!]) {
-      expect(
-        await screen.findByRole("link", {
-          name: `Applying: the application to ${row.title} at ${row.company}`,
-        }),
-      ).toBeVisible();
+    // A row under way says where it stands: the card itself opens the posting.
+    for (const index of [0, 2]) {
+      const row = screen
+        .getAllByRole("listitem")
+        .find((item) => item.getAttribute("data-index") === String(index))!;
+      expect(await within(row).findByText("Applying")).toBeVisible();
     }
     expect(
       screen.getByRole("button", {
