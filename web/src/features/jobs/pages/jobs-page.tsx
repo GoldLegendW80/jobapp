@@ -19,11 +19,21 @@ import {
 } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BulkBar } from "@/components/shared/jobs/jobs-actions/bulk-bar";
-import { FiltersToolbar } from "@/components/shared/jobs/filters/filters-toolbar";
+import {
+  FiltersStatuses,
+  FiltersToolbar,
+} from "@/components/shared/jobs/filters/filters-toolbar";
 import { JobsFrame } from "@/components/shared/jobs/jobs-frame";
 import { JobPosting } from "@/components/shared/jobs/posting/job-posting";
-import { useIsPhone, useMediaQuery } from "@/hooks/use-media-query";
+import { TALL } from "@/components/blocks/fit-area";
+import {
+  useFitsScreen,
+  useIsPhone,
+  useMediaQuery,
+} from "@/hooks/use-media-query";
+import { usePanelScrollsFirst } from "@/hooks/use-scroll-panel";
 import { useTitle } from "@/hooks/use-title";
+import { cn } from "@/lib/utils";
 import { WORDING } from "@/lib/wording";
 
 import { listQuery } from "../api/jobs-api";
@@ -49,16 +59,18 @@ import { useSelection } from "../hooks/use-selection";
 /** Below Tailwind's `lg` (1024px): the list alone, without the detail pane. */
 const NARROW_QUERY = "(max-width: 1023px)";
 
-/** The panes take what the panel leaves under the toolbar, 16rem at least, 11rem on a window that
- * fits the screen, as the map (so a setup reminder and a search in progress above them fit 1280 by
- * 720); the group is laid over the box so its content never stretches the box. */
-const PANES = "relative min-h-64 flex-1 fit:min-h-44";
+/** The panes take what the panel leaves under the toolbar, 16rem at least; on a window that fits
+ * the screen they are TALL, the panel's whole room. The group is laid over the box so its content
+ * never stretches the box. */
+const PANES = cn("relative min-h-64 flex-1", TALL);
 
 /**
  * /jobs, the home page, the List view of Jobs: a toolbar (search, status toggles with their
  * counts, and the other filters in a sheet, all in the URL) and the postings, loaded page by page
  * as they scroll. From 1024px the list and the selected posting sit side by side in resizable
- * panes, each scrolling on its own, the selection in the URL (`job`, the first posting when none); below, the list
+ * panes, each scrolling on its own, the selection in the URL (`job`, the first posting when none);
+ * on a window that fits the screen the panes are as tall as the panel, which scrolls the compact
+ * top out of view (owner, 2026-12-28); below, the list
  * alone, a tap opening the posting's page. Postings can be ticked (Shift for a range, the box on
  * top for the whole view) for the bulk bar; the header finds jobs on the person's list of places
  * (live progress, then a summary), adds a posting by hand, and its menu holds the automatic
@@ -118,19 +130,29 @@ export function JobsPage() {
       actions={
         <HeaderActions finder={finder} selected={selection.ids} empty={empty} />
       }
+      toolbar={
+        empty ? undefined : (
+          <FiltersToolbar
+            filters={filters}
+            onChange={setFilters}
+            summary={first}
+          />
+        )
+      }
+      statuses={
+        empty ? undefined : (
+          <FiltersStatuses
+            filters={filters}
+            onChange={setFilters}
+            summary={first}
+            unavailable={list.isError && !first}
+          />
+        )
+      }
     >
       <SweepProgress runner={sweep} />
 
-      {empty ? (
-        <NoPostingsYet finder={finder} />
-      ) : (
-        <FiltersToolbar
-          filters={filters}
-          onChange={setFilters}
-          summary={first}
-          unavailable={list.isError && !first}
-        />
-      )}
+      {empty ? <NoPostingsYet finder={finder} /> : null}
 
       {empty ? null : (
         <div
@@ -252,9 +274,11 @@ function Panes({
   const measure = useCallback((element: HTMLDivElement | null) => {
     if (element && element.getBoundingClientRect().width > 0) setLaidOut(true);
   }, []);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  usePanelScrollsFirst(box, useFitsScreen());
   // The group sizes itself to its box (an inline 100%): the box takes the height the panel leaves.
   return wide ? (
-    <div className={PANES}>
+    <div ref={setBox} data-tall="" className={PANES}>
       <ResizablePanelGroup
         className="absolute inset-0"
         orientation="horizontal"

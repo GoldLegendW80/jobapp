@@ -12,7 +12,9 @@ import { belowFooter } from "./screen-fit-helpers";
  * wizard, the pages before sign in) nor the window can scroll more than 2 px, and in the shell no
  * box of the page ends more than 2 px below the top of its footer. A route added
  * without a story here fails the first test. A route that only leads to another (`to`) is
- * covered by the story of the route it opens.
+ * covered by the story of the route it opens. The exception (owner, 2026-12-28, #1056): on the
+ * routes of TALL the panel scrolls by the height of the top above the tall part and no more, and
+ * scrolled to its end, the tall part fills it from its top down to the footer.
  */
 const SIZES = [
   { width: 1280, height: 720 },
@@ -137,6 +139,9 @@ const ROUTES: Record<string, Cover> = {
   "*": { stories: ["pages-not-found--open-an-unknown-address"] },
 };
 
+/** The routes whose important part is TALL (fit-area.tsx), marked `data-tall`. */
+const TALL = new Set(["/jobs", "/applications"]);
+
 /** The paths of routes.tsx, absolute: a child path without its slash sits under "/". */
 function routePaths(): string[] {
   const file = path.resolve(
@@ -185,6 +190,29 @@ async function overflow(page: Page) {
   });
 }
 
+/**
+ * The tall part: `rest`, how far below the top of the panel's content it starts (the top's height,
+ * what the panel may scroll); `top`, where it shows now below the panel's top; `toFooter`, how far
+ * above the footer it ends, in px.
+ */
+async function tallPart(page: Page) {
+  const box = await page.evaluate(() => {
+    const panel = document.querySelector("[data-scroll-panel]");
+    const footer = document.querySelector("[data-scroll-panel] footer");
+    const tall = document.querySelector("[data-scroll-panel] [data-tall]");
+    if (!panel || !footer || !tall) return null;
+    const part = tall.getBoundingClientRect();
+    const top = part.top - panel.getBoundingClientRect().top;
+    return {
+      rest: Math.round(top + panel.scrollTop),
+      top: Math.round(top),
+      toFooter: Math.round(footer.getBoundingClientRect().top - part.bottom),
+    };
+  });
+  expect(box, "the tall part is on the page").not.toBeNull();
+  return box!;
+}
+
 for (const size of SIZES) {
   const at = `${String(size.width)} by ${String(size.height)}`;
   test.describe(at, () => {
@@ -205,10 +233,11 @@ for (const size of SIZES) {
             scroll.panel,
             `${route} (${story}) has its frame's white panel`,
           ).not.toBeNull();
+          const allowed = TALL.has(route) ? await tallPart(page) : null;
           expect(
             scroll.panel,
             `${route} (${story}) scrolls the content area by ${String(scroll.panel)} px at ${at}`,
-          ).toBeLessThanOrEqual(2);
+          ).toBeLessThanOrEqual((allowed?.rest ?? 0) + 2);
           expect(
             scroll.window,
             `${route} (${story}) scrolls the window by ${String(scroll.window)} px at ${at}`,
@@ -219,6 +248,22 @@ for (const size of SIZES) {
               under,
               `${route} (${story}) runs ${String(under)} px under the shell's footer at ${at}`,
             ).toBeLessThanOrEqual(2);
+          if (!allowed) return;
+          await page.evaluate(() => {
+            const panel = document.querySelector("[data-scroll-panel]")!;
+            panel.scrollTop = panel.scrollHeight;
+          });
+          const end = await tallPart(page);
+          expect(
+            Math.abs(end.top),
+            `${route} (${story}): the tall part starts at the panel's top once scrolled, at ${at}`,
+          ).toBeLessThanOrEqual(2);
+          // Down to the footer, less main's bottom padding (1.5rem).
+          expect(
+            end.toFooter,
+            `${route} (${story}): the tall part reaches down to the footer, at ${at}`,
+          ).toBeLessThanOrEqual(26);
+          expect(end.toFooter).toBeGreaterThanOrEqual(-2);
         });
       }
     }

@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 
-import { FiltersToolbar } from "@/components/shared/jobs/filters/filters-toolbar";
+import {
+  FiltersStatuses,
+  FiltersToolbar,
+} from "@/components/shared/jobs/filters/filters-toolbar";
 import {
   fakeFacets,
   FILTERS_SUMMARY,
@@ -29,7 +32,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The toolbar of both Jobs views, List and Map: the search box, Filters and its panel, the status toggles with their counts, and the active filters as chips.",
+          "The toolbar of both Jobs views, List and Map: the search box, Filters and its panel on the row of the views' tabs, then the status toggles with their counts and the active filters as chips on the row under it (FiltersStatuses).",
       },
       story: { inline: false, height: "640px" },
     },
@@ -39,7 +42,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The toolbar over `initial`; the counts answered, loading, or unavailable. */
+/** The toolbar and the statuses row under it, over `initial`; the counts answered, loading, or unavailable. */
 function Toolbar({
   initial = EMPTY_FILTERS,
   counts = "answered",
@@ -47,14 +50,18 @@ function Toolbar({
   initial?: JobFilters;
   counts?: "answered" | "loading" | "unavailable";
 }) {
+  const summary = counts === "answered" ? FILTERS_SUMMARY : undefined;
   return (
     <WithFilters initial={initial}>
       {(props) => (
-        <FiltersToolbar
-          {...props}
-          summary={counts === "answered" ? FILTERS_SUMMARY : undefined}
-          unavailable={counts === "unavailable"}
-        />
+        <div className="flex flex-col gap-2">
+          <FiltersToolbar {...props} summary={summary} />
+          <FiltersStatuses
+            {...props}
+            summary={summary}
+            unavailable={counts === "unavailable"}
+          />
+        </div>
       )}
     </WithFilters>
   );
