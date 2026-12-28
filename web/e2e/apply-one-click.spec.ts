@@ -194,8 +194,11 @@ async function sentByTheAgent(
   notice = ANSWER,
   mode = "direct",
 ) {
+  // Review first's page says its own sentence once the gate's click has sent it.
+  const said =
+    mode === "direct" ? /^Sent\./ : /^Applied\. The form was submitted\./;
   await expect(
-    section.getByRole("status").filter({ hasText: /^Sent\./ }),
+    section.getByRole("status").filter({ hasText: said }),
   ).toBeVisible({ timeout: FILL_MS + SEND_MS });
   expect(await latest(who, job)).toMatchObject({ state: "submitted", mode });
   await expect(
