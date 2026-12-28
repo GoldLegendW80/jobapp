@@ -33,7 +33,7 @@ export function FullAutoSummary({ on, about }: { on: boolean; about: string }) {
         data-slot="key-figure"
         className="flex min-w-0 flex-[1_1_32rem] flex-col gap-1 rounded-xl border bg-card px-3 py-1.5 text-sm text-card-foreground"
       >
-        <div className="flex flex-wrap items-baseline gap-x-3">
+        <div className="flex flex-wrap items-baseline gap-x-2">
           <span id={id} className="text-muted-foreground">
             Full auto today
           </span>
@@ -46,8 +46,11 @@ export function FullAutoSummary({ on, about }: { on: boolean; about: string }) {
           </StatusPill>
           <span>{line ? `${line}.` : "Nothing yet today."}</span>
           {on || reasons.length > 0 ? (
-            <CollapsibleTrigger className="group ml-auto flex items-center gap-1 self-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
-              Details
+            <CollapsibleTrigger
+              aria-label="Details"
+              title="Details"
+              className="group ml-auto flex size-6 items-center justify-center self-center rounded-md text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
               <ChevronDown
                 aria-hidden="true"
                 className="size-4 transition-transform group-data-[state=open]:rotate-180"
