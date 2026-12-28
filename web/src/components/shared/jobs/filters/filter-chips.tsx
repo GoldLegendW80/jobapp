@@ -14,7 +14,8 @@ import { searchNameOf } from "@/features/jobs/helpers/saved-searches";
 
 /** One chip per active filter, so the view is readable at a glance and each part removable. A
  * search filter names its search, read only while one is set. `row`: from `sm` up, on one line
- * that takes the width its row leaves and scrolls sideways (the Jobs toolbar). */
+ * that takes the width its row leaves, the chips scrolling sideways and Clear filters kept in view
+ * at its end (the Jobs toolbar). */
 export function FilterChips({
   filters,
   onChange,
@@ -27,13 +28,16 @@ export function FilterChips({
     <div
       className={cn(
         "flex flex-wrap items-center gap-2",
-        row &&
-          "w-full sm:w-auto sm:min-w-0 sm:flex-1 sm:flex-nowrap sm:overflow-x-auto sm:py-1 sm:[scrollbar-width:thin]",
+        row && "w-full sm:w-auto sm:min-w-0 sm:flex-1 sm:flex-nowrap",
       )}
     >
       <ul
         aria-label="Active filters"
-        className={cn("flex min-w-0 flex-wrap gap-2", row && "sm:flex-nowrap")}
+        className={cn(
+          "flex min-w-0 flex-wrap gap-2",
+          row &&
+            "sm:flex-nowrap sm:overflow-x-auto sm:py-1 sm:[scrollbar-width:thin]",
+        )}
       >
         {activeFilterChips(filters, nameOf).map((chip) => (
           <li

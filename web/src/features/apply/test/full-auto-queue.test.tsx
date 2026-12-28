@@ -329,6 +329,8 @@ describe("Full auto in the review queue", () => {
     expect(today).toHaveTextContent(
       "2 submitted, 1 being sent, 7 sent to you for review.",
     );
+    // Full auto is on, said with Details closed.
+    expect(within(today).getByText("On", { exact: true })).toBeVisible();
     // The reasons are folded in the compact row of figures, a click away.
     expect(
       within(today).queryByRole("list", { name: "Why they were sent to you" }),
@@ -363,6 +365,26 @@ describe("Full auto in the review queue", () => {
       screen.queryByText(/Nothing is sent until you approve it/),
     ).toBeNull();
     expect(document.body.textContent).not.toMatch(SEPARATOR);
+  });
+
+  it("says Full auto is off when it was turned off after sending some today", async () => {
+    const api = fakeQueue([]);
+    api.summary = {
+      since: "2026-10-14T00:00:00Z",
+      submitted: 2,
+      held: 0,
+      sent_to_review: [],
+    };
+    renderApp(PATH);
+    const today = await screen.findByRole("region", {
+      name: "Full auto today",
+    });
+    expect(today).toHaveTextContent("2 submitted");
+    expect(within(today).getByText("Off", { exact: true })).toBeVisible();
+    expect(within(today).queryByText("On", { exact: true })).toBeNull();
+    expect(
+      screen.queryByText(/In Full auto your Like is your approval/),
+    ).toBeNull();
   });
 
   it("shows no summary in Review first when nothing happened today", async () => {

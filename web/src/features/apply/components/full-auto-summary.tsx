@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useId } from "react";
 
+import { StatusPill } from "@/components/blocks/status-pill";
 import {
   Collapsible,
   CollapsibleContent,
@@ -14,8 +15,8 @@ import { reasonLine } from "../helpers/queue-state";
 /**
  * Full auto's day so far (tasks/apply/todo.md, A13b): submitted, held, and sent to the person for
  * review with each reason's sentence. Shown while Full auto is on, or once anything happened
- * today, as one line in the row of key figures; Details unfolds `about` (what Full auto does,
- * while it is on) and the reasons.
+ * today, as one line in the row of key figures that says whether Full auto is on; Details unfolds
+ * `about` (what Full auto does, while it is on) and the reasons.
  */
 export function FullAutoSummary({ on, about }: { on: boolean; about: string }) {
   const id = useId();
@@ -36,6 +37,13 @@ export function FullAutoSummary({ on, about }: { on: boolean; about: string }) {
           <span id={id} className="text-muted-foreground">
             Full auto today
           </span>
+          {/* Whether a Like is an approval now, at a glance: the sentence that says it is folded. */}
+          <StatusPill
+            tone={on ? "success" : "neutral"}
+            className="self-center px-2 py-0"
+          >
+            {on ? "On" : "Off"}
+          </StatusPill>
           <span>{line ? `${line}.` : "Nothing yet today."}</span>
           {on || reasons.length > 0 ? (
             <CollapsibleTrigger className="group ml-auto flex items-center gap-1 self-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">

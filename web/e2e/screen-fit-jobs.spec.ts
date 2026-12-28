@@ -424,6 +424,9 @@ for (const size of [
         await expect(
           page.getByRole("list", { name: "Active filters" }),
         ).toBeInViewport();
+        await expect(
+          page.getByRole("button", { name: "Clear filters" }),
+        ).toBeInViewport({ ratio: 1 });
         return;
       }
       if (shots && size.width === 1512)
