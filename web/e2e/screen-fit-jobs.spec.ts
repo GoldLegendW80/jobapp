@@ -355,10 +355,11 @@ for (const size of [
   { width: 1280, height: 720 },
   { width: 1512, height: 778 },
 ])
-  for (const { story, long } of [
-    { story: "pages-jobs-jobs--browse-postings", long: true },
-    { story: "pages-jobs-jobs--pick-a-status", long: false },
-    { story: "pages-jobs-jobs--filter-the-postings", long: false },
+  for (const { story, long, sheet } of [
+    { story: "pages-jobs-jobs--browse-postings", long: true, sheet: false },
+    { story: "pages-jobs-jobs--pick-a-status", long: false, sheet: false },
+    // Its story opens the Filters sheet: closed here, the three filters stay as chips.
+    { story: "pages-jobs-jobs--filter-the-postings", long: false, sheet: true },
   ])
     test(`the List's panes take the panel's height under a compact top at ${String(size.width)} by ${String(size.height)} (${story})`, async ({
       page,
@@ -366,6 +367,13 @@ for (const size of [
       await page.setViewportSize(size);
       await page.goto(`/iframe.html?id=${story}&viewMode=story`);
       await expect(page.getByText(/Open full page/).first()).toBeVisible();
+      if (sheet) {
+        await expect(
+          page.getByRole("dialog", { name: "Filters" }),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      }
       await page.evaluate(() => document.fonts.ready);
       await page.locator("[data-scroll-panel]").evaluate((panel) => {
         panel.scrollTop = 0;
