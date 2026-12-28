@@ -138,11 +138,15 @@ Owner, 2026-12-26: on a window of 1280 by 640 or more (the `fit:` variant of `in
 `useFitsScreen`, kept equal) the white panel of the frame does not scroll, nor the window. The
 page takes the height the panel leaves (`Page fill`, `PageTabs fill`), its header, tabs and
 actions stay in view, and only its long parts scroll, each in its own block. The panel keeps
-`overflow-y-auto` only as a fallback for data longer than the stories, so nothing is cut;
-`e2e/screen-fit-routes.spec.ts` keeps it unused. Below that size the page flows and the panel scrolls it; a phone scrolls the window. Every block
+`overflow-y-auto` only as a fallback for data longer than the stories, so nothing is cut:
+a fill page never shrinks below the floors of its blocks, so what does not fit makes the panel
+scroll instead of running under the shell's footer. `e2e/screen-fit-routes.spec.ts` keeps it
+unused. What stands above a page's panes (the reminder to finish setting up, a search in
+progress) is one row on that size. Below that size the page flows and the panel scrolls it; a phone scrolls the window. Every block
 switches at that one size, and every named scrolling region is a tab stop only while it
 overflows (`useOverflows`); a `FitPanel` with no name is never one. `e2e/screen-fit-routes.spec.ts` opens a story of every route of `routes.tsx` at
-1280 by 720 and 1512 by 778 and fails when the panel or the window could scroll; a new route
+1280 by 720 and 1512 by 778 and fails when the panel or the window could scroll, or when a box
+of the page ends below the top of the shell's footer; a new route
 needs its story there. Storybook: Foundations, Page layout.
 
 | Block                | Use it for                                                                                                                                |

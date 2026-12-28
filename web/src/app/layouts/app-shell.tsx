@@ -82,6 +82,7 @@ export function AppShell() {
           {phone ? <BottomNav /> : null}
           <RunEndToasts />
           <AskToasts />
+          {/* Never min-h-0: a page taller than its room scrolls the panel instead of running under the footer. */}
           <main
             id="main"
             tabIndex={-1}
