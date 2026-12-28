@@ -3744,6 +3744,7 @@ class RuntimeApplier:
         from app.agents import runner  # the SDK: the worker's image only
         from app.apply import run
         from app.apply.agents import _release
+        from app.browser import finder_tools  # noqa: F401  (B20's set: a fresh worker has none)
 
         context = self.context()
         key = secrets.token_hex(16)
