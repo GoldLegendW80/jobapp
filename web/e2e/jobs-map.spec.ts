@@ -176,7 +176,8 @@ test("the map of synthetic postings: pins from the api, tooltip, panel, detail a
   );
   await shots(page, "map");
 
-  await pin(page, "Paris").click();
+  // London, smaller, is drawn over Paris's centre: Enter selects a pin as a click does.
+  await pin(page, "Paris").press("Enter");
   const panel = page.getByRole("complementary", { name: "Paris" });
   await expect(panel).toBeVisible();
   const links = panel

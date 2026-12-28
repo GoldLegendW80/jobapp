@@ -251,7 +251,8 @@ test("wizard route variants stay put, and the wizard keeps its member", async ({
         page.getByRole("button", { name: "Skip for now" }),
       ).toHaveCount(0);
       await page.goto("/jobs");
-      await expect(page).toHaveURL(/\/welcome$/);
+      // The wizard keeps the page asked for, to open it once the wizard ends (nextPage).
+      await expect(page).toHaveURL(/\/welcome\?next=%2Fjobs$/);
       expect(pathErrors).toEqual([]);
     } finally {
       clearAttempts([email]);
