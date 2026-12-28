@@ -49,9 +49,10 @@ import { useSelection } from "../hooks/use-selection";
 /** Below Tailwind's `lg` (1024px): the list alone, without the detail pane. */
 const NARROW_QUERY = "(max-width: 1023px)";
 
-/** The panes take what the panel leaves under the toolbar, 16rem at least (so the page fits a
- * 720 px high screen); the group is laid over the box so its content never stretches the box. */
-const PANES = "relative min-h-64 flex-1";
+/** The panes take what the panel leaves under the toolbar, 16rem at least, 11rem on a window that
+ * fits the screen, as the map (so a setup reminder and a search in progress above them fit 1280 by
+ * 720); the group is laid over the box so its content never stretches the box. */
+const PANES = "relative min-h-64 flex-1 fit:min-h-44";
 
 /**
  * /jobs, the home page, the List view of Jobs: a toolbar (search, status toggles with their

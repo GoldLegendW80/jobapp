@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { belowFooter } from "./screen-fit-helpers";
+
 /**
  * The jobs pages fit the screen (#1039): at 1280 by 720 and 1512 by 778 the white panel of the
  * shell does not scroll, and the page's title stays in view, on the Pages stories with the most
@@ -123,8 +125,7 @@ for (const size of SIZES) {
  * The Map under what real data adds above it (#1052): the reminder to finish setting up, and a
  * search in progress too. The map and the places take the height left, the pin legend at the foot
  * of the places, so nothing scrolls the panel or runs under the shell's footer. The rule starts at
- * 1280 by 640. A search in progress at 1280 by 720 is not here: the map's 11rem floor runs under
- * the footer there (the pull request of #1052 has the figure).
+ * 1280 by 640; with a search in progress too, at 1280 by 720 (below, the panel scrolls).
  */
 const MAP_CASES: {
   name: string;
@@ -144,13 +145,16 @@ const MAP_CASES: {
     ready: (page: Page) =>
       page.getByRole("heading", { name: "Finish setting up" }),
   })),
-  {
+  ...[
+    { width: 1280, height: 720 },
+    { width: 1512, height: 778 },
+  ].map((size) => ({
     name: "the setup reminder and a search in progress",
     story: "pages-jobs-map--see-the-map-while-a-search-runs",
-    ready: (page) => page.getByLabel("Search in progress"),
-    size: { width: 1512, height: 778 },
+    ready: (page: Page) => page.getByLabel("Search in progress"),
+    size,
     map: 100,
-  },
+  })),
 ];
 
 for (const { name, story, ready, size, map } of MAP_CASES) {
@@ -192,6 +196,56 @@ for (const { name, story, ready, size, map } of MAP_CASES) {
     expect(boxes.map, "the map's height").toBeGreaterThanOrEqual(map);
   });
 }
+
+/**
+ * The List and the Map under the setup reminder and a search in progress (#1054), one row each on
+ * a window that fits the screen: at 1280 by 720 and 1512 by 778 the panel does not scroll. At 1280
+ * by 640 it may, since the page never shrinks below its floors, but no box of the page runs under
+ * the shell's footer, and the actions of both rows stay on screen.
+ */
+const UNDER_BOTH: { name: string; story: string; ready: RegExp }[] = [
+  {
+    name: "the List",
+    story: "pages-jobs-jobs--see-the-list-while-a-search-runs",
+    ready: /Atelier Brume/,
+  },
+  {
+    name: "the Map",
+    story: "pages-jobs-map--see-the-map-while-a-search-runs",
+    ready: /postings? placed/,
+  },
+];
+
+for (const { size, scrolls } of [
+  { size: { width: 1280, height: 640 }, scrolls: true },
+  { size: { width: 1280, height: 720 }, scrolls: false },
+  { size: { width: 1512, height: 778 }, scrolls: false },
+])
+  for (const { name, story, ready } of UNDER_BOTH)
+    test(`${name} fits under the setup reminder and a search in progress at ${String(size.width)} by ${String(size.height)}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size);
+      await page.goto(`/iframe.html?id=${story}&viewMode=story`);
+      await expect(page.getByLabel("Search in progress")).toBeVisible();
+      await expect(page.getByText(ready).first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await expect(
+        page.getByRole("link", { name: "Continue setup" }),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("button", { name: "Watch the browser" }),
+      ).toBeInViewport();
+      const fit = await measure(page);
+      expect(fit, "the shell's white panel is on the page").not.toBeNull();
+      if (!scrolls)
+        expect(fit!.overflow, `${name} scrolls the panel`).toBeLessThanOrEqual(
+          2,
+        );
+      const under = await belowFooter(page);
+      expect(under, "the shell's footer is on the page").not.toBeNull();
+      expect(under!, `${name} runs under the footer`).toBeLessThanOrEqual(2);
+    });
 
 /** Below the measured sizes the panel may scroll, but no column is squeezed out of sight. */
 const SHORT_SIZES = [

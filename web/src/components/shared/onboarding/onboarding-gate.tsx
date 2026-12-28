@@ -17,17 +17,20 @@ import { WELCOME } from "@/features/onboarding/helpers/setup";
 // The route guard that sends a person to the wizard is features/onboarding's RequireSetup.
 export { WELCOME };
 
-/** The home page's "Finish setting up" while the wizard is not finished and steps are left. */
+/**
+ * The home page's "Finish setting up" while the wizard is not finished and steps are left. On a
+ * window that fits the screen it is one row, so the page under it keeps its height.
+ */
 export function FinishSetupCard() {
   const state = useOnboarding();
   if (!state.data?.show_card) return null;
   return (
-    <Item asChild className="gap-4 rounded-xl bg-card p-4 sm:px-6">
+    <Item asChild className="gap-4 rounded-xl bg-card p-4 sm:px-6 fit:py-1.5">
       <section aria-labelledby="finish-setup">
         <ItemMedia variant="icon">
           <ListChecks aria-hidden="true" />
         </ItemMedia>
-        <ItemContent className="min-w-0">
+        <ItemContent className="min-w-0 fit:flex-row fit:items-baseline fit:gap-3">
           <ItemTitle className="text-base font-medium">
             <h2 id="finish-setup">Finish setting up</h2>
           </ItemTitle>

@@ -13,7 +13,8 @@ export function Page({
   fill = false,
   children,
 }: {
-  /** Takes the height the panel leaves, for a page whose panes fit the window (Jobs). */
+  /** Takes the height the panel leaves, for a page whose panes fit the window (Jobs), never less
+   * than the floors of its blocks: the shell's `main` does not shrink below them. */
   fill?: boolean;
   children: ReactNode;
 }) {

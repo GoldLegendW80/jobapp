@@ -4,10 +4,13 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { belowFooter } from "./screen-fit-helpers";
+
 /**
  * No page scrolls (owner, 2026-12-26, #1043): every route of src/app/routes.tsx has a Pages story
  * here, and at 1280 by 720 and 1512 by 778 neither the white panel of its frame (the shell, the
- * wizard, the pages before sign in) nor the window can scroll more than 2 px. A route added
+ * wizard, the pages before sign in) nor the window can scroll more than 2 px, and in the shell no
+ * box of the page ends more than 2 px below the top of its footer. A route added
  * without a story here fails the first test. A route that only leads to another (`to`) is
  * covered by the story of the route it opens.
  */
@@ -48,6 +51,7 @@ const ROUTES: Record<string, Cover> = {
     stories: [
       "pages-jobs-jobs--browse-postings",
       "pages-jobs-jobs--select-a-posting",
+      "pages-jobs-jobs--see-the-list-while-a-search-runs",
     ],
   },
   "/jobs/map": {
@@ -209,6 +213,12 @@ for (const size of SIZES) {
             scroll.window,
             `${route} (${story}) scrolls the window by ${String(scroll.window)} px at ${at}`,
           ).toBeLessThanOrEqual(2);
+          const under = await belowFooter(page);
+          if (under !== null)
+            expect(
+              under,
+              `${route} (${story}) runs ${String(under)} px under the shell's footer at ${at}`,
+            ).toBeLessThanOrEqual(2);
         });
       }
     }

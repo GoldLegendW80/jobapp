@@ -21,7 +21,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "No page scrolls (owner, 2026-12-26): on a window of 1280 by 640 or more (the `fit:` variant, `useFitsScreen`) the white panel of the shell never scrolls. The page takes the height the panel leaves, its header and actions stay in view, and only its long parts scroll, each in a panel of its own. Below that size the page flows and the panel scrolls it; a phone scrolls the window. web/e2e/screen-fit-routes.spec.ts checks every route at 1280 by 720 and 1512 by 778.",
+          "No page scrolls (owner, 2026-12-26): on a window of 1280 by 640 or more (the `fit:` variant, `useFitsScreen`) the white panel of the shell does not scroll. The page takes the height the panel leaves, its header and actions stay in view, and only its long parts scroll, each in a panel of its own. A page never shrinks below the floors of its blocks: data longer than the stories scrolls the panel rather than run under the footer. Below that size the page flows and the panel scrolls it; a phone scrolls the window. web/e2e/screen-fit-routes.spec.ts checks every route at 1280 by 720 and 1512 by 778: the panel does not scroll and nothing runs under the footer.",
       },
     },
   },

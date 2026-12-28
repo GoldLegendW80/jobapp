@@ -82,10 +82,11 @@ export function AppShell() {
           {phone ? <BottomNav /> : null}
           <RunEndToasts />
           <AskToasts />
+          {/* Never min-h-0: a page taller than its room scrolls the panel instead of running under the footer. */}
           <main
             id="main"
             tabIndex={-1}
-            className="flex flex-1 flex-col px-4 py-4 outline-none sm:px-5 sm:pt-1 sm:pb-6 lg:px-6 fit:min-h-0"
+            className="flex flex-1 flex-col px-4 py-4 outline-none sm:px-5 sm:pt-1 sm:pb-6 lg:px-6"
           >
             {/* The header and the navigation stay while a page's code loads. */}
             <Suspense fallback={<PageLoading />}>
