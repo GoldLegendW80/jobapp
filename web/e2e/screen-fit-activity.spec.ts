@@ -26,18 +26,27 @@ async function openStory(page: Page, id: string) {
   await page.goto(`/iframe.html?id=${id}&viewMode=story`);
 }
 
-/** The shell's content area scrolls by at most 2 px: the page fits. */
+/** The shell's content area scrolls by at most 2 px: the page fits. Applications' tall tabs
+ * (owner, 2026-12-28, #1056) allow the height of the top above them. */
 async function expectFits(page: Page) {
   const area = page.locator("[data-scroll-panel]");
-  const { scroll, client } = await area.evaluate((element) => ({
-    scroll: element.scrollHeight,
-    client: element.clientHeight,
-  }));
+  const { scroll, client, top } = await area.evaluate((element) => {
+    const tall = element.querySelector("[data-tall]");
+    return {
+      scroll: element.scrollHeight,
+      client: element.clientHeight,
+      top: tall
+        ? tall.getBoundingClientRect().top -
+          element.getBoundingClientRect().top +
+          element.scrollTop
+        : 0,
+    };
+  });
   expect(client).toBeGreaterThan(0);
   expect(
     scroll,
     `content area ${String(scroll)} for ${String(client)}`,
-  ).toBeLessThanOrEqual(client + 2);
+  ).toBeLessThanOrEqual(client + top + 2);
 }
 
 /** `panel` holds more than it shows, scrolls itself to its end, and the page still fits. */
@@ -169,6 +178,85 @@ for (const size of SIZES) {
       await expect(waiting).toBeHidden();
       await scrollsOnItsOwn(page, page.getByRole("tabpanel"));
       await expect(page.getByRole("tab", { name: "Ended" })).toBeInViewport();
+    });
+
+    test(`Applications: a compact top, then the tabs and the cards at the panel's height, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(
+        page,
+        "pages-applications-applications--many-applications",
+      );
+      await expect(
+        page.getByRole("region", { name: "Waiting for you (14)" }),
+      ).toBeVisible();
+      const panel = page.locator("[data-scroll-panel]");
+      const measure = () =>
+        panel.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const tabs = element.querySelector("[data-tall]")!;
+          const tabpanel = element.querySelector(
+            "[role=tabpanel][data-state=active]",
+          )!;
+          const footer = element.querySelector("footer")!;
+          return {
+            overflow: element.scrollHeight - element.clientHeight,
+            tabs: Math.round(tabs.getBoundingClientRect().top - box.top),
+            tabpanel: Math.round(
+              tabpanel.getBoundingClientRect().top - box.top,
+            ),
+            toFooter: Math.round(
+              footer.getBoundingClientRect().top -
+                tabpanel.getBoundingClientRect().bottom,
+            ),
+          };
+        });
+      const rest = await measure();
+      expect(rest.tabpanel, "the top above the cards").toBeLessThanOrEqual(200);
+      expect(
+        rest.overflow,
+        "the panel scrolls by the top only",
+      ).toBeLessThanOrEqual(rest.tabs + 2);
+      for (const name of ["Waiting for you", "Under way", "Ended"])
+        await expect(
+          page.locator("[data-slot=key-figure]").filter({ hasText: name }),
+        ).toBeInViewport();
+      await expect(
+        page.getByRole("link", { name: "Application settings" }),
+      ).toBeInViewport();
+
+      // A wheel over the cards scrolls the panel first.
+      await page.getByRole("tabpanel").hover();
+      await page.mouse.wheel(0, 120);
+      await expect
+        .poll(() => panel.evaluate((element) => element.scrollTop))
+        .toBeGreaterThan(0);
+      expect(
+        await page
+          .getByRole("tabpanel")
+          .evaluate((element) => element.scrollTop),
+        "the cards stay at their top while the panel scrolls",
+      ).toBe(0);
+
+      await panel.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      const end = await measure();
+      expect(
+        Math.abs(end.tabs),
+        "the tabs at the panel's top",
+      ).toBeLessThanOrEqual(2);
+      expect(
+        end.toFooter,
+        "the cards reach down to the footer",
+      ).toBeLessThanOrEqual(26);
+      expect(end.toFooter).toBeGreaterThanOrEqual(-2);
+      await expect(
+        page.getByRole("tab", { name: /Waiting for you/ }),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("button", { name: /^Approve all ready/ }),
+      ).toBeInViewport();
     });
 
     test(`Approve all's results scroll with the cards it left out, at ${at}`, async ({

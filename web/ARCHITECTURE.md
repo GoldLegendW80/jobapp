@@ -149,12 +149,20 @@ overflows (`useOverflows`); a `FitPanel` with no name is never one. `e2e/screen-
 of the page ends below the top of the shell's footer; a new route
 needs its story there. Storybook: Foundations, Page layout.
 
+The exception (owner, 2026-12-28, docs/decisions.md): Jobs (its List view) and Applications have a
+compact top (`Page compact`, `PageHeader compact`, `PageTabs beside`, `KeyFigure compact`), and
+on that size their important part is tall (`TALL` of `fit-area.tsx`: the list and the posting,
+`FitTabs tall` in a `FitArea tall`): as tall as the panel down to its footer (`--panel-room`, set
+by the shell), so the panel scrolls by the top's height and no more, and a wheel turned down over
+it scrolls the panel first (`usePanelScrollsFirst`). `e2e/screen-fit-routes.spec.ts` allows that
+scroll on these two routes only, and checks the tall part fills the panel once scrolled.
+
 | Block                | Use it for                                                                                                                                |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `FitPanel`           | the one scrolling block: takes the height its column leaves and scrolls what it holds, out of the flow; Section headings stick at its top |
 | `Section fill`       | a Section whose content is a `FitPanel` under its heading and actions (`scrolls={false}` leaves the scrolling to the content)             |
 | `PageBody fill`      | a main column and a side rail that each scroll on their own                                                                               |
-| `FitArea`, `FitTabs` | the room under the header for figures above panels, and views without an address whose open panel scrolls                                 |
+| `FitArea`, `FitTabs` | the room under the header for figures above panels, and views without an address whose open panel scrolls (`tall`: Applications)          |
 | `Parts`              | a long page as a list of parts and the open part, in a `FitPanel`                                                                         |
 
 ## How data flows

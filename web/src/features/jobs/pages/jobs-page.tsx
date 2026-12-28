@@ -278,7 +278,7 @@ function Panes({
   usePanelScrollsFirst(box, useFitsScreen());
   // The group sizes itself to its box (an inline 100%): the box takes the height the panel leaves.
   return wide ? (
-    <div ref={setBox} className={PANES}>
+    <div ref={setBox} data-tall="" className={PANES}>
       <ResizablePanelGroup
         className="absolute inset-0"
         orientation="horizontal"

@@ -50,7 +50,8 @@ export function FitArea({
  * A tall block (owner, 2026-12-28, Jobs and Applications): on a window that fits the screen it is
  * as tall as the shell panel's room (`--panel-room`, set by the shell), so the panel scrolls by the
  * height of what stands above it, and once scrolled to its end the block fills the panel down to
- * its footer. Pair it with `usePanelScrollsFirst`, so a wheel over the block hides that top first.
+ * its footer. Pair it with `usePanelScrollsFirst`, so a wheel over the block hides that top first,
+ * and mark the box `data-tall`: web/e2e/screen-fit-routes.spec.ts measures it.
  */
 export const TALL = "fit:h-(--panel-room) fit:min-h-0 fit:flex-none";
 
@@ -119,7 +120,11 @@ export function FitTabs({
     </Tabs>
   );
   return tall ? (
-    <div ref={setBox} className={cn("flex min-w-0 flex-col", TALL)}>
+    <div
+      ref={setBox}
+      data-tall=""
+      className={cn("flex min-w-0 flex-col", TALL)}
+    >
       {view}
     </div>
   ) : (
