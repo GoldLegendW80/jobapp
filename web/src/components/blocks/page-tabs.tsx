@@ -24,7 +24,7 @@ export function PageTabs({
   tabs: readonly PageTab[];
   /** The open view takes the height the page leaves, as `Page fill`. */
   fill?: boolean;
-  /** What every view shares, on the tab list's row after it (the Jobs search), the view closer under it. */
+  /** What every view shares, after the tab list on its row (the Jobs search and Filters). */
   beside?: ReactNode;
   children: ReactNode;
 }) {
