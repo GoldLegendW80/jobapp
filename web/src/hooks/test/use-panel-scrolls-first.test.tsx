@@ -75,6 +75,19 @@ describe("usePanelScrollsFirst", () => {
     expect(panel.scrollTop).toBe(200);
   });
 
+  it("leaves a wheel that cannot be cancelled, or that an inner element took, where it is", () => {
+    const panel = panelOf();
+    const tall = renderIn(panel);
+    expect(wheel(tall, { deltaY: 120, cancelable: false })).toBe(false);
+    const inner = document.createElement("div");
+    tall.append(inner);
+    inner.addEventListener("wheel", (event) => {
+      event.preventDefault();
+    });
+    wheel(inner, { deltaY: 120 });
+    expect(panel.scrollTop).toBe(0);
+  });
+
   it("does nothing off a window that fits the screen", () => {
     const panel = panelOf();
     const tall = renderIn(panel, false);

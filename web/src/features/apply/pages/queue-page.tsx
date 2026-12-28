@@ -54,7 +54,7 @@ const QUEUE_MAX = 200;
  */
 export const INTRO =
   "Your applications. Anything that needs your answer or approval waits here.";
-/** Added in Full auto, where a Like is the approval of what passes every check. */
+/** In Full auto, where a Like is the approval of what passes every check: in Full auto today's Details. */
 export const FULL_AUTO_INTRO =
   "In Full auto your Like is your approval: the app sends what passes every check as soon as it is filled. You can cancel it here until it is sent.";
 
@@ -154,12 +154,7 @@ export function QueuePage() {
         compact
         titleRef={title}
         title="Applications"
-        description={
-          <span data-testid="queue-intro">
-            {INTRO}
-            {fullAuto ? ` ${FULL_AUTO_INTRO}` : null}
-          </span>
-        }
+        description={<span data-testid="queue-intro">{INTRO}</span>}
         actions={
           <Button asChild variant="outline">
             <Link to="/settings/applications">
@@ -178,7 +173,7 @@ export function QueuePage() {
               ended={ended?.length ?? null}
             />
           ) : null}
-          <FullAutoSummary on={fullAuto} />
+          <FullAutoSummary on={fullAuto} about={FULL_AUTO_INTRO} />
         </div>
         {chosen.length > 0 ? (
           <RelaunchBar
@@ -409,7 +404,7 @@ function QueueFigures({
   ended: number | null;
 }) {
   return (
-    <div className="grid min-w-0 flex-[3_1_30rem] grid-cols-3 gap-2">
+    <div className="grid min-w-0 flex-[1_1_24rem] grid-cols-3 gap-2">
       <KeyFigure compact label="Waiting for you" value={waiting} />
       <KeyFigure compact label="Under way" value={underWay} />
       <KeyFigure

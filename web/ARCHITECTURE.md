@@ -150,8 +150,9 @@ of the page ends below the top of the shell's footer; a new route
 needs its story there. Storybook: Foundations, Page layout.
 
 The exception (owner, 2026-12-28, docs/decisions.md): Jobs (its List view) and Applications have a
-compact top (`Page compact`, `PageHeader compact`, `PageTabs beside`, `KeyFigure compact`), and
-on that size their important part is tall (`TALL` of `fit-area.tsx`: the list and the posting,
+compact top (`Page compact`, `PageHeader compact`, `PageTabs beside` holding the Jobs search, Filters
+and the active filter chips, `KeyFigure compact` and Full auto today on one line, its sentence and
+reasons behind Details), and on that size their important part is tall (`TALL` of `fit-area.tsx`: the list and the posting,
 `FitTabs tall` in a `FitArea tall`): as tall as the panel down to its footer (`--panel-room`, set
 by the shell), so the panel scrolls by the top's height and no more, and a wheel turned down over
 it scrolls the panel first (`usePanelScrollsFirst`). `e2e/screen-fit-routes.spec.ts` allows that

@@ -333,8 +333,11 @@ describe("Full auto in the review queue", () => {
     expect(
       within(today).queryByRole("list", { name: "Why they were sent to you" }),
     ).toBeNull();
+    expect(
+      screen.queryByText(/In Full auto your Like is your approval/),
+    ).toBeNull();
     await userEvent.click(
-      within(today).getByRole("button", { name: "Why they were sent to you" }),
+      within(today).getByRole("button", { name: "Details" }),
     );
     const why = within(today).getByRole("list", {
       name: "Why they were sent to you",
@@ -354,7 +357,7 @@ describe("Full auto in the review queue", () => {
     ]);
     expect(why).not.toHaveTextContent(/Signin|Captcha\.|Other\.|_/);
     expect(
-      screen.getByText(/In Full auto your Like is your approval/),
+      within(today).getByText(/In Full auto your Like is your approval/),
     ).toBeVisible();
     expect(
       screen.queryByText(/Nothing is sent until you approve it/),

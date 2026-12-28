@@ -226,7 +226,9 @@ for (const size of SIZES) {
       ).toBeInViewport();
 
       // A wheel over the cards scrolls the panel first.
-      await page.getByRole("tabpanel").hover();
+      // A point of the cards in view: hover() would scroll the panel itself to their middle.
+      const box = (await page.getByRole("tabpanel").boundingBox())!;
+      await page.mouse.move(box.x + 40, box.y + 40);
       await page.mouse.wheel(0, 120);
       await expect
         .poll(() => panel.evaluate((element) => element.scrollTop))
@@ -256,6 +258,38 @@ for (const size of SIZES) {
       ).toBeInViewport();
       await expect(
         page.getByRole("button", { name: /^Approve all ready/ }),
+      ).toBeInViewport();
+    });
+
+    test(`Applications in Full auto: the top stays compact, at ${at}`, async ({
+      page,
+    }) => {
+      await openStory(
+        page,
+        "pages-applications-applications--cancel-during-the-full-auto-hold",
+      );
+      const today = page.getByRole("region", { name: "Full auto today" });
+      await expect(today).toBeVisible();
+      const panel = page.locator("[data-scroll-panel]");
+      const rest = await panel.evaluate((element) => {
+        const tabpanel = element.querySelector(
+          "[role=tabpanel][data-state=active]",
+        )!;
+        const tabs = element.querySelector("[data-tall]")!;
+        const top = element.getBoundingClientRect().top;
+        return {
+          overflow: element.scrollHeight - element.clientHeight,
+          tabs: tabs.getBoundingClientRect().top - top,
+          tabpanel: tabpanel.getBoundingClientRect().top - top,
+        };
+      });
+      expect(rest.tabpanel, "the top above the cards").toBeLessThanOrEqual(200);
+      expect(
+        rest.overflow,
+        "the panel scrolls by the top only",
+      ).toBeLessThanOrEqual(rest.tabs + 2);
+      await expect(
+        today.getByRole("button", { name: "Details" }),
       ).toBeInViewport();
     });
 

@@ -346,91 +346,113 @@ async function panes(page: Page) {
 
 /**
  * The List's top is compact and its panes are tall (owner, 2026-12-28, #1056): at rest the top
- * takes at most 200 px of the panel; the panel scrolls by that top and no more; scrolled to its
- * end, the list and the posting each fill the panel down to its footer, their headers in view;
- * and a wheel turned down over the list scrolls the panel first, the list staying at its top.
+ * takes at most 200 px of the panel, with active filters too (their chips share the tabs' row);
+ * the panel scrolls by that top and no more; on the long list, scrolled to its end, the list and
+ * the posting each fill the panel down to its footer, their headers in view, and a wheel turned
+ * down over the list scrolls the panel first, the list staying at its top.
  */
 for (const size of [
   { width: 1280, height: 720 },
   { width: 1512, height: 778 },
 ])
-  test(`the List's panes take the panel's height under a compact top at ${String(size.width)} by ${String(size.height)}`, async ({
-    page,
-  }) => {
-    await page.setViewportSize(size);
-    await page.goto(
-      `/iframe.html?id=pages-jobs-jobs--browse-postings&viewMode=story`,
-    );
-    await expect(page.getByText(/Open full page/).first()).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    const rest = await panes(page);
-    expect(rest.top, "the panel is at its top").toBe(rest.rest);
-    expect(rest.rest, "the top's height").toBeLessThanOrEqual(200);
-    expect(
-      rest.overflow,
-      "the panel scrolls by the top only",
-    ).toBeLessThanOrEqual(rest.rest + 2);
-    for (const name of ["Find jobs", "Add a posting", "Filters"])
-      await expect(
-        page.getByRole("button", { name, exact: true }),
-      ).toBeInViewport();
-    await expect(page.getByRole("searchbox").first()).toBeInViewport();
-    await expect(
-      page.getByRole("toolbar", { name: "Postings per status" }),
-    ).toBeInViewport();
-    if (shots && size.width === 1512)
-      await page.screenshot({ path: path.join(shots, "jobs-list-rest.png") });
-
-    // A wheel over the list scrolls the panel first.
-    const list = page.getByRole("list", { name: "Postings" });
-    await list.hover();
-    await page.mouse.wheel(0, 120);
-    await expect
-      .poll(() =>
-        page
-          .locator("[data-scroll-panel]")
-          .evaluate((panel) => panel.scrollTop),
-      )
-      .toBeGreaterThan(0);
-    const scroller = await list.evaluate((element) => {
-      let at: Element | null = element;
-      while (at && at.scrollHeight <= at.clientHeight) at = at.parentElement;
-      return at?.scrollTop ?? -1;
-    });
-    expect(scroller, "the list stays at its top while the panel scrolls").toBe(
-      0,
-    );
-
-    await page.locator("[data-scroll-panel]").evaluate((panel) => {
-      panel.scrollTop = panel.scrollHeight;
-    });
-    const end = await panes(page);
-    expect(end.panes, "the list and the posting").toHaveLength(2);
-    for (const pane of end.panes) {
-      expect(
-        Math.abs(pane.top),
-        "a pane starts at the panel's top",
-      ).toBeLessThanOrEqual(2);
-      expect(
-        pane.toFooter,
-        "a pane reaches down to the footer",
-      ).toBeLessThanOrEqual(26);
-      expect(
-        pane.toFooter,
-        "a pane ends above the footer",
-      ).toBeGreaterThanOrEqual(-2);
-    }
-    await expect(
-      page.getByRole("checkbox", { name: "Select every posting in this view" }),
-    ).toBeInViewport();
-    await expect(
-      page
-        .getByRole("region", { name: "Selected posting" })
-        .getByRole("heading", { level: 2 })
-        .first(),
-    ).toBeInViewport();
-    if (shots && size.width === 1512)
-      await page.screenshot({
-        path: path.join(shots, "jobs-list-scrolled.png"),
+  for (const { story, long } of [
+    { story: "pages-jobs-jobs--browse-postings", long: true },
+    { story: "pages-jobs-jobs--pick-a-status", long: false },
+    { story: "pages-jobs-jobs--filter-the-postings", long: false },
+  ])
+    test(`the List's panes take the panel's height under a compact top at ${String(size.width)} by ${String(size.height)} (${story})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size);
+      await page.goto(`/iframe.html?id=${story}&viewMode=story`);
+      await expect(page.getByText(/Open full page/).first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator("[data-scroll-panel]").evaluate((panel) => {
+        panel.scrollTop = 0;
       });
-  });
+      const rest = await panes(page);
+      expect(rest.rest, "the top's height").toBeLessThanOrEqual(200);
+      expect(
+        rest.overflow,
+        "the panel scrolls by the top only",
+      ).toBeLessThanOrEqual(rest.rest + 2);
+      for (const name of ["Find jobs", "Add a posting"])
+        await expect(
+          page.getByRole("button", { name, exact: true }),
+        ).toBeInViewport();
+      await expect(
+        page.getByRole("button", { name: /^Filters/ }),
+      ).toBeInViewport();
+      await expect(page.getByRole("searchbox").first()).toBeInViewport();
+      await expect(
+        page.getByRole("toolbar", { name: "Postings per status" }),
+      ).toBeInViewport();
+      if (!long) {
+        await expect(
+          page.getByRole("list", { name: "Active filters" }),
+        ).toBeInViewport();
+        return;
+      }
+      if (shots && size.width === 1512)
+        await page.screenshot({
+          path: path.join(shots, "jobs-list-rest.png"),
+        });
+
+      // A wheel over the list scrolls the panel first.
+      const list = page.getByRole("list", { name: "Postings" });
+      // A point of the list in view: hover() would scroll the panel itself to the list's middle.
+      const box = (await list.boundingBox())!;
+      await page.mouse.move(box.x + 40, box.y + 40);
+      await page.mouse.wheel(0, 120);
+      await expect
+        .poll(() =>
+          page
+            .locator("[data-scroll-panel]")
+            .evaluate((panel) => panel.scrollTop),
+        )
+        .toBeGreaterThan(0);
+      const scroller = await list.evaluate((element) => {
+        let at: Element | null = element;
+        while (at && at.scrollHeight <= at.clientHeight) at = at.parentElement;
+        return at?.scrollTop ?? -1;
+      });
+      expect(
+        scroller,
+        "the list stays at its top while the panel scrolls",
+      ).toBe(0);
+
+      await page.locator("[data-scroll-panel]").evaluate((panel) => {
+        panel.scrollTop = panel.scrollHeight;
+      });
+      const end = await panes(page);
+      expect(end.panes, "the list and the posting").toHaveLength(2);
+      for (const pane of end.panes) {
+        expect(
+          Math.abs(pane.top),
+          "a pane starts at the panel's top",
+        ).toBeLessThanOrEqual(2);
+        expect(
+          pane.toFooter,
+          "a pane reaches down to the footer",
+        ).toBeLessThanOrEqual(26);
+        expect(
+          pane.toFooter,
+          "a pane ends above the footer",
+        ).toBeGreaterThanOrEqual(-2);
+      }
+      await expect(
+        page.getByRole("checkbox", {
+          name: "Select every posting in this view",
+        }),
+      ).toBeInViewport();
+      await expect(
+        page
+          .getByRole("region", { name: "Selected posting" })
+          .getByRole("heading", { level: 2 })
+          .first(),
+      ).toBeInViewport();
+      if (shots && size.width === 1512)
+        await page.screenshot({
+          path: path.join(shots, "jobs-list-scrolled.png"),
+        });
+    });

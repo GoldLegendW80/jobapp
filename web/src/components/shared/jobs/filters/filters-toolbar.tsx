@@ -66,7 +66,7 @@ export interface FiltersSummary {
 
 /**
  * The toolbar of both Jobs views, List and Map, on the row of their tabs: the search box and a
- * Filters button (the status toggles and the chips are `FiltersStatuses`). The button counts the filters set
+ * Filters button, then one chip per active filter (the status toggles are `FiltersStatuses`). The button counts the filters set
  * in its sheet (the search shows itself) and opens them, in the order a person narrows a list:
  * two presets, the search that added the postings (offered once the person has a saved search, or
  * while it is set), place, work mode, contract, criteria, posting page, website, published, pay,
@@ -97,7 +97,8 @@ export function FiltersToolbar({
     <div
       role="search"
       aria-label="Filter postings"
-      className="flex w-full items-center gap-2 sm:w-auto"
+      // From sm the rest of the tabs' row, so the chips stay on it; under 28rem it wraps below the tabs.
+      className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:min-w-[28rem] sm:flex-[1_1_0%] sm:flex-nowrap"
     >
       <SearchField
         filters={filters}
@@ -202,13 +203,14 @@ export function FiltersToolbar({
           </SheetFooter>
         </SheetContent>
       </Sheet>
+      <FilterChips filters={filters} onChange={onChange} row />
     </div>
   );
 }
 
 /**
  * The row under the Jobs views' tabs: one toggle per status with its count, on one line that
- * scrolls sideways when it does not fit, then one chip per active filter.
+ * scrolls sideways when it does not fit.
  */
 export function FiltersStatuses({
   filters,
@@ -224,18 +226,15 @@ export function FiltersStatuses({
   unavailable?: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-2">
-      {/* A phone: edge to edge (the shell's padding is 1rem). */}
-      <div className="-mx-4 w-[calc(100%+2rem)] overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:max-w-full sm:px-0">
-        <StatusFilter
-          filters={filters}
-          onChange={onChange}
-          counts={summary?.counts_by_status}
-          loading={!summary && !unavailable}
-          unavailable={unavailable}
-        />
-      </div>
-      <FilterChips filters={filters} onChange={onChange} />
+    // A phone: edge to edge (the shell's padding is 1rem).
+    <div className="-mx-4 w-[calc(100%+2rem)] overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:max-w-full sm:px-0">
+      <StatusFilter
+        filters={filters}
+        onChange={onChange}
+        counts={summary?.counts_by_status}
+        loading={!summary && !unavailable}
+        unavailable={unavailable}
+      />
     </div>
   );
 }

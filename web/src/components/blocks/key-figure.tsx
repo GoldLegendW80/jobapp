@@ -35,7 +35,7 @@ export function KeyFigure({
   icon?: LucideIcon;
   delta?: Delta;
   note?: ReactNode;
-  /** One line, the label then the value, for a row of figures above a page's panes (Applications). */
+  /** One line from `sm`, the label then the value, for a row of figures above a page's panes (Applications). */
   compact?: boolean;
   className?: string;
 }) {
@@ -44,11 +44,14 @@ export function KeyFigure({
       <div
         data-slot="key-figure"
         className={cn(
-          "flex min-w-0 items-baseline justify-between gap-3 rounded-xl border bg-card px-3 py-1.5 text-card-foreground",
+          "flex min-w-0 flex-col rounded-xl border bg-card px-3 py-1.5 text-card-foreground sm:flex-row sm:items-baseline sm:justify-between sm:gap-3",
           className,
         )}
       >
-        <span className="truncate text-sm text-muted-foreground">{label}</span>
+        {/* A phone: the label wraps above the value, whole. */}
+        <span className="text-sm text-muted-foreground sm:truncate">
+          {label}
+        </span>
         <span className="text-lg leading-tight font-semibold tracking-tight tabular-nums">
           {value}
         </span>

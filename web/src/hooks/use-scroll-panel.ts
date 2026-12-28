@@ -67,8 +67,14 @@ export function usePanelScrollsFirst(element: HTMLElement | null, on: boolean) {
   useEffect(() => {
     if (!on || !element || !panel) return;
     const wheel = (event: WheelEvent) => {
-      // ctrlKey: a pinch, which zooms.
-      if (event.deltaY <= 0 || event.ctrlKey) return;
+      // ctrlKey: a pinch, which zooms; not cancelable: a gesture already chained to the panel.
+      if (
+        event.deltaY <= 0 ||
+        event.ctrlKey ||
+        !event.cancelable ||
+        event.defaultPrevented
+      )
+        return;
       const left = panel.scrollHeight - panel.clientHeight - panel.scrollTop;
       if (left < 1) return;
       event.preventDefault();

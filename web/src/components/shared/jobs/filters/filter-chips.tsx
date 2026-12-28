@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 import { useSavedSearches } from "@/features/jobs/api/use-saved-searches";
 import { activeFilterChips } from "@/features/jobs/helpers/filter-chips";
@@ -12,18 +13,35 @@ import {
 import { searchNameOf } from "@/features/jobs/helpers/saved-searches";
 
 /** One chip per active filter, so the view is readable at a glance and each part removable. A
- * search filter names its search, read only while one is set. */
-export function FilterChips({ filters, onChange }: FilterProps) {
+ * search filter names its search, read only while one is set. `row`: from `sm` up, on one line
+ * that takes the width its row leaves and scrolls sideways (the Jobs toolbar). */
+export function FilterChips({
+  filters,
+  onChange,
+  row = false,
+}: FilterProps & { row?: boolean }) {
   const searches = useSavedSearches({ enabled: filters.search !== null });
   if (!hasFilters(filters)) return null;
   const nameOf = searchNameOf(searches.data?.items);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <ul aria-label="Active filters" className="flex min-w-0 flex-wrap gap-2">
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-2",
+        row &&
+          "w-full sm:w-auto sm:min-w-0 sm:flex-1 sm:flex-nowrap sm:overflow-x-auto sm:py-1 sm:[scrollbar-width:thin]",
+      )}
+    >
+      <ul
+        aria-label="Active filters"
+        className={cn("flex min-w-0 flex-wrap gap-2", row && "sm:flex-nowrap")}
+      >
         {activeFilterChips(filters, nameOf).map((chip) => (
           <li
             key={chip.key}
-            className="inline-flex max-w-full items-center gap-1 rounded-full border bg-secondary py-0.5 pr-1 pl-3 text-xs text-secondary-foreground"
+            className={cn(
+              "inline-flex max-w-full items-center gap-1 rounded-full border bg-secondary py-0.5 pr-1 pl-3 text-xs text-secondary-foreground",
+              row && "sm:max-w-60 sm:shrink-0",
+            )}
           >
             <span className="truncate">{chip.text}</span>
             <Button
@@ -44,7 +62,7 @@ export function FilterChips({ filters, onChange }: FilterProps) {
       <Button
         variant="ghost"
         size="sm"
-        className="h-7"
+        className="h-7 shrink-0"
         onClick={() => {
           onChange({ ...EMPTY_FILTERS, sort: filters.sort });
         }}
