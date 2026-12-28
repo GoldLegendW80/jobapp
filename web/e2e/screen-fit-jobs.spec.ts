@@ -355,18 +355,43 @@ for (const size of [
   { width: 1280, height: 720 },
   { width: 1512, height: 778 },
 ])
-  for (const { story, long, sheet } of [
-    { story: "pages-jobs-jobs--browse-postings", long: true, sheet: false },
-    { story: "pages-jobs-jobs--pick-a-status", long: false, sheet: false },
+  for (const { name, story, long, status, sheet } of [
+    {
+      name: "a long list",
+      story: "pages-jobs-jobs--browse-postings",
+      long: true,
+      status: false,
+      sheet: false,
+    },
+    // A status picked here, the way the person does: one chip.
+    {
+      name: "a status picked",
+      story: "pages-jobs-jobs--browse-postings",
+      long: false,
+      status: true,
+      sheet: false,
+    },
     // Its story opens the Filters sheet: closed here, the three filters stay as chips.
-    { story: "pages-jobs-jobs--filter-the-postings", long: false, sheet: true },
+    {
+      name: "three filters",
+      story: "pages-jobs-jobs--filter-the-postings",
+      long: false,
+      status: false,
+      sheet: true,
+    },
   ])
-    test(`the List's panes take the panel's height under a compact top at ${String(size.width)} by ${String(size.height)} (${story})`, async ({
+    test(`the List's panes take the panel's height under a compact top at ${String(size.width)} by ${String(size.height)}, ${name}`, async ({
       page,
     }) => {
       await page.setViewportSize(size);
       await page.goto(`/iframe.html?id=${story}&viewMode=story`);
       await expect(page.getByText(/Open full page/).first()).toBeVisible();
+      if (status) {
+        await page.getByRole("button", { name: /^Shortlisted: \d/ }).click();
+        await expect(
+          page.getByRole("list", { name: "Active filters" }),
+        ).toBeVisible();
+      }
       if (sheet) {
         await expect(
           page.getByRole("dialog", { name: "Filters" }),
