@@ -1,5 +1,5 @@
 {
- "description": "One click Apply's agent (apply A19, A20), the apply journeys': on the invented job site of tests/ats_forms/a19/ (the fake ATS forms server, http://atsforms:8080) it opens the posting, follows its Apply link, fills step 1 (the name, the e-mail, the phone, the CV uploaded), clicks Next and writes the free text answer of step 2. Then, by its first message: without review_first and with the answer \"Six weeks\" in the saved answers, it types it, clicks Submit application itself, reads the confirmation and reports submitted; without review_first and with no saved answer, it never asks: it types \"One month\", sends, and reports that answer as chosen; with review_first it types the saved answer and calls apply_ready with the ref of Submit application; with gate_clicked (after the gate's click on the person's Confirm) it reads the confirmation page only and reports submitted. Refs are those browserd's snapshot gives on Chrome for Testing 153 (api/tests/browser/test_a19_native.py replays these calls on real Chromium).",
+ "description": "One click Apply's agent (apply A19, A20), the apply journeys': on the invented job site of tests/ats_forms/a19/ (the fake ATS forms server, http://atsforms:8080) it opens the posting, follows its Apply link, checks the form's role (Robot Arm Engineer, apply A50), fills step 1 (the name, the e-mail, the phone, the CV uploaded), clicks Next and writes the free text answer of step 2. Then, by its first message: without review_first and with the answer \"Six weeks\" in the saved answers, it types it, clicks Submit application itself, reads the confirmation and reports submitted; without review_first and with no saved answer, it never asks: it types \"One month\", sends, and reports that answer as chosen; with review_first it types the saved answer and calls apply_ready with the ref of Submit application; with gate_clicked (after the gate's click on the person's Confirm) it reads the confirmation page only and reports submitted. Refs are those browserd's snapshot gives on Chrome for Testing 153 (api/tests/browser/test_a19_native.py replays these calls on real Chromium).",
  "steps": [
   {
    "message": {
@@ -97,6 +97,42 @@
        "name": "mcp__app__browser_click",
        "input": {
         "ref": "e5"
+       }
+      }
+     ],
+     "stop_reason": "tool_use",
+     "usage": {
+      "input_tokens": 3000,
+      "output_tokens": 40,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
+     }
+    }
+   },
+   "unless_prompt": "\"gate_clicked\""
+  },
+  {
+   "sleep": 0.05,
+   "unless_prompt": "\"gate_clicked\""
+  },
+  {
+   "message": {
+    "type": "assistant",
+    "session_id": "{session_id}",
+    "uuid": "00000000-0000-4000-8000-0000000001f0",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fake_apply_agent_02b",
+     "type": "message",
+     "role": "assistant",
+     "model": "{model}",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_apply_agent_02b",
+       "name": "mcp__app__apply_role_check",
+       "input": {
+        "title": "Robot Arm Engineer"
        }
       }
      ],
