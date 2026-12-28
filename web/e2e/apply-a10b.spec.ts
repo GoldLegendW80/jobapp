@@ -174,7 +174,8 @@ test("a watched login wall resumes and submits only after approval", async () =>
 test("an unwatched Like waits, then a later sign in queues a review fill", async () => {
   const before = (await stub.submissions()).length;
   const job = await posting("4012346");
-  await page.goto("/jobs");
+  // Not Jobs: its pane shows the newest posting with its application's live view, a watched one.
+  await page.goto("/profile");
   expect(
     (
       await page.request.post(`/api/postings/${job}/like`, { headers: CSRF })

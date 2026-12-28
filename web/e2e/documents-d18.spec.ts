@@ -121,7 +121,9 @@ test("the gallery lists the templates and filters those with two columns", async
   const served = await all.getByRole("heading", { level: 3 }).count();
   expect(served).toBeGreaterThanOrEqual(3);
 
-  await page.getByLabel("Columns").selectOption({ label: "Two columns" });
+  await page
+    .getByLabel("Columns", { exact: true })
+    .selectOption({ label: "Two columns" });
   await expect(page.getByText(/ of \d+ templates match\./)).toBeVisible();
   const cards = all.locator("li[data-testid^=template-]");
   const shown = await cards.count();

@@ -105,7 +105,9 @@ test("A approves one fake submission; B and a signed-out person cannot read its 
       timeout: 180_000,
     });
     const open = section.locator("li[data-left=true]").filter({
-      has: page.locator("input, textarea, select, [role=group] button"),
+      has: page.locator(
+        "input, textarea, select, [role=group] button, [role=radiogroup] button",
+      ),
     });
     while ((await open.count()) > 0) {
       const count = await open.count();

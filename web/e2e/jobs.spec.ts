@@ -345,7 +345,10 @@ test("a new account starts empty, then holds the 433 rows with the CSV counts", 
   await expect(bodyRows(page).first()).toBeVisible();
   // The first posting is shown beside the list, and marked in it.
   await expect(bodyRows(page).first()).toHaveAttribute("aria-current", "true");
-  await expect(pane(page).getByRole("heading", { level: 2 })).toBeVisible();
+  // The posting's title is the pane's first level 2 heading; its parts have their own.
+  await expect(
+    pane(page).getByRole("heading", { level: 2 }).first(),
+  ).toBeVisible();
   await shots(page, "dashboard", false);
   expect(errors).toEqual([]);
 });
@@ -478,10 +481,11 @@ test("a detail with its posting, files, PDF preview and history; back keeps the 
   expect(target).toBeDefined();
   const job = target!;
 
-  const listUrl = `/jobs?status=applied&company=${encodeURIComponent(job.company)}`;
+  const listUrl = `/jobs?status=applied&company=${encodeURIComponent(job.company)}&job=${job.id}`;
   await page.goto(listUrl);
   await expect(bodyRows(page).first()).toBeVisible();
-  await postings(page).locator(`a[href="/jobs/${job.id}"]`).click();
+  // The posting open beside the list has no link of its own: its pane leads to its page.
+  await pane(page).getByRole("link", { name: "Open full page" }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${job.id}$`));
   await expect(
     page.getByRole("heading", { level: 1, name: job.title }),
@@ -554,16 +558,17 @@ test("keyboard: arrows move the selection, the posting beside follows, and Enter
   await page.goto("/jobs?sort=fit");
   const first = bodyRows(page).first();
   await expect(first).toBeVisible();
+  const third = bodyRows(page).nth(2);
+  // Read while it is not the current posting, whose title is no link.
+  const href = await third.locator("a").first().getAttribute("href");
+  const title = await third.locator("a").first().textContent();
+  const id = href?.split("/").at(-1) ?? "none";
   await first.focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
-  const third = bodyRows(page).nth(2);
   await expect(third).toBeFocused();
   await expect(third).toHaveAttribute("aria-current", "true");
-  const href = await third.locator("a").first().getAttribute("href");
-  const id = href?.split("/").at(-1) ?? "none";
   await expect(page).toHaveURL(new RegExp(`/jobs\\?sort=fit&job=${id}$`));
-  const title = await third.locator("a").first().textContent();
   await expect(
     pane(page).getByRole("heading", { level: 2, name: title ?? "" }),
   ).toBeVisible();

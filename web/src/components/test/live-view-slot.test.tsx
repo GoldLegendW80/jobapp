@@ -349,6 +349,44 @@ describe("no lease of the application's", () => {
     },
   );
 
+  it("asks no ticket for a lease read before it mounted, which has ended since", async () => {
+    // The job page mounts the submit slot when the approval lands, up to 3 s after the last read
+    // of the browser, which still names the fill the approval ended.
+    const opened = fakeScreens();
+    const tickets: string[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      if (request.url.endsWith("/api/browser/live/ticket"))
+        tickets.push(request.url);
+    };
+    server.events.on("request:start", listen);
+    browser(null, null);
+    const { client, rerender } = renderWithQuery(
+      <LiveViewSlot key="fill" idle={IDLE} leaseOf="none" />,
+    );
+    client.setQueryData(browserQueryKey, {
+      ...FREE,
+      holder: "you",
+      lease: lease({ purpose: "apply_fill" }),
+    });
+    const reads = () =>
+      client.getQueryState(browserQueryKey)?.dataUpdateCount ?? 0;
+    const cached = reads();
+    rerender(
+      <LiveViewSlot key="submit" idle={IDLE} leaseOf={OF_MINE} namedOnly />,
+    );
+    try {
+      // Whichever comes first: a read of its own, or a ticket for the lease of the cache.
+      await waitFor(() => {
+        expect(reads() > cached || tickets.length > 0).toBe(true);
+      });
+      expect(tickets).toEqual([]);
+    } finally {
+      server.events.removeListener("request:start", listen);
+    }
+    expect(screen.getByTestId("live-view-slot")).toHaveTextContent(IDLE);
+    expect(opened).toHaveLength(0);
+  });
+
   it("never shows another person's lease", async () => {
     const opened = fakeScreens();
     browser(lease(), "other");

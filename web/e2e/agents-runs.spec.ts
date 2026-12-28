@@ -193,7 +193,7 @@ test("another run is cancelled from its panel", async () => {
     "Cancelled",
   );
   await expect(
-    panel().getByRole("button", { name: /Cancel|Stopping/ }),
+    panel().getByRole("button", { name: /^(Cancel|Stopping)$/ }),
   ).toHaveCount(0);
   await expect(panel().getByText("Ended")).toBeVisible();
   const seen = await expectNoDuplicates();

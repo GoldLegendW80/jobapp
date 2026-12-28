@@ -93,7 +93,7 @@ async function noDash(page: Page, screen: string) {
 
 const seniority = (page: Page, name: string) =>
   page
-    .getByRole("group", { name: "Seniority" })
+    .getByRole("toolbar", { name: "Seniority" })
     .getByRole("button", { name, exact: true });
 const rate = (page: Page, which: "From" | "To" | "Currency") =>
   page.getByLabel(`${which} ${RATE}`, { exact: true });

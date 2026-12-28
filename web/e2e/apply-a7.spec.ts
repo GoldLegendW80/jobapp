@@ -137,7 +137,9 @@ for (const ats of ["greenhouse", "ashby"] as const) {
     // row with no control (a file, a skipped widget) is answered on the site and is not part of
     // the loop.
     const open = section.locator("li[data-left=true]").filter({
-      has: page.locator("input, textarea, select, [role=group] button"),
+      has: page.locator(
+        "input, textarea, select, [role=group] button, [role=radiogroup] button",
+      ),
     });
     let typed = 0;
     for (;;) {
