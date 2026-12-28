@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/item";
 import { Progress } from "@/components/ui/progress";
 import { describeError } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 import { FitBadge, StatusBadge } from "@/components/shared/jobs/badges";
 import { formatDateTime } from "@/features/jobs/helpers/format";
@@ -162,12 +163,16 @@ export function SweepProgress({ runner }: { runner: SweepRunner }) {
   return (
     <section
       aria-label="Search in progress"
-      className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground"
+      className={cn(
+        "flex flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground",
+        // One row on a window that fits the screen: the open browser views take a line of their own.
+        "fit:flex-row fit:flex-wrap fit:items-center fit:gap-x-4 fit:py-1.5 fit:[&>[data-state=open]]:basis-full",
+      )}
     >
       <div
         role="status"
         aria-live="polite"
-        className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm"
+        className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm fit:min-w-0 fit:flex-1"
       >
         <span className="font-medium">
           {total
@@ -192,7 +197,7 @@ export function SweepProgress({ runner }: { runner: SweepRunner }) {
         aria-valuemax={total || 1}
         aria-valuenow={done}
         aria-valuetext={undefined}
-        className="h-1.5 bg-muted [&>[data-slot=progress-indicator]]:rounded-full [&>[data-slot=progress-indicator]]:duration-500 [&>[data-slot=progress-indicator]]:motion-reduce:transition-none"
+        className="h-1.5 bg-muted fit:w-40 fit:shrink-0 [&>[data-slot=progress-indicator]]:rounded-full [&>[data-slot=progress-indicator]]:duration-500 [&>[data-slot=progress-indicator]]:motion-reduce:transition-none"
       />
       <SweepBrowsers sweep={sweep} />
     </section>

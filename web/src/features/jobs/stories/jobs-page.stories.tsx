@@ -1,17 +1,24 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import { expect, userEvent, within } from "storybook/test";
 
 import { AppAt } from "@/design-system/app-at";
+import { filledBefore } from "@/design-system/fixtures/onboarding";
 import {
   fakePostingDetails,
   LONG_TITLE_POSTING,
   NO_PAY_NO_FIT_POSTING,
 } from "@/design-system/fixtures/posting-details";
 import { POSTINGS } from "@/design-system/fixtures/postings";
+import {
+  runningSweep,
+  websiteOfSweep,
+} from "@/design-system/fixtures/sweep-progress";
 import { member, fakeSession } from "@/test/auth";
+import { emptySweeps } from "@/test/handlers";
 import { fakeJobsApi } from "@/test/jobs";
 import { fakeSearches } from "@/test/searches";
+import { server } from "@/test/server";
 import {
   REMOTE_SEARCH,
   WAITING_SEARCH,
@@ -113,6 +120,30 @@ export const SelectAPosting: Story = {
         name: POSTINGS[2]?.title,
       }),
     ).toBeVisible();
+  },
+};
+
+/** A search half way through its websites, the second read in the person's browser. */
+const SEARCH = runningSweep([
+  websiteOfSweep("Welcome to the Jungle", "done"),
+  websiteOfSweep("Free-Work", "running"),
+]);
+
+/** As a job seeker whose profile came before the setup steps, I want the list and the posting under the reminder to finish setting up while a search runs, so that I follow the search and read postings without scrolling. */
+export const SeeTheListWhileASearchRuns: Story = {
+  beforeEach: () => {
+    postings();
+    server.use(
+      http.get("*/api/opportunities/onboarding", () =>
+        HttpResponse.json(filledBefore),
+      ),
+      http.get("*/api/jobs/sweeps", () =>
+        HttpResponse.json({ ...emptySweeps, items: [SEARCH] }),
+      ),
+      http.get("*/api/jobs/sweeps/:id", () =>
+        HttpResponse.json({ ...SEARCH, new_jobs: [] }),
+      ),
+    );
   },
 };
 
