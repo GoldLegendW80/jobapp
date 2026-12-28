@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useFitsScreen } from "@/hooks/use-media-query";
+import { usePanelScrollsFirst } from "@/hooks/use-scroll-panel";
 import { cn } from "@/lib/utils";
 
 import { STICKY_SECTION_HEADERS } from "./fit-panel";
@@ -13,19 +15,28 @@ import { STICKY_SECTION_HEADERS } from "./fit-panel";
  * uses `PageBody fill` instead; this is for the others (tabs, columns, figures above the panels).
  */
 export function FitArea({
+  tall = false,
   className,
   children,
 }: {
+  /** Flows on every window, for a `FitTabs tall` that takes the panel's room under what stands above it. */
+  tall?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col fit:relative fit:min-h-64 fit:flex-1">
+    <div
+      className={cn(
+        "flex min-w-0 flex-col",
+        !tall && "fit:relative fit:min-h-64 fit:flex-1",
+      )}
+    >
       <div
         data-slot="fit-area"
         // Scrolls itself when what stands above its panels is taller than the room, never the shell.
         className={cn(
-          "flex min-w-0 flex-col gap-4 fit:absolute fit:inset-0 fit:overflow-y-auto",
+          "flex min-w-0 flex-col gap-4",
+          !tall && "fit:absolute fit:inset-0 fit:overflow-y-auto",
           className,
         )}
       >
@@ -34,6 +45,14 @@ export function FitArea({
     </div>
   );
 }
+
+/**
+ * A tall block (owner, 2026-12-28, Jobs and Applications): on a window that fits the screen it is
+ * as tall as the shell panel's room (`--panel-room`, set by the shell), so the panel scrolls by the
+ * height of what stands above it, and once scrolled to its end the block fills the panel down to
+ * its footer. Pair it with `usePanelScrollsFirst`, so a wheel over the block hides that top first.
+ */
+export const TALL = "fit:h-(--panel-room) fit:min-h-0 fit:flex-none";
 
 export interface FitTab {
   value: string;
@@ -52,6 +71,7 @@ export function FitTabs({
   tabs,
   value,
   onValueChange,
+  tall = false,
   className,
 }: {
   /** The tab list's accessible name. */
@@ -59,13 +79,22 @@ export function FitTabs({
   tabs: readonly FitTab[];
   value: string;
   onValueChange: (value: string) => void;
+  /** The tab list and the open panel are TALL, in a `FitArea tall`. */
+  tall?: boolean;
   className?: string;
 }) {
-  return (
+  const fits = useFitsScreen();
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  usePanelScrollsFirst(box, tall && fits);
+  const view = (
     <Tabs
       value={value}
       onValueChange={onValueChange}
-      className={cn("min-w-0 gap-3 fit:min-h-0 fit:flex-1", className)}
+      className={cn(
+        "min-w-0 fit:min-h-0 fit:flex-1",
+        tall ? "gap-2" : "gap-3",
+        className,
+      )}
     >
       <TabsList aria-label={label} className="shrink-0">
         {tabs.map((tab) => (
@@ -88,5 +117,12 @@ export function FitTabs({
         </TabsContent>
       ))}
     </Tabs>
+  );
+  return tall ? (
+    <div ref={setBox} className={cn("flex min-w-0 flex-col", TALL)}>
+      {view}
+    </div>
+  ) : (
+    view
   );
 }

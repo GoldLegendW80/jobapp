@@ -34,6 +34,7 @@ export function PageHeader({
   titleId,
   description,
   actions,
+  compact = false,
   className,
   titleRef,
 }: {
@@ -42,6 +43,8 @@ export function PageHeader({
   titleId?: string;
   description?: ReactNode;
   actions?: ReactNode;
+  /** One row: the description follows the title on its line (Jobs: the count), the actions on the right. */
+  compact?: boolean;
   className?: string;
   titleRef?: Ref<HTMLHeadingElement>;
 }) {
@@ -53,8 +56,20 @@ export function PageHeader({
           current={typeof title === "string" ? title : undefined}
         />
       ) : null}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
+      <div
+        className={cn(
+          "flex flex-wrap justify-between gap-3",
+          compact ? "items-center gap-y-2" : "items-end",
+        )}
+      >
+        <div
+          className={cn(
+            "flex min-w-0",
+            compact
+              ? "flex-wrap items-baseline gap-x-3 gap-y-0.5"
+              : "flex-col gap-0.5",
+          )}
+        >
           <h1
             id={titleId}
             ref={titleRef}

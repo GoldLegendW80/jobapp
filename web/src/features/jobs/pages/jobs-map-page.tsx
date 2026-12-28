@@ -3,7 +3,10 @@ import { useState } from "react";
 import { LoadError } from "@/components/blocks/load-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BulkBar } from "@/components/shared/jobs/jobs-actions/bulk-bar";
-import { FiltersToolbar } from "@/components/shared/jobs/filters/filters-toolbar";
+import {
+  FiltersStatuses,
+  FiltersToolbar,
+} from "@/components/shared/jobs/filters/filters-toolbar";
 import { JobsFrame } from "@/components/shared/jobs/jobs-frame";
 import { useFitsScreen } from "@/hooks/use-media-query";
 import { useTitle } from "@/hooks/use-title";
@@ -65,6 +68,25 @@ export function JobsMapPage() {
       actions={
         <HeaderActions finder={finder} selected={selection.ids} empty={empty} />
       }
+      toolbar={
+        empty ? undefined : (
+          <FiltersToolbar
+            filters={filters}
+            onChange={setFilters}
+            summary={summary}
+          />
+        )
+      }
+      statuses={
+        empty ? undefined : (
+          <FiltersStatuses
+            filters={filters}
+            onChange={setFilters}
+            summary={summary}
+            unavailable={counts.isError && !summary}
+          />
+        )
+      }
     >
       <SweepProgress runner={sweep} />
 
@@ -72,12 +94,6 @@ export function JobsMapPage() {
         <NoPostingsYet finder={finder} />
       ) : (
         <>
-          <FiltersToolbar
-            filters={filters}
-            onChange={setFilters}
-            summary={summary}
-            unavailable={counts.isError && !summary}
-          />
           {places.isError && !data ? (
             <LoadError query={places}>The map could not be loaded.</LoadError>
           ) : (

@@ -63,8 +63,9 @@ export const FULL_AUTO_INTRO =
  * or of an Apply click), their counts first as key figures, then Full auto's day, then one tab
  * per group: Waiting for you, each card's sentence of what happened and its one action; Under
  * way, with the live view of each one the assistant works on in the person's browser and each
- * one's place in line; Ended; and the follow ups. On a wide screen the page fits the window and
- * the open tab scrolls on its own. The page reads the queue again by itself while
+ * one's place in line; Ended; and the follow ups. On a window that fits the screen the tabs are as
+ * tall as the panel, which scrolls the compact top out of view (owner, 2026-12-28), and the open
+ * tab scrolls on its own. The page reads the queue again by itself while
  * something is under way, and keeps the app shell's count in step. A40: a box on each
  * application that can be relaunched (one that may have been sent, failed, not sent or
  * cancelled), the count of the selection and "Relaunch N applications" with its confirmation.
@@ -148,8 +149,9 @@ export function QueuePage() {
       : undefined;
 
   return (
-    <Page fill>
+    <Page compact>
       <PageHeader
+        compact
         titleRef={title}
         title="Applications"
         description={
@@ -167,14 +169,17 @@ export function QueuePage() {
           </Button>
         }
       />
-      <FitArea>
-        {query.data ? (
-          <QueueFigures
-            waiting={waiting.length}
-            underWay={underWay.length}
-            ended={ended?.length ?? null}
-          />
-        ) : null}
+      <FitArea tall className="gap-2">
+        <div className="flex flex-wrap items-start gap-2">
+          {query.data ? (
+            <QueueFigures
+              waiting={waiting.length}
+              underWay={underWay.length}
+              ended={ended?.length ?? null}
+            />
+          ) : null}
+          <FullAutoSummary on={fullAuto} />
+        </div>
         {chosen.length > 0 ? (
           <RelaunchBar
             count={chosen.length}
@@ -197,8 +202,8 @@ export function QueuePage() {
             Could not refresh just now: this may be out of date.
           </p>
         ) : null}
-        <FullAutoSummary on={fullAuto} />
         <FitTabs
+          tall
           label="Groups of applications"
           value={group ?? "waiting"}
           onValueChange={setGroup}
@@ -393,7 +398,7 @@ function QueueSection({
   );
 }
 
-/** The count of each group at a glance; Ended once the person's applications are read. */
+/** The count of each group at a glance, on one line; Ended once the person's applications are read. */
 function QueueFigures({
   waiting,
   underWay,
@@ -404,14 +409,15 @@ function QueueFigures({
   ended: number | null;
 }) {
   return (
-    <div className="grid grid-cols-3 gap-2 sm:gap-4 [&_[data-slot=key-figure]]:px-3 sm:[&_[data-slot=key-figure]]:px-[1.125rem]">
-      <KeyFigure label="Waiting for you" value={waiting} />
-      <KeyFigure label="Under way" value={underWay} />
+    <div className="grid min-w-0 flex-[3_1_30rem] grid-cols-3 gap-2">
+      <KeyFigure compact label="Waiting for you" value={waiting} />
+      <KeyFigure compact label="Under way" value={underWay} />
       <KeyFigure
+        compact
         label="Ended"
         value={
           ended ?? (
-            <span className="text-base font-normal text-muted-foreground">
+            <span className="text-sm font-normal text-muted-foreground">
               Not read yet
             </span>
           )

@@ -27,6 +27,7 @@ export function KeyFigure({
   icon: Icon,
   delta,
   note,
+  compact = false,
   className,
 }: {
   label: string;
@@ -34,8 +35,25 @@ export function KeyFigure({
   icon?: LucideIcon;
   delta?: Delta;
   note?: ReactNode;
+  /** One line, the label then the value, for a row of figures above a page's panes (Applications). */
+  compact?: boolean;
   className?: string;
 }) {
+  if (compact)
+    return (
+      <div
+        data-slot="key-figure"
+        className={cn(
+          "flex min-w-0 items-baseline justify-between gap-3 rounded-xl border bg-card px-3 py-1.5 text-card-foreground",
+          className,
+        )}
+      >
+        <span className="truncate text-sm text-muted-foreground">{label}</span>
+        <span className="text-lg leading-tight font-semibold tracking-tight tabular-nums">
+          {value}
+        </span>
+      </div>
+    );
   return (
     <div
       data-slot="key-figure"

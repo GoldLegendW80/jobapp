@@ -16,6 +16,7 @@ export function PageTabs({
   label,
   tabs,
   fill = false,
+  beside,
   children,
 }: {
   /** The tab list's accessible name, "Jobs views". */
@@ -23,6 +24,8 @@ export function PageTabs({
   tabs: readonly PageTab[];
   /** The open view takes the height the page leaves, as `Page fill`. */
   fill?: boolean;
+  /** What every view shares, on the tab list's row after it (the Jobs search), the view closer under it. */
+  beside?: ReactNode;
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
@@ -40,6 +43,15 @@ export function PageTabs({
     list.scrollLeft +=
       inner.left - outer.left - (outer.width - inner.width) / 2;
   }, [listId, current]);
+  const list = (
+    <TabsList id={listId} aria-label={label}>
+      {tabs.map((tab) => (
+        <TabsTrigger key={pathOf(tab)} value={pathOf(tab)}>
+          {tab.label}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  );
   return (
     <Tabs
       value={current}
@@ -48,15 +60,16 @@ export function PageTabs({
         const next = tabs.find((tab) => pathOf(tab) === path);
         if (next && path !== pathname) void navigate(next.to);
       }}
-      className={cn("gap-4", fill && "min-h-0 flex-1")}
+      className={cn(beside ? "gap-2" : "gap-4", fill && "min-h-0 flex-1")}
     >
-      <TabsList id={listId} aria-label={label}>
-        {tabs.map((tab) => (
-          <TabsTrigger key={pathOf(tab)} value={pathOf(tab)}>
-            {tab.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+      {beside ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {list}
+          {beside}
+        </div>
+      ) : (
+        list
+      )}
       <TabsContent
         value={current}
         className={cn("min-w-0", fill && "flex min-h-0 flex-col")}

@@ -329,6 +329,13 @@ describe("Full auto in the review queue", () => {
     expect(today).toHaveTextContent(
       "2 submitted, 1 being sent, 7 sent to you for review.",
     );
+    // The reasons are folded in the compact row of figures, a click away.
+    expect(
+      within(today).queryByRole("list", { name: "Why they were sent to you" }),
+    ).toBeNull();
+    await userEvent.click(
+      within(today).getByRole("button", { name: "Why they were sent to you" }),
+    );
     const why = within(today).getByRole("list", {
       name: "Why they were sent to you",
     });
