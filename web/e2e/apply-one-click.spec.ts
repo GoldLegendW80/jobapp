@@ -128,7 +128,8 @@ async function postingOn(
     data: { kinds: ["cv", "letter"], script: "journey" },
   });
   expect(written.status()).toBe(202);
-  await waitForPostingDocuments(page.request, job);
+  // Version 2 of each is the hiring panel's rebuild (D29): until then a letter is still written.
+  await waitForPostingDocuments(page.request, job, { cv: 1, letter: 1 });
   return job;
 }
 
