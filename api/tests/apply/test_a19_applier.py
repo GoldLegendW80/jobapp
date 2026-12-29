@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
+import sys
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -732,3 +735,34 @@ def test_a_rehearsal_never_runs_the_agent(
     assert apply(services_, app_id) == "dry_run"
     assert services_.fill.leases.acquired == []
     assert site.calls == []
+
+
+def test_the_first_run_after_the_worker_starts_has_its_browser_tools() -> None:
+    """A fresh worker imports no finder, so the run itself registers B20's browser set: an
+    unknown tool name made the first One click Apply after a start crash as an internal error."""
+    script = """
+import asyncio, json, uuid
+from types import SimpleNamespace
+from app import worker
+from app.agents import runner, tools
+from app.apply import applier, run
+missing = []
+async def execute(context, run_id):
+    missing.extend(name for name in applier.TOOLS if name not in tools.FACTORIES)
+runner.execute = execute
+answers = iter([uuid.uuid4(), applier.Ran()])
+run._in_db = lambda sessions, work: next(answers)
+context = SimpleNamespace(clock=lambda: None, sessions=None)
+session = SimpleNamespace(tools=SimpleNamespace(user_id=str(uuid.uuid4())))
+asyncio.run(applier.RuntimeApplier(lambda: context)(session, "{}"))
+print(json.dumps(missing))
+"""
+    ran = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr[-2000:]
+    assert json.loads(ran.stdout.strip().splitlines()[-1]) == []

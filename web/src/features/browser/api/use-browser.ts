@@ -35,16 +35,23 @@ export function useBrowser(
 }
 
 /**
- * The browser as read since the calling component mounted, every `refetchInterval`: undefined
- * until a read succeeds, since the cache may hold the lease of an earlier one.
+ * The browser as read since the calling component mounted, every `refetchInterval` while
+ * `enabled`: undefined until a read succeeds, since the cache may hold a lease that has ended.
  */
-export function useFreshBrowser(refetchInterval: number): Browser | undefined {
+export function useFreshBrowser(
+  refetchInterval: number,
+  enabled = true,
+): Browser | undefined {
   const client = useQueryClient();
   // The successful reads of the browser before this mount: a failed read keeps the cache.
   const [before] = useState(
     () => client.getQueryState(browserQueryKey)?.dataUpdateCount ?? 0,
   );
-  const query = useBrowser({ refetchInterval, refetchOnMount: "always" });
+  const query = useBrowser({
+    refetchInterval,
+    refetchOnMount: "always",
+    enabled,
+  });
   // `dataUpdatedAt` is read so that every successful read renders again.
   const fresh =
     query.dataUpdatedAt > 0 &&
