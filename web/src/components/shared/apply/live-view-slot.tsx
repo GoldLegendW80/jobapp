@@ -10,7 +10,7 @@ import {
   personOwnsInput,
   type Browser,
 } from "@/features/browser/api/browser-api";
-import { useBrowser } from "@/features/browser/api/use-browser";
+import { useFreshBrowser } from "@/features/browser/api/use-browser";
 import { LiveBrowser } from "@/components/shared/browser/live-browser";
 import { HandoffBanner } from "@/components/shared/browser/handoff-banner";
 import { LiveViewPlaceholder } from "@/components/shared/browser/live-views";
@@ -71,11 +71,9 @@ function useApplicationLease(
   purposes: ReadonlySet<string>,
   namedOnly = false,
 ) {
-  const query = useBrowser({
-    refetchInterval: LEASE_POLL_MS,
-    enabled: leaseOf !== "none",
-  });
-  return applicationLease(query.data, leaseOf, purposes, namedOnly);
+  // Read since this slot mounted: the cache may name a lease that ended, which has no ticket.
+  const browser = useFreshBrowser(LEASE_POLL_MS, leaseOf !== "none");
+  return applicationLease(browser, leaseOf, purposes, namedOnly);
 }
 
 /**

@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
+import sys
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -732,3 +735,58 @@ def test_a_rehearsal_never_runs_the_agent(
     assert apply(services_, app_id) == "dry_run"
     assert services_.fill.leases.acquired == []
     assert site.calls == []
+
+
+def test_the_first_run_after_the_worker_starts_has_its_browser_tools() -> None:
+    """A fresh worker imports no finder, so the run itself registers B20's browser set: an
+    unknown tool name made the first One click Apply after a start crash as an internal error."""
+    script = """
+import asyncio, json, uuid
+from types import SimpleNamespace
+from app import worker
+from app.agents import runner, tools
+from app.apply import applier, run
+missing = []
+async def execute(context, run_id):
+    missing.extend(name for name in applier.TOOLS if name not in tools.FACTORIES)
+runner.execute = execute
+answers = iter([uuid.uuid4(), applier.Ran()])
+run._in_db = lambda sessions, work: next(answers)
+context = SimpleNamespace(clock=lambda: None, sessions=None)
+session = SimpleNamespace(tools=SimpleNamespace(user_id=str(uuid.uuid4())))
+asyncio.run(applier.RuntimeApplier(lambda: context)(session, "{}"))
+print(json.dumps(missing))
+"""
+    assert _in_a_fresh_interpreter(script) == []
+
+
+# The run registers its browser tools itself (above): the worker's start must not import the
+# finder, whose sweep agents the agents queue's timeout must not count.
+REGISTERED_BY_THE_RUN = {"apply_agent"}
+
+
+def test_a_worker_start_registers_every_agents_tools_but_the_apply_agents() -> None:
+    script = """
+import json
+from app import worker
+worker.register_modules()
+from app.agents import definitions, tools
+print(json.dumps(sorted(
+    name for name, agent in definitions.AGENTS.items()
+    if any(tool not in tools.FACTORIES for tool in agent.tools)
+)))
+"""
+    assert set(_in_a_fresh_interpreter(script)) <= REGISTERED_BY_THE_RUN
+
+
+def _in_a_fresh_interpreter(script: str) -> Any:
+    """The JSON `script` prints last, run where no test has imported anything yet."""
+    ran = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr[-2000:]
+    return json.loads(ran.stdout.strip().splitlines()[-1])
