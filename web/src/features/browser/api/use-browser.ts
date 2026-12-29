@@ -5,7 +5,7 @@ import {
   type UseMutationOptions,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   browserQueryKey,
@@ -35,27 +35,34 @@ export function useBrowser(
 }
 
 /**
- * The browser as read since the calling component mounted, every `refetchInterval` while
- * `enabled`: undefined until a read succeeds, since the cache may hold a lease that has ended.
+ * The browser as read since the calling component mounted, or since `enabled` last turned true,
+ * every `refetchInterval` while `enabled`: undefined until such a read succeeds, since the cache
+ * may hold a lease that has ended.
  */
 export function useFreshBrowser(
   refetchInterval: number,
   enabled = true,
 ): Browser | undefined {
   const client = useQueryClient();
-  // The successful reads of the browser before this mount: a failed read keeps the cache.
-  const [before] = useState(
-    () => client.getQueryState(browserQueryKey)?.dataUpdateCount ?? 0,
-  );
+  const reads = () =>
+    client.getQueryState(browserQueryKey)?.dataUpdateCount ?? 0;
+  // The successful reads of the browser before that moment: a failed read keeps the cache.
+  const [since, setSince] = useState(() => ({ enabled, before: reads() }));
+  if (since.enabled !== enabled) setSince({ enabled, before: reads() });
   const query = useBrowser({
     refetchInterval,
     refetchOnMount: "always",
     enabled,
   });
+  const { refetch } = query;
+  const wasEnabled = useRef(enabled);
+  useEffect(() => {
+    // Turned on after the mount: a cache within its stale time is not read again by itself.
+    if (enabled && !wasEnabled.current) void refetch({ cancelRefetch: false });
+    wasEnabled.current = enabled;
+  }, [enabled, refetch]);
   // `dataUpdatedAt` is read so that every successful read renders again.
-  const fresh =
-    query.dataUpdatedAt > 0 &&
-    (client.getQueryState(browserQueryKey)?.dataUpdateCount ?? 0) > before;
+  const fresh = query.dataUpdatedAt > 0 && reads() > since.before;
   return fresh ? query.data : undefined;
 }
 

@@ -387,6 +387,31 @@ describe("no lease of the application's", () => {
     expect(opened).toHaveLength(0);
   });
 
+  it("reads the browser when its lease is named after it mounted, so the view needs no poll", async () => {
+    // The job page of an application waiting for the person mounts the slot with no lease while
+    // its events load, then names the lease on the same slot, with a read of the browser cached.
+    const opened = fakeScreens();
+    browser(lease({ purpose: "apply_agent" }));
+    const { client, rerender } = renderWithQuery(
+      <LiveViewSlot idle={IDLE} leaseOf="none" />,
+    );
+    client.setQueryData(browserQueryKey, {
+      ...FREE,
+      holder: "you",
+      lease: lease({ purpose: "apply_agent" }),
+    });
+    const reads = () =>
+      client.getQueryState(browserQueryKey)?.dataUpdateCount ?? 0;
+    const cached = reads();
+    rerender(<LiveViewSlot idle={IDLE} leaseOf={OF_MINE} />);
+    // Its own read, well before the next poll of the browser 3 s on.
+    await waitFor(() => {
+      expect(reads()).toBeGreaterThan(cached);
+    });
+    await connected(opened);
+    expect(screen.queryByText(IDLE)).toBeNull();
+  });
+
   it("never shows another person's lease", async () => {
     const opened = fakeScreens();
     browser(lease(), "other");
