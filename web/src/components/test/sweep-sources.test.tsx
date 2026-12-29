@@ -92,6 +92,40 @@ it("says a LinkedIn public search not run yet was not searched this time", () =>
   );
 });
 
+// A person not signed in to LinkedIn: the public job search takes the browser search's slot
+// (linkedin_guest.fall_back), and LinkedIn is one line, the one of the search that ran.
+it("lists LinkedIn once when its public job search ran in place of the browser search", () => {
+  render(
+    <SweepSources
+      sources={[
+        source({
+          mode: "llm_browser",
+          phase: "done",
+          outcome: "not_attempted",
+          reason: "linkedin_signin",
+          error: "linkedin_signin",
+          fallback: "guest",
+          result_pages: 0,
+        }),
+        source({
+          mode: "api",
+          phase: "done",
+          outcome: "complete",
+          fallback: "guest",
+          fallback_after: "linkedin_signin",
+          searches: 1,
+          searched: [{ title: "engineer", place: "Paris" }],
+        }),
+      ]}
+    />,
+  );
+  const items = screen.getAllByRole("listitem");
+  expect(items).toHaveLength(1);
+  expect(items[0]).toHaveTextContent(
+    /^LinkedIn: .*Searched with LinkedIn's public job search/,
+  );
+});
+
 // Merged with the company boards, job feeds and alert e-mails (owner, 2026-10-30): LinkedIn's
 // public job search stays among the job sites; a board and a feed, also mode api, keep their own
 // blocks.
