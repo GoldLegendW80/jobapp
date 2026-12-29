@@ -96,7 +96,9 @@ export function useQueueCardActions(
     }) => saveAnswer(item.id, answer.field_key, value),
     onMutate: clearNotice,
     // The answer changes the form's hash: Approve only ever offers the form the api answered.
-    onSuccess: (changed) => {
+    onSuccess: async (changed) => {
+      // A read started before the answer was committed would put the old form back over it.
+      await queryClient.cancelQueries({ queryKey: approvalKey(item.id) });
       queryClient.setQueryData(approvalKey(item.id), changed);
       void queryClient.invalidateQueries({ queryKey: queueKey });
     },

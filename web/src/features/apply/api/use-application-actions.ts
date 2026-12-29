@@ -118,7 +118,9 @@ export function useApplicationActions(
     onMutate: clearNotice,
     // The answer changes the form's hash: show the approval the api answered with, so Approve
     // never offers the old one, and read the state of the application again.
-    onSuccess: (changed) => {
+    onSuccess: async (changed) => {
+      // A read started before the answer was committed would put the old form back over it.
+      await queryClient.cancelQueries({ queryKey: approvalKey(id as string) });
       queryClient.setQueryData(approvalKey(id as string), changed);
       void queryClient.invalidateQueries({ queryKey: applicationsKey(jobId) });
     },
