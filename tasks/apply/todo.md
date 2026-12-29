@@ -926,3 +926,25 @@ source decorations".
   level or a common word ("Engineer | Engineer Group" for "Engineer SAS", "Engineer | Data Group"
   for "Data", "Senior Group" for "Senior plc"); `COUNTRIES` holds "ca" and "us", which some feeds
   write for a state ("Paris, CA"), so a place of the posting then "CA" drops.
+
+## A54: the first apply run after a worker start has its tools, and the live view asks no stale ticket (issue #1050)
+
+Found by UI23's journeys on main (issue #1050, pull request #1058), shipped ahead of them. Branch
+`apply/A54-first-run-tools-and-live-ticket`.
+
+- Done: `RuntimeApplier.__call__` imports `app.browser.finder_tools` itself, since a fresh worker
+  no longer imports the finder at its start: the first `apply_agent` run after a start named
+  browser tools the runner did not know and failed (`agent_failed`). Test:
+  api/tests/apply/test_a19_applier.py, `test_the_first_run_after_the_worker_starts_has_its_browser_tools`
+  (a fresh interpreter).
+- Done: the live view slot reads the browser through `useFreshBrowser`, now with an `enabled`
+  flag, so it acts only on a read made since it mounted: the slot mounted by an approval no
+  longer asks a ticket for the fill lease the cache still named, which the api refused with a
+  403. Test: web/src/components/test/live-view-slot.test.tsx, "asks no ticket for a lease read
+  before it mounted, which has ended since". Review round 1: a slot whose lease is named after it
+  mounted (the job page of an application waiting for the person, while its events load) counts
+  reads from that moment and reads the browser then, instead of waiting for the next 3 s poll.
+  Test: the same file, "reads the browser when its lease is named after it mounted".
+- Done: after `worker.register_modules()`, every agent's tools are registered but the apply
+  agent's, which its run registers. Test: test_a19_applier.py,
+  `test_a_worker_start_registers_every_agents_tools_but_the_apply_agents`.

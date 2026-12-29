@@ -757,6 +757,30 @@ session = SimpleNamespace(tools=SimpleNamespace(user_id=str(uuid.uuid4())))
 asyncio.run(applier.RuntimeApplier(lambda: context)(session, "{}"))
 print(json.dumps(missing))
 """
+    assert _in_a_fresh_interpreter(script) == []
+
+
+# The run registers its browser tools itself (above): the worker's start must not import the
+# finder, whose sweep agents the agents queue's timeout must not count.
+REGISTERED_BY_THE_RUN = {"apply_agent"}
+
+
+def test_a_worker_start_registers_every_agents_tools_but_the_apply_agents() -> None:
+    script = """
+import json
+from app import worker
+worker.register_modules()
+from app.agents import definitions, tools
+print(json.dumps(sorted(
+    name for name, agent in definitions.AGENTS.items()
+    if any(tool not in tools.FACTORIES for tool in agent.tools)
+)))
+"""
+    assert set(_in_a_fresh_interpreter(script)) <= REGISTERED_BY_THE_RUN
+
+
+def _in_a_fresh_interpreter(script: str) -> Any:
+    """The JSON `script` prints last, run where no test has imported anything yet."""
     ran = subprocess.run(
         [sys.executable, "-c", script],
         cwd=Path(__file__).resolve().parents[2],
@@ -765,4 +789,4 @@ print(json.dumps(missing))
         check=False,
     )
     assert ran.returncode == 0, ran.stderr[-2000:]
-    assert json.loads(ran.stdout.strip().splitlines()[-1]) == []
+    return json.loads(ran.stdout.strip().splitlines()[-1])
