@@ -249,7 +249,9 @@ test("Find jobs on a website: live progress, summary, history, list refreshed", 
   const dialog = page.getByRole("dialog", { name: "1 new posting found" });
   await expect(dialog).toBeVisible({ timeout: 300_000 });
   page.off("request", onRequest);
-  expect(polls).toEqual([]);
+  // The run's end toast reads the sweep once to name its search (use-run-ends.ts withSearch);
+  // the polling fallback would read it again every few seconds of the search.
+  expect(polls.length).toBeLessThanOrEqual(1);
   await expect(dialog).toContainText("1 website searched");
   const links = dialog
     .getByRole("region", { name: "New postings" })

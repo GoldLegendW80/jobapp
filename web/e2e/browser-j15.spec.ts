@@ -387,9 +387,27 @@ test("the websites end in words, the company page is neither kept nor searched, 
   // BROWSER_SOURCES_BASE_URL they open the pages service's /b8/<platform>/, never the real
   // host; what that page holds is not asserted here (no fake of their search yet).
   for (const kind of Object.keys(PERMISSIONS)) {
-    const source = sources.find((item) => item.kind === kind);
+    const source = sources.find(
+      (item) => item.kind === kind && item.mode === "llm_browser",
+    );
     expect(source, detail).toMatchObject({ mode: "llm_browser" });
     expect(source?.error ?? "", detail).not.toMatch(/^permission_/);
+    if (kind === "linkedin") {
+      // She is not signed in to LinkedIn: its public job search takes the browser search's
+      // slot (linkedin_guest.fall_back), and the summary names LinkedIn once.
+      expect(source, detail).toMatchObject({
+        outcome: "not_attempted",
+        reason: "linkedin_signin",
+        fallback: "guest",
+      });
+      expect(
+        sources.filter(
+          (item) => item.kind === "linkedin" && item.mode === "api",
+        ),
+        detail,
+      ).toHaveLength(1);
+      continue;
+    }
     expect(source?.result_pages ?? 0, detail).toBeGreaterThanOrEqual(1);
   }
   // Her own website: searched through the finder's tools, the posting verified and saved
