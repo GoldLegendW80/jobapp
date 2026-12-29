@@ -28,10 +28,11 @@ import {
  * nothing is sent (the api answers the same body with a 422 naming the field); A fixes it and
  * saves. At desktop width a reload shows every value, the Preferences card sets the tone of
  * documents to Warm with its own Save, a reload keeps it, and the revisions list one per save
- * (search, then preferences). A rescores all postings: the Payments one rises by exactly 7 (two
- * of the three parts: seniority and industry), the Build Systems one keeps its fit and stays in
- * the deck, the Ledger one keeps the fit set by hand, and the Payments card reads "Also fits:
- * senior, fintech.". Person B, signed in beside A, sees none of A's fields. No screen shows a dash.
+ * (search, then preferences). A rescores all postings: the Payments one rises by 7 percent of the
+ * room above its fit (two of the three parts: seniority and industry), the Build Systems one
+ * keeps its fit and stays in the deck, the Ledger one keeps the fit set by hand, and the Payments
+ * card reads "Also fits: senior, fintech.". Person B, signed in beside A, sees none of A's
+ * fields. No screen shows a dash.
  *
  * Locally, as opportunities-all.config.ts says, then:
  *   E2E_CADDY_URL=... E2E_ATS_FORMS_URL=... E2E_COMPOSE_PROJECT=... \
@@ -158,7 +159,7 @@ test.afterAll(async () => {
 test("A sets seniority, industries and a daily rate by keyboard at 375 px; the 422 shows inline first", async () => {
   expect(before.payments.fit).not.toBeNull();
   expect(before.payments.fit_overridden).toBe(false);
-  expect(before.payments.fit!).toBeLessThanOrEqual(93); // room for the 7 points
+  expect(before.payments.fit!).toBeLessThanOrEqual(85); // room for the bonus to show
   expect(before.ledger).toEqual(
     expect.objectContaining({ fit: 66, fit_overridden: true }),
   );
@@ -318,7 +319,7 @@ test("at desktop width a reload keeps the values; Preferences sets the tone with
   await expect(drawer).toBeHidden();
 });
 
-test("a rescore adds 7 to the matching posting only, keeps the hand fit, and the card says why", async () => {
+test("a rescore adds the bonus to the matching posting only, keeps the hand fit, and the card says why", async () => {
   test.setTimeout(240_000);
   await pageA.goto("/jobs");
   await pageA.getByRole("button", { name: "More actions" }).click();
@@ -339,7 +340,9 @@ test("a rescore adds 7 to the matching posting only, keeps the hand fit, and the
   const payments = await job(pageA, ids.payments);
   const build = await job(pageA, ids.build);
   const ledger = await job(pageA, ids.ledger);
-  expect(payments.fit).toBe(before.payments.fit! + 7);
+  // Two of three parts earn 7 points, a share of the room left above the fit (scoring.with_bonus).
+  const fit = before.payments.fit!;
+  expect(payments.fit).toBe(fit + Math.round((7 * (100 - fit)) / 100));
   expect(payments.fit_overridden).toBe(false);
   expect(build.fit).toBe(before.build.fit);
   expect(ledger).toEqual(
@@ -350,10 +353,16 @@ test("a rescore adds 7 to the matching posting only, keeps the hand fit, and the
   const listed = deck.cards.map((card) => card.id);
   expect(listed).toContain(ids.payments);
   expect(listed).toContain(ids.build);
-  expect(listed[0]).toBe(ids.payments);
+  // The bonus lifts Payments above Build Systems; Ledger, fit 66 set by hand, leads the deck.
+  expect(listed.indexOf(ids.payments)).toBeLessThan(listed.indexOf(ids.build));
+  expect(listed[0]).toBe(ids.ledger);
 
   await pageA.goto("/discover");
   const card = pageA.getByTestId("deck-card");
+  await expect(card.getByRole("heading", { level: 2 })).toHaveText(
+    titles.ledger,
+  );
+  await pageA.getByRole("button", { name: "Pass", exact: true }).click();
   await expect(card.getByRole("heading", { level: 2 })).toHaveText(
     titles.payments,
   );
