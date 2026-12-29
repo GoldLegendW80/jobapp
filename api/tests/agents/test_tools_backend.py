@@ -103,6 +103,8 @@ def test_every_recorded_stream_parses(name: str) -> None:
     allowed_keys = {"sleep", "message", "raise", "if_prompt", "unless_prompt"}
     # Agents A13: a step replayed on some tries of a run only.
     allowed_keys |= {"before_try", "from_try"}
+    # A step replayed after tool results of some text only (a writer's default stream).
+    allowed_keys |= {"if_result", "unless_result"}
     # Jobs J25: an `each` step is one copy of its step per item of a JSON list variable; check
     # its own shape, then parse two copies of it (the replayed stream).
     for step in script["steps"]:
