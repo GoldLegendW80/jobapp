@@ -333,7 +333,11 @@ test("box unticked, no documents: Apply on the Jobs list row writes them, then t
   });
   await expect(confirm).toContainText(`${person.posting.company}, ${title}`);
   await confirm.getByRole("button", { name: "Apply to 1" }).click();
-  await confirm.getByRole("button", { name: "Close" }).click();
+  // The click turns the confirmation into its summary, a dialog of another name.
+  await page
+    .getByRole("alertdialog", { name: "Applying to 1 posting" })
+    .getByRole("button", { name: "Close" })
+    .click();
   // Still on the list: the row links to the application under way.
   await expect(
     page.getByRole("link", {
