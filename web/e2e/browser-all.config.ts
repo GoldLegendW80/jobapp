@@ -5,7 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
  * Caddy with its browser (compose profile `browser`) and the static pages of
  * tests/browser_pages/ (tests/browser-pages.compose.yml, service pages): each
  * web/e2e/browser-*.spec.ts, one after the other, on the one browser of the stack, each with
- * accounts of its own. No journey ever opens a real site.
+ * accounts of its own. No journey ever opens a real site, and the Anthropic stub answers the
+ * Model access check (b10 saves an invented key the stub refuses).
  *
  *   browser-b3   leases and the queue of the api (task B3)
  *   browser-b4   the live view of an assistant's lease: Take over and Give back (task B4)
@@ -33,7 +34,7 @@ import { defineConfig, devices } from "@playwright/test";
  * .github/scripts/e2e_groups.py reads SPEC_PREFIX below to know which files that covers.
  *
  *   COMPOSE_PROFILES=browser HTTP_PORT=8097 docker compose -p jobapp-b7 -f compose.yml \
- *     -f tests/browser-pages.compose.yml up -d --build --wait
+ *     -f tests/browser-pages.compose.yml -f tests/anthropic-stub.compose.yml up -d --build --wait
  *   docker compose -p jobapp-b7 -f compose.yml exec -T api alembic upgrade head
  *   E2E_CADDY_URL=http://127.0.0.1:8097 E2E_COMPOSE_PROJECT=jobapp-b7 \
  *     pnpm --dir web exec playwright test -c e2e/browser-all.config.ts

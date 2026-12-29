@@ -22,6 +22,7 @@ import { LiveBrowser } from "./live-browser";
 import { hostOf } from "@/features/browser/api/site-logins-api";
 import { useBrowser } from "@/features/browser/api/use-browser";
 import {
+  useSignInOpened,
   useSiteDone,
   useSiteLogins,
   useStartSignIn,
@@ -56,7 +57,7 @@ export function SiteSignIn({
 }) {
   const hintId = useId();
   const host = hostOf(url);
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useSignInOpened(host);
   const [place, setPlace] = useState<QueuePlace | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const logins = useSiteLogins();

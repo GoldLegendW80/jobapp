@@ -4,6 +4,7 @@ import {
   useQueryClient,
   type UseMutationOptions,
 } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { browserQueryKey, startSession, type Session } from "./browser-api";
 import {
@@ -51,4 +52,25 @@ export function useSiteDone(
       return handlers.onSuccess?.(...args);
     },
   });
+}
+
+const openedKey = (host: string | null) =>
+  ["browser", "signin-opened", host] as const;
+
+/**
+ * Whether the person opened a website's Sign in and has not clicked Done yet, kept in the query
+ * client rather than the row: Find jobs is a drawer on a phone and a dialog above, so crossing
+ * that width mounts the row again mid session (b7), and Done must still be there.
+ */
+export function useSignInOpened(host: string | null) {
+  const client = useQueryClient();
+  client.setQueryDefaults(["browser", "signin-opened"], { gcTime: Infinity });
+  const [opened, setState] = useState(
+    () => client.getQueryData<boolean>(openedKey(host)) === true,
+  );
+  const setOpened = (value: boolean) => {
+    client.setQueryData(openedKey(host), value);
+    setState(value);
+  };
+  return [opened, setOpened] as const;
 }

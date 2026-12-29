@@ -95,6 +95,33 @@ describe("SiteSignIn", () => {
     ).toBeInTheDocument();
   });
 
+  // Find jobs is a drawer on a phone and a dialog above: crossing that width mounts the row again.
+  it("keeps Done for the session it opened when the row is mounted again", async () => {
+    const calls = fakeApi([]);
+    const { rerender } = renderWithQuery(
+      <SiteSignIn key="drawer" url={SITE} />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Sign in to members.example.test",
+      }),
+    );
+    expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
+    rerender(<SiteSignIn key="dialog" url={SITE} />);
+    expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
+    expect(screen.getByText(SIGN_IN_HINT)).toBeInTheDocument();
+    expect(calls.sessions).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText("Signed in")).toBeInTheDocument();
+    rerender(<SiteSignIn key="drawer" url={SITE} />);
+    expect(
+      await screen.findByRole("button", {
+        name: "Sign in to members.example.test",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
   it("says so when the browser kept no login of the website", async () => {
     fakeApi([], "not_signed_in");
     renderWithQuery(<SiteSignIn url={SITE} />);
