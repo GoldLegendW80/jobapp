@@ -52,6 +52,15 @@ from tests.documents.writer_support import (
 
 __all__ = ["db", "engine", "factory", "migrated_url"]
 
+# What morgan's profile section `experience` answers the default streams' first reads.
+JOURNEYS = '{"employer_key": "quillmere"}'
+# The default streams of the writes the app starts itself (generate.DEFAULT_SCRIPTS).
+DEFAULTS = (
+    ("cv", "documents_cv_valid"),
+    ("cv", "documents_cv_panel"),
+    ("letter", "documents_letter_valid"),
+    ("letter", "documents_letter_panel"),
+)
 # The posting of `invented()`, as `addPosting` sends it.
 COMPANY = "Brindle Example Labs"
 TITLE = "Senior Platform Engineer"
@@ -105,15 +114,17 @@ def morgan(factory: sessionmaker[Session], migrated_url: str) -> Person:
     return who
 
 
-def _click(who: Person) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+def _click(who: Person, named: bool = True) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
     """What the page's one click does through the write route with `script: "journey"`: the CV's
-    generation, which the letter follows, and its run. (document id, generation id, run id)"""
+    generation, which the letter follows, and its run. (document id, generation id, run id)
+    Not `named`: a write the app starts itself (Apply with no documents), on the default streams."""
     with who.factory() as db:
         document = store.get_or_create(db, who.user, who.posting, Kind.cv, at=AT)
         figures = estimate.for_posting(db, who.user, who.posting, None)
         stored: dict[str, Any] = dict(estimate.as_json(figures))
         stored[generate.LETTER_FOLLOWS] = True
-        stored[generate.LETTER_SCRIPT] = "documents_letter_journey"
+        if named:
+            stored[generate.LETTER_SCRIPT] = "documents_letter_journey"
         generation = generate.create(
             db,
             document,
@@ -124,31 +135,32 @@ def _click(who: Person) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
             figures.ceiling,
             at=AT,
         )
-        run = generate.start(
-            db, generation, at=AT, script="documents_cv_journey", settings=who.settings
-        )
+        script = "documents_cv_journey" if named else None
+        run = generate.start(db, generation, at=AT, script=script, settings=who.settings)
         db.commit()
         return document.id, generation.id, run.id
 
 
-def _submitted(script: str, tool: str) -> list[dict[str, Any]]:
+def _submitted(script: str, tool: str, results: str = "") -> list[dict[str, Any]]:
     return [
         block["input"]
         for step in fake_backend.load(script)["steps"]
+        if fake_backend.kept(step, "", results=results)
         for block in step.get("message", {}).get("message", {}).get("content", [])
         if block.get("name") == f"mcp__app__{tool}"
     ]
 
 
-def _answer(who: Person, run: uuid.UUID, kind: str) -> tuple[str, bool]:
-    """The submit tool's answer to the one document the journey stream of `kind` submits, in the
-    context of its bound run: the refusal names each path and rule the stream breaks."""
+def _answer(who: Person, run: uuid.UUID, kind: str, script: str = "") -> tuple[str, bool]:
+    """The submit tool's answer to the one document the journey stream of `kind` (or `script`'s
+    step for the journeys' profile) submits, in the context of its bound run: the refusal names
+    each path and rule the stream breaks."""
     writer = writer_cv if kind == "cv" else writer_letter
     with who.factory() as db:
         binding = writer.bind_generation(db, db.get(AgentRun, run))
         assert binding is not None
         context_ = submit.context_for(db, who.user, binding, kind)
-    [sent] = _submitted(f"documents_{kind}_journey", f"submit_{kind}")
+    [sent] = _submitted(script or f"documents_{kind}_journey", f"submit_{kind}", JOURNEYS)
     return submit.handle(context_, run, sent)
 
 
@@ -194,3 +206,38 @@ def test_one_click_writes_the_cv_then_the_letter_on_the_journey_streams(morgan: 
     [written] = versions(morgan.factory, letter)
     assert written.origin is Origin.generated
     assert written.generation_id == letter_generation.id
+
+
+def test_a_write_the_app_starts_itself_is_stored_on_the_default_streams(morgan: Person) -> None:
+    # Apply on a posting with no documents names no stream: the defaults serve this profile too.
+    document, generation, run = _click(morgan, named=False)
+    assert run_row(morgan.factory, run).input["script"] == "documents_cv_valid"
+    execute(morgan, run)
+    row = generation_row(morgan.factory, generation)
+    assert row.status is GenerationStatus.done, (row.status, row.error)
+    [version] = versions(morgan.factory, document)
+    assert [r["employer_key"] for r in version.content["experience"]] == ["quillmere", "tarnwick"]
+    letter_run = _letter_run(morgan)
+    assert run_row(morgan.factory, letter_run).input["script"] == "documents_letter_valid"
+    execute(morgan, letter_run)
+    with morgan.factory() as db:
+        [letter] = db.scalars(
+            sa.select(DocumentGeneration).where(
+                DocumentGeneration.user_id == morgan.user,
+                DocumentGeneration.document_id.not_in([document, morgan.base]),
+            )
+        ).all()
+    assert letter.status is GenerationStatus.done, letter.error
+
+
+@pytest.mark.parametrize(("kind", "script"), DEFAULTS)
+def test_each_default_stream_submits_what_this_profile_states(
+    morgan: Person, kind: str, script: str
+) -> None:
+    # The hiring panel's rebuild replays the panel streams with no name either (panel.job).
+    _, _, run = _click(morgan, named=False)
+    if kind == "letter":
+        execute(morgan, run)
+        run = _letter_run(morgan)
+    text, error = _answer(morgan, run, kind, script)
+    assert (text, error) == (submit.STORED, False), text
