@@ -151,6 +151,10 @@ test("accepting the note adds it to the notes and the history", async () => {
   await expect(
     page.getByRole("textbox", { name: "Notes", exact: true }),
   ).toHaveValue(new RegExp(`^${NOTE_START}`));
+  // The history is folded away until opened; it then stays open in this browser.
+  await page
+    .getByRole("button", { name: "History and imported fields" })
+    .click();
   await expect(history()).toContainText("Note added (agent proposal accepted)");
   await expect(
     proposals().locator("[data-testid=proposal][data-kind=job_note]"),
@@ -194,16 +198,23 @@ test("a second assessment's note is edited, then accepted", async () => {
   await expect(pending("job_status")).toHaveCount(1);
 });
 
-test("/runs links both triage runs to the job", async () => {
+test("Activity lists both triage runs, and a run's page leads to the job", async () => {
   await page.goto("/runs");
-  const list = page.getByRole("table", { name: "Runs" });
-  const links = list.getByRole("link", {
-    name: "Applied AI Engineer at Example Agents",
-  });
-  await expect(links).toHaveCount(2);
-  await expect(links.first()).toHaveAttribute("href", jobUrl);
+  await expect(page).toHaveURL(/\/activity$/);
+  // A row opens the run's page; that page links to the posting the run was about.
+  const runs = page
+    .getByRole("region", { name: "Workflow runs" })
+    .getByRole("link", { name: /Applied AI Engineer at Example Agents/ });
+  await expect(runs).toHaveCount(2);
   await shots(page, "runs");
-  await links.first().click();
+  await runs.first().click();
+  await expect(page).toHaveURL(/\/activity\/runs\/[^/]+$/);
+  // An anchor: the breadcrumb names the run's subject too, as the page it is on.
+  const toJob = page.getByRole("main").locator("a", {
+    hasText: /^(Applied AI Engineer at Example Agents|Open the posting)$/,
+  });
+  await expect(toJob).toHaveAttribute("href", jobUrl);
+  await toJob.click();
   await expect(page).toHaveURL(jobUrl);
   expect(errors).toEqual([]);
 });

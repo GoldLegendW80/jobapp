@@ -432,8 +432,20 @@ test("the list stays where the reader scrolled it while the answer grows", async
   const whole = `You asked: ${SECOND}\nI read the posting again.`.length;
   await ask(SECOND);
   await expect(messages()).toHaveCount(3);
-  // Sending brought the question to the top of the list, and the list to its end.
-  await expect.poll(async () => (await metrics()).gap).toBeLessThan(2);
+  // Sending brought the question to the top of the list, under a peek of the answer before it
+  // (MessageScroller's scrollPreviousItemPeek, 64 px, then the list's 16 px padding).
+  const questionTop = () =>
+    messages()
+      .nth(2)
+      .evaluate((node) => {
+        const scroll = node.closest('[data-testid="chat-scroll"]');
+        if (!scroll) throw new Error("the question is not in the list");
+        return (
+          node.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+        );
+      });
+  await expect.poll(questionTop).toBeGreaterThan(60);
+  expect(await questionTop()).toBeLessThan(64 + 16 + 2);
   expect((await metrics()).overflow).toBeGreaterThan(60);
   // The reader goes back to the top while the agent works, with the wheel: the thread stops
   // following (a scroll by script alone is not the reader's).
@@ -467,7 +479,8 @@ test("the list stays where the reader scrolled it while the answer grows", async
   await expect
     .poll(async () => (await metrics()).overflow)
     .toBeGreaterThan(high);
-  expect((await metrics()).gap).toBeLessThan(2);
+  // The list follows a frame after the text grows (MessageScroller scrolls in an animation frame).
+  await expect.poll(async () => (await metrics()).gap).toBeLessThan(2);
   await expect(liveReply()).toHaveCount(0, { timeout: 30_000 });
   await expect(messages()).toHaveCount(4);
   await expect.poll(async () => (await metrics()).gap).toBeLessThan(2);
@@ -498,8 +511,9 @@ test("the line under the answer stands still under prefers-reduced-motion", asyn
   await expect(liveReply()).toHaveCount(0, { timeout: 30_000 });
   await expect(messages()).toHaveCount(6);
   await page.keyboard.press("Escape");
-  // The deliberate network loss leaves the browser's own lines about the cut stream.
+  // The deliberate network loss leaves the browser's own lines about the cut stream, and about
+  // the run panel's read of the run on Activity when the restart caught it in flight.
   const cut =
-    /net::ERR_[A-Z_]+ @ .*\/api\/agents\/runs\/[0-9a-f-]+(\/stream\?after=\d+)?$/;
+    /net::ERR_[A-Z_]+ @ .*\/api\/(agents|activity)\/runs\/[0-9a-f-]+(\/stream\?after=\d+)?$/;
   expect(errors.filter((line) => !cut.test(line))).toEqual([]);
 });

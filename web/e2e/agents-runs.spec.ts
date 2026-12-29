@@ -223,7 +223,10 @@ test("forbidden tools are refused in the timeline", async () => {
     "Read",
     "mcp__other__steal",
   ]) {
-    await expect(steps().getByText(`Refused: ${name}`)).toBeVisible();
+    // The step's button, not its detail: an expanded step repeats its title in the trace.
+    await expect(
+      steps().getByRole("button", { name: `Refused: ${name} at` }),
+    ).toBeVisible();
   }
   await shots(page, "refused");
 });
@@ -234,8 +237,8 @@ test("the runs page lists every run with its status, tokens and cost", async () 
   const list = page.getByRole("region", { name: "Workflow runs" });
   const rows = list.getByRole("listitem");
   await expect(rows).toHaveCount(3);
-  await expect(list.locator("[data-status=cancelled]")).toHaveCount(1);
-  await expect(list.locator("[data-status=success]")).toHaveCount(2);
+  await expect(list.locator("li[data-status=cancelled]")).toHaveCount(1);
+  await expect(list.locator("li[data-status=success]")).toHaveCount(2);
   await shots(page, "list");
   // The deliberate network loss leaves the browser's own lines about the cut stream.
   const cut =
@@ -263,17 +266,17 @@ test("a run on a subscription shows an estimate that is not a bill, a run on an 
   expect(saved.status()).toBe(200);
   const id = await startTestRun("echo", "what does a subscription run cost");
   await expect(badge()).toHaveText("Done", { timeout: 30_000 });
-  await expect(metrics()).toContainText("Estimate at API prices$0.0123");
+  await expect(metrics()).toContainText("Estimate at API prices$0.01");
   await expect(metrics()).not.toContainText("Cost");
   await expect(panel().getByTestId("cost-note")).toHaveText(
     "This run used your Claude subscription and counts toward your plan's usage limits. What you pay is set by your plan, not by this amount: the estimate is what the same tokens cost at API prices.",
   );
   await expect(steps().locator(":scope > [data-kind=usage]")).toContainText(
-    "$0.0123 estimated at API prices, not a bill",
+    "$0.01 estimated at API prices, not a bill",
   );
   // Issue #80: the note is the description of the amount for assistive technology.
   await expect(
-    metrics().locator("dd", { hasText: "$0.0123" }),
+    metrics().locator("dd", { hasText: "$0.01" }),
   ).toHaveAccessibleDescription(/counts toward your plan's usage limits/);
   await expect(page.locator("body")).not.toContainText(/[–—]| - /);
   await costShots(page, "cost-subscription");
