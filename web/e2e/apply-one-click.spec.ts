@@ -148,6 +148,13 @@ async function latest(who: Who, job: string): Promise<Application> {
   return items[0] ?? { id: "", state: "absent", mode: "" };
 }
 
+/** The Jobs list's row of the posting of this title. */
+const rowOf = (page: Page, title: string) =>
+  page
+    .getByRole("list", { name: "Postings" })
+    .getByRole("listitem")
+    .filter({ hasText: title });
+
 /** An invented person signed up, with a model key, the consent and a base CV. */
 async function ready(browser: Browser, tag: string): Promise<Who> {
   const person = invented(tag);
@@ -338,12 +345,10 @@ test("box unticked, no documents: Apply on the Jobs list row writes them, then t
     .getByRole("alertdialog", { name: "Applying to 1 posting" })
     .getByRole("button", { name: "Close" })
     .click();
-  // Still on the list: the row links to the application under way.
-  await expect(
-    page.getByRole("link", {
-      name: `Applying: the application to ${title} at ${person.posting.company}`,
-    }),
-  ).toBeVisible({ timeout: 30_000 });
+  // Still on the list: the row says the application is under way (its card opens the posting).
+  await expect(rowOf(page, title)).toContainText("Applying", {
+    timeout: 30_000,
+  });
   const started = await latest(first, job);
   expect(started.mode).toBe("direct");
   const detail = await page.request.get(`/api/applications/${started.id}`);
@@ -441,11 +446,9 @@ test("Apply to the selected postings: one confirmation, each sent once, one left
   // The selection is cleared, and the rows show the applications under way.
   await expect(bar).toHaveCount(0);
   for (const title of titles.slice(0, 2))
-    await expect(
-      page.getByRole("link", {
-        name: `Applying: the application to ${title} at ${company}`,
-      }),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(rowOf(page, title)).toContainText("Applying", {
+      timeout: 30_000,
+    });
 
   // The fills go one after the other: each is sent by the agent, exactly once.
   for (const job of jobs)
