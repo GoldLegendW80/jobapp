@@ -104,6 +104,7 @@ Issue #934. Depends on: UI1 (merged). Branch `ui/UI3-jobs`.
   closed stay below, in cards.
 - Left open: nothing hides a feature; the e2e specs whose selectors change are listed in the pull
   request.
+
 ## UI4: Discover
 
 Issue #935. Depends on: UI1 (#932), merged. Branch `ui/UI4-discover`. Presentation only: no api
@@ -568,3 +569,40 @@ notification stays 3 seconds and has a cross that closes it.
 - What a toast offered stays reachable once it is gone: a swipe's undo in Undo last, a Pass, a
   bulk status or a silent close through the posting's Status, an ask on the posting's page and in
   Applications, a run's end on Activity. No confirmation step is added.
+
+## UI22: no page scrolls, checked on every route
+
+Issue #1043. The owner's rule of 2026-12-26 (docs/decisions.md, UI): `web/e2e/screen-fit-routes.spec.ts`
+opens a story of every route of `routes.tsx` at 1280 by 720 and 1512 by 778 and fails when the
+panel or the window could scroll, or a box runs under the shell's footer. The Applications tabs
+show their counts.
+
+## UI23: journeys red on main
+
+Issue #1050. The jobs, map, opportunities, documents and apply A10 and A11 journeys made green
+again on main.
+
+## UI24: the Map fits at 1512 by 778
+
+Issue #1052. The Map under the setup reminder and a search in progress takes the height left, its
+pin legend at the foot of the places, without scrolling the panel.
+
+## UI25: a fill page scrolls the panel instead of running under the footer
+
+Issue #1054. A fill page never shrinks below the floors of its blocks; what stands above the Jobs
+panes is one row on a window that fits the screen.
+
+## UI26: Jobs and Applications, a compact top and the important parts at full height
+
+Issue #1056. The owner, 2026-12-28 (docs/decisions.md, UI): the exception to UI22 for these two
+pages.
+
+- Jobs: the title, the count and the actions on one row; List and Map, the search, Filters and
+  the active filter chips on one row; the status toggles on one row. At most 200 px from the
+  panel's top to the list at 1280 by 720 and 1512 by 778, filters set or not.
+- Applications: the title, its sentence and the settings on one row; the key figures and Full
+  auto today (one line, its Details folded) on one row; then the tabs. At most 200 px to the tab
+  panel, Full auto on or off.
+- On a window that fits the screen, the list and the posting, and the tabs with the cards, are as
+  tall as the panel down to its footer (`TALL`); the panel scrolls by the top and no more, and a
+  wheel over them scrolls the panel first. The Map keeps fitting without a scroll.

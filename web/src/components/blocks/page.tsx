@@ -11,17 +11,21 @@ import { SCROLLER, STICKY_SECTION_HEADERS } from "./fit-panel";
  */
 export function Page({
   fill = false,
+  compact = false,
   children,
 }: {
   /** Takes the height the panel leaves, for a page whose panes fit the window (Jobs), never less
    * than the floors of its blocks: the shell's `main` does not shrink below them. */
   fill?: boolean;
+  /** Tighter rows, for a page whose top must leave the most room to what is under it (Jobs). */
+  compact?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
       className={cn(
-        "flex w-full flex-col gap-4 sm:gap-5",
+        "flex w-full flex-col",
+        compact ? "gap-3" : "gap-4 sm:gap-5",
         fill && "min-h-0 flex-1",
       )}
     >

@@ -65,8 +65,8 @@ export interface FiltersSummary {
 }
 
 /**
- * The toolbar of both Jobs views, List and Map: the search box, a Filters button, the status
- * toggles with their counts, then one chip per active filter. The button counts the filters set
+ * The toolbar of both Jobs views, List and Map, on the row of their tabs: the search box and a
+ * Filters button, then one chip per active filter (the status toggles are `FiltersStatuses`). The button counts the filters set
  * in its sheet (the search shows itself) and opens them, in the order a person narrows a list:
  * two presets, the search that added the postings (offered once the person has a saved search, or
  * while it is set), place, work mode, contract, criteria, posting page, website, published, pay,
@@ -78,14 +78,11 @@ export function FiltersToolbar({
   filters,
   onChange,
   summary,
-  unavailable = false,
 }: {
   filters: JobFilters;
   onChange: (next: JobFilters) => void;
   /** Undefined while the first answer loads. */
   summary: FiltersSummary | undefined;
-  /** The counts could not be loaded. */
-  unavailable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const set = activeFilterCount({ ...filters, q: "" });
@@ -100,128 +97,144 @@ export function FiltersToolbar({
     <div
       role="search"
       aria-label="Filter postings"
-      className="flex flex-col gap-3"
+      // From sm the rest of the tabs' row, so the chips stay on it; under 28rem it wraps below the tabs.
+      className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:min-w-[28rem] sm:flex-[1_1_0%] sm:flex-nowrap"
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex w-full items-center gap-2 sm:w-auto">
-          <SearchField
-            filters={filters}
-            onChange={onChange}
-            className="min-w-0 flex-1 bg-card sm:w-80 sm:flex-none"
-          />
-          <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger asChild>
-              <Button variant="outline">
-                <SlidersHorizontal aria-hidden="true" />
-                Filters
-                {set ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums"
-                    >
-                      {set}
-                    </span>
-                    <span className="sr-only">, {set} set</span>
-                  </>
-                ) : null}
-              </Button>
-            </SheetTrigger>
-            <SheetContent className="w-full gap-0 bg-card sm:max-w-md">
-              <SheetHeader className="border-b">
-                <SheetTitle>Filters</SheetTitle>
-                <SheetDescription>
-                  Each change shows in the view at once.
-                </SheetDescription>
-              </SheetHeader>
-              <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-                <FilterPresets filters={filters} onChange={onChange} />
-                {bySearch ? (
-                  <SearchFilter
-                    filters={filters}
-                    onChange={onChange}
-                    searches={listed}
-                  />
-                ) : null}
-                <PlaceFilter
-                  filters={filters}
-                  onChange={onChange}
-                  facets={facets.data?.places}
-                  loading={facets.isPending}
-                />
-                <WorkModeMenu filters={filters} onChange={onChange} />
-                <TypeMenu filters={filters} onChange={onChange} />
-                <CriteriaFilter filters={filters} onChange={onChange} />
-                <ListingFilter filters={filters} onChange={onChange} />
-                <WebsiteMenu
-                  filters={filters}
-                  onChange={onChange}
-                  facets={facets.data?.sources}
-                  loading={facets.isPending}
-                />
-                <PublishedFilter filters={filters} onChange={onChange} />
-                <PayFilter filters={filters} onChange={onChange} />
-                <div className="flex flex-col gap-3">
-                  <FitRange filters={filters} onChange={onChange} />
-                  <Suspense
-                    fallback={<Skeleton className="h-52 w-full rounded-lg" />}
-                  >
-                    <FitHistogram
-                      buckets={histogram?.buckets ?? EMPTY_BUCKETS}
-                      unscored={histogram?.unscored ?? 0}
-                      fitMin={filters.fitMin}
-                      fitMax={filters.fitMax}
-                      loading={!histogram}
-                      onSelect={(low, high) => {
-                        onChange(toggleFitRange(filters, low, high));
-                      }}
-                    />
-                  </Suspense>
-                </div>
-                <ApplicationMenu filters={filters} onChange={onChange} />
-                <StatusMenu filters={filters} onChange={onChange} />
-                <Suspense
-                  fallback={<Skeleton className="h-16 w-80 rounded-lg" />}
+      <SearchField
+        filters={filters}
+        onChange={onChange}
+        className="min-w-0 flex-1 bg-card sm:w-80 sm:flex-none"
+      />
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>
+          <Button variant="outline">
+            <SlidersHorizontal aria-hidden="true" />
+            Filters
+            {set ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums"
                 >
-                  <DateRange filters={filters} onChange={onChange} />
-                </Suspense>
-                <CompanyField filters={filters} onChange={onChange} labelled />
-                <SortField filters={filters} onChange={onChange} />
-              </div>
-              <SheetFooter className="flex-row justify-end border-t">
-                {hasFilters(filters) ? (
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      onChange({ ...EMPTY_FILTERS, sort: filters.sort });
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : null}
-                <SheetClose asChild>
-                  <Button>
-                    {summary
-                      ? `Show ${plural(summary.total, "posting")}`
-                      : "Show postings"}
-                  </Button>
-                </SheetClose>
-              </SheetFooter>
-            </SheetContent>
-          </Sheet>
-        </div>
-        {/* A phone: one row that scrolls sideways, edge to edge (the shell's padding is 1rem). */}
-        <div className="-mx-4 w-[calc(100%+2rem)] overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:max-w-full sm:px-0">
-          <StatusFilter
-            filters={filters}
-            onChange={onChange}
-            counts={summary?.counts_by_status}
-            loading={!summary && !unavailable}
-            unavailable={unavailable}
-          />
-        </div>
-      </div>
-      <FilterChips filters={filters} onChange={onChange} />
+                  {set}
+                </span>
+                <span className="sr-only">, {set} set</span>
+              </>
+            ) : null}
+          </Button>
+        </SheetTrigger>
+        <SheetContent className="w-full gap-0 bg-card sm:max-w-md">
+          <SheetHeader className="border-b">
+            <SheetTitle>Filters</SheetTitle>
+            <SheetDescription>
+              Each change shows in the view at once.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+            <FilterPresets filters={filters} onChange={onChange} />
+            {bySearch ? (
+              <SearchFilter
+                filters={filters}
+                onChange={onChange}
+                searches={listed}
+              />
+            ) : null}
+            <PlaceFilter
+              filters={filters}
+              onChange={onChange}
+              facets={facets.data?.places}
+              loading={facets.isPending}
+            />
+            <WorkModeMenu filters={filters} onChange={onChange} />
+            <TypeMenu filters={filters} onChange={onChange} />
+            <CriteriaFilter filters={filters} onChange={onChange} />
+            <ListingFilter filters={filters} onChange={onChange} />
+            <WebsiteMenu
+              filters={filters}
+              onChange={onChange}
+              facets={facets.data?.sources}
+              loading={facets.isPending}
+            />
+            <PublishedFilter filters={filters} onChange={onChange} />
+            <PayFilter filters={filters} onChange={onChange} />
+            <div className="flex flex-col gap-3">
+              <FitRange filters={filters} onChange={onChange} />
+              <Suspense
+                fallback={<Skeleton className="h-52 w-full rounded-lg" />}
+              >
+                <FitHistogram
+                  buckets={histogram?.buckets ?? EMPTY_BUCKETS}
+                  unscored={histogram?.unscored ?? 0}
+                  fitMin={filters.fitMin}
+                  fitMax={filters.fitMax}
+                  loading={!histogram}
+                  onSelect={(low, high) => {
+                    onChange(toggleFitRange(filters, low, high));
+                  }}
+                />
+              </Suspense>
+            </div>
+            <ApplicationMenu filters={filters} onChange={onChange} />
+            <StatusMenu filters={filters} onChange={onChange} />
+            <Suspense fallback={<Skeleton className="h-16 w-80 rounded-lg" />}>
+              <DateRange filters={filters} onChange={onChange} />
+            </Suspense>
+            <CompanyField filters={filters} onChange={onChange} labelled />
+            <SortField filters={filters} onChange={onChange} />
+          </div>
+          <SheetFooter className="flex-row justify-end border-t">
+            {hasFilters(filters) ? (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  onChange({ ...EMPTY_FILTERS, sort: filters.sort });
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : null}
+            <SheetClose asChild>
+              <Button>
+                {summary
+                  ? `Show ${plural(summary.total, "posting")}`
+                  : "Show postings"}
+              </Button>
+            </SheetClose>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+      <FilterChips filters={filters} onChange={onChange} row />
+    </div>
+  );
+}
+
+/**
+ * The row under the Jobs views' tabs: one toggle per status with its count, on one line that
+ * scrolls sideways when it does not fit.
+ */
+export function FiltersStatuses({
+  filters,
+  onChange,
+  summary,
+  unavailable = false,
+}: {
+  filters: JobFilters;
+  onChange: (next: JobFilters) => void;
+  /** Undefined while the first answer loads. */
+  summary: FiltersSummary | undefined;
+  /** The counts could not be loaded. */
+  unavailable?: boolean;
+}) {
+  return (
+    // A phone: edge to edge (the shell's padding is 1rem).
+    <div className="-mx-4 w-[calc(100%+2rem)] overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:max-w-full sm:px-0">
+      <StatusFilter
+        filters={filters}
+        onChange={onChange}
+        counts={summary?.counts_by_status}
+        loading={!summary && !unavailable}
+        unavailable={unavailable}
+      />
     </div>
   );
 }

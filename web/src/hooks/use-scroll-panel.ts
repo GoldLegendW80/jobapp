@@ -56,3 +56,39 @@ export function usePanelScrollRestoration(panel: HTMLElement | null) {
 function scrollPanelTo(panel: HTMLElement, top: number) {
   panel.scrollTop = top;
 }
+
+/**
+ * A wheel turned down over `element` scrolls the shell's panel first, up to the panel's end, and
+ * only then what is under the pointer: one turn hides what stands above a tall block (TALL of
+ * fit-area.tsx). Turned up, the block scrolls back first, then the panel, as browsers do.
+ */
+export function usePanelScrollsFirst(element: HTMLElement | null, on: boolean) {
+  const panel = useScrollPanel();
+  useEffect(() => {
+    if (!on || !element || !panel) return;
+    const wheel = (event: WheelEvent) => {
+      // ctrlKey: a pinch, which zooms; not cancelable: a gesture already chained to the panel.
+      if (
+        event.deltaY <= 0 ||
+        event.ctrlKey ||
+        !event.cancelable ||
+        event.defaultPrevented
+      )
+        return;
+      const left = panel.scrollHeight - panel.clientHeight - panel.scrollTop;
+      if (left < 1) return;
+      event.preventDefault();
+      const step =
+        event.deltaMode === 1
+          ? event.deltaY * 16
+          : event.deltaMode === 2
+            ? panel.clientHeight
+            : event.deltaY;
+      panel.scrollTop += Math.min(step, left);
+    };
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      element.removeEventListener("wheel", wheel);
+    };
+  }, [element, panel, on]);
+}

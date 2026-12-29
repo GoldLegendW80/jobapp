@@ -27,6 +27,7 @@ export function KeyFigure({
   icon: Icon,
   delta,
   note,
+  compact = false,
   className,
 }: {
   label: string;
@@ -34,8 +35,28 @@ export function KeyFigure({
   icon?: LucideIcon;
   delta?: Delta;
   note?: ReactNode;
+  /** One line from `sm`, the label then the value, for a row of figures above a page's panes (Applications). */
+  compact?: boolean;
   className?: string;
 }) {
+  if (compact)
+    return (
+      <div
+        data-slot="key-figure"
+        className={cn(
+          "flex min-w-0 flex-col rounded-xl border bg-card px-3 py-1.5 text-card-foreground sm:flex-row sm:items-baseline sm:justify-between sm:gap-3",
+          className,
+        )}
+      >
+        {/* A phone: the label wraps above the value, whole. */}
+        <span className="text-sm text-muted-foreground sm:truncate">
+          {label}
+        </span>
+        <span className="text-lg leading-tight font-semibold tracking-tight tabular-nums">
+          {value}
+        </span>
+      </div>
+    );
   return (
     <div
       data-slot="key-figure"
