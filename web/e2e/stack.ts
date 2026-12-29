@@ -116,6 +116,8 @@ export function clearAttempts(emails: string[]): number | undefined {
   for (const email of emails)
     if (!/^[a-z0-9.@-]+$/.test(email))
       throw new Error(`refusing to clear attempts of ${email}`);
+  // An afterAll whose beforeAll failed passes no one, and `in ()` is a syntax error in SQL.
+  if (emails.length === 0) return 0;
   if (process.env.E2E_ADMIN_VIA_DEPLOY) {
     let removed = 0;
     for (const email of emails) {
