@@ -126,6 +126,28 @@ it("lists LinkedIn once when its public job search ran in place of the browser s
   );
 });
 
+// The fall back marks the browser entry before the public search's own entry exists.
+it("keeps the browser LinkedIn line until the public job search has its own", () => {
+  render(
+    <SweepSources
+      sources={[
+        source({
+          mode: "llm_browser",
+          phase: "done",
+          outcome: "not_attempted",
+          reason: "linkedin_signin",
+          error: "linkedin_signin",
+          fallback: "guest",
+          result_pages: 0,
+        }),
+      ]}
+    />,
+  );
+  const items = screen.getAllByRole("listitem");
+  expect(items).toHaveLength(1);
+  expect(items[0]).toHaveTextContent(/^LinkedIn: /);
+});
+
 // Merged with the company boards, job feeds and alert e-mails (owner, 2026-10-30): LinkedIn's
 // public job search stays among the job sites; a board and a feed, also mode api, keep their own
 // blocks.

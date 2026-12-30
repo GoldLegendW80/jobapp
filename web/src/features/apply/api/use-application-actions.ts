@@ -119,9 +119,15 @@ export function useApplicationActions(
     // The answer changes the form's hash: show the approval the api answered with, so Approve
     // never offers the old one, and read the state of the application again.
     onSuccess: async (changed) => {
-      // A read started before the answer was committed would put the old form back over it.
+      // A read in flight may be older than the answer or newer: it is dropped, then read again.
+      const reading =
+        queryClient.isFetching({ queryKey: approvalKey(id as string) }) > 0;
       await queryClient.cancelQueries({ queryKey: approvalKey(id as string) });
       queryClient.setQueryData(approvalKey(id as string), changed);
+      if (reading)
+        void queryClient.invalidateQueries({
+          queryKey: approvalKey(id as string),
+        });
       void queryClient.invalidateQueries({ queryKey: applicationsKey(jobId) });
     },
     onError: failed,

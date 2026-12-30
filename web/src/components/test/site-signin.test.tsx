@@ -16,6 +16,7 @@ import {
 } from "@/components/shared/browser/site-signin";
 
 const SITE = "https://members.example.test/jobs/search";
+const OTHER = "https://jobs.example-robotics.test/j15/";
 const SIGNING_IN: Browser = {
   ...FREE,
   lease: ownLease("signin"),
@@ -32,10 +33,21 @@ function fakeApi(
   sites: Site[],
   done: "signed_in" | "not_signed_in" = "signed_in",
 ) {
-  const calls = { sessions: [] as unknown[], done: [] as unknown[] };
   let browser: Browser = FREE;
+  const calls = {
+    sessions: [] as unknown[],
+    done: [] as unknown[],
+    reads: 0,
+    // The sign in session ends by itself (its idle timer), with no Done.
+    end: () => {
+      browser = FREE;
+    },
+  };
   server.use(
-    http.get("*/api/browser", () => HttpResponse.json(browser)),
+    http.get("*/api/browser", () => {
+      calls.reads += 1;
+      return HttpResponse.json(browser);
+    }),
     http.get("*/api/browser/sites", () => HttpResponse.json({ sites })),
     http.post("*/api/browser/sessions", async ({ request }) => {
       calls.sessions.push(await request.json());
@@ -120,6 +132,67 @@ describe("SiteSignIn", () => {
       }),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  it("offers Sign in again when the row is mounted again after its session ended", async () => {
+    const calls = fakeApi([]);
+    const { client, rerender } = renderWithQuery(
+      <SiteSignIn key="drawer" url={SITE} />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Sign in to members.example.test",
+      }),
+    );
+    expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
+    rerender(<></>);
+    calls.end();
+    const reads = calls.reads;
+    rerender(<SiteSignIn key="dialog" url={SITE} />);
+    expect(
+      await screen.findByRole("button", {
+        name: "Sign in to members.example.test",
+      }),
+    ).toBeVisible();
+    expect(calls.reads).toBe(reads + 1);
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.queryByText(SIGN_IN_HINT)).not.toBeInTheDocument();
+    expect(screen.queryByText("Your browser is starting.")).toBeNull();
+    // No poll of the browser follows: the row no longer waits for a session.
+    expect(
+      client
+        .getQueryCache()
+        .find({ queryKey: ["browser"], exact: true })
+        ?.isActive(),
+    ).toBe(false);
+    expect(calls.done).toEqual([]);
+  });
+
+  it("never shows nor ends the sign in of another website", async () => {
+    const calls = fakeApi([]);
+    renderWithQuery(<JobWebsitesSignIn urls={[SITE, OTHER]} />);
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Sign in to members.example.test",
+      }),
+    );
+    expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Sign in to jobs.example-robotics.test",
+      }),
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: "Sign in to members.example.test",
+      }),
+    ).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Done" })).toHaveLength(1);
+    expect(screen.getAllByText(SIGN_IN_HINT)).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => {
+      expect(calls.done).toEqual([{ address: OTHER }]);
+    });
   });
 
   it("says so when the browser kept no login of the website", async () => {

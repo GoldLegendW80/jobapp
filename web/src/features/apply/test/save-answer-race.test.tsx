@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import type { ReactNode } from "react";
@@ -17,10 +17,15 @@ import {
 } from "../api/apply-api";
 import { useApplicationActions } from "../api/use-application-actions";
 import { useQueueCardActions } from "../api/use-queue-card-actions";
+import type { QueueItem } from "../api/queue-api";
 
 const ETHNICITY = "hispanic";
+const BEFORE = "a".repeat(64);
+const SAVED = "b".repeat(64);
+// The form after the answer and a later change of the fill, as a read after the save shows it.
+const LATER = "c".repeat(64);
 
-function approval(value: string | null): Approval {
+function approval(value: string | null, hash: string): Approval {
   const answer: Answer =
     value === null
       ? leftAnswer(ETHNICITY, "Are you Hispanic or Latino?", { kind: "select" })
@@ -32,7 +37,7 @@ function approval(value: string | null): Approval {
   return {
     state: "ready",
     dry_run: false,
-    answers_hash: (value === null ? "a" : "b").repeat(64),
+    answers_hash: hash,
     documents: { cv: { number: 2 }, letter: { number: 3 } },
     screenshots: [],
     answers: [answer],
@@ -40,33 +45,32 @@ function approval(value: string | null): Approval {
 }
 
 /**
- * The api as a12 met it: a read of the approval starts before the answer is committed and
- * answers after the save did, with the form as it was before.
+ * The api as a12 met it: a read of the approval that starts before the answer is committed
+ * answers after the save did, with the form as it was before; a read that starts after it
+ * answers the form as it is now (`now`).
  */
-function racingApi() {
+function racingApi(now: string) {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let committed = false;
+  const api = { release: () => {}, reads: 0 };
   server.use(
     http.get("*/api/applications/:id/approval", async () => {
-      const before = HttpResponse.json(approval(null));
+      api.reads += 1;
+      if (committed) return HttpResponse.json(approval("Yes", now));
+      const before = HttpResponse.json(approval(null, BEFORE));
       await held;
       return before;
     }),
-    http.put("*/api/applications/:id/answers/:key", () =>
-      HttpResponse.json(approval("Yes")),
-    ),
+    http.put("*/api/applications/:id/answers/:key", () => {
+      committed = true;
+      return HttpResponse.json(approval("Yes", SAVED));
+    }),
   );
-  return release;
-}
-
-function setup() {
-  const client = createQueryClient();
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  );
-  return { client, wrapper };
+  api.release = release;
+  return api;
 }
 
 const readAgain = (client: ReturnType<typeof createQueryClient>, id: string) =>
@@ -78,58 +82,92 @@ const readAgain = (client: ReturnType<typeof createQueryClient>, id: string) =>
     })
     .catch(() => undefined);
 
-const chosen = (client: ReturnType<typeof createQueryClient>, id: string) =>
-  client.getQueryData<Approval>(approvalKey(id))?.answers[0]?.value;
+const shown = (client: ReturnType<typeof createQueryClient>, id: string) =>
+  client.getQueryData<Approval>(approvalKey(id));
 
-describe("an answer saved while the approval is being read again", () => {
-  it("keeps the saved answer on the Applications page", async () => {
+type Save = {
+  mutateAsync: (input: { answer: Answer; value: string }) => Promise<unknown>;
+};
+
+const HOOKS: Array<[string, (item: QueueItem) => Save]> = [
+  [
+    "on the Applications page",
+    (item) =>
+      useQueueCardActions(item, {
+        article: { current: null },
+        onLeave: vi.fn(),
+        onStaleForm: vi.fn(),
+      }).save,
+  ],
+  [
+    "in a posting's Apply section",
+    (item) => useApplicationActions(item.posting_id, item.id).save,
+  ],
+];
+
+/** The hook's save beside the approval as the page reads it. */
+function render(item: QueueItem, useSave: (item: QueueItem) => Save) {
+  const client = createQueryClient();
+  client.setQueryData(approvalKey(item.id), approval(null, BEFORE));
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const { result } = renderHook(
+    () => {
+      useQuery({
+        queryKey: approvalKey(item.id),
+        queryFn: ({ signal }) => getApproval(item.id, signal),
+      });
+      return useSave(item);
+    },
+    { wrapper },
+  );
+  return { client, result };
+}
+
+const ANSWER = approval(null, BEFORE).answers[0] as Answer;
+
+describe.each(HOOKS)("an answer saved %s", (_where, useSave) => {
+  it("is not put back by a read that started before it was committed", async () => {
     const item = queueItem(1, "needs_person");
-    const release = racingApi();
-    const { client, wrapper } = setup();
-    client.setQueryData(approvalKey(item.id), approval(null));
-    const { result } = renderHook(
-      () =>
-        useQueueCardActions(item, {
-          article: { current: null },
-          onLeave: vi.fn(),
-          onStaleForm: vi.fn(),
-        }),
-      { wrapper },
-    );
+    const api = racingApi(SAVED);
+    const { client, result } = render(item, useSave);
     const reading = readAgain(client, item.id);
 
-    await result.current.save.mutateAsync({
-      answer: approval(null).answers[0] as Answer,
-      value: "Yes",
-    });
-    release();
+    await result.current.mutateAsync({ answer: ANSWER, value: "Yes" });
+    api.release();
     await reading;
 
     await waitFor(() => {
-      expect(chosen(client, item.id)).toBe("Yes");
+      expect(shown(client, item.id)?.answers[0]?.value).toBe("Yes");
     });
   });
 
-  it("keeps the saved answer in a posting's Apply section", async () => {
+  it("reads the form again when a read was in flight, which may be newer", async () => {
     const item = queueItem(2, "needs_person");
-    const release = racingApi();
-    const { client, wrapper } = setup();
-    client.setQueryData(approvalKey(item.id), approval(null));
-    const { result } = renderHook(
-      () => useApplicationActions(item.posting_id, item.id),
-      { wrapper },
-    );
+    const api = racingApi(LATER);
+    const { client, result } = render(item, useSave);
     const reading = readAgain(client, item.id);
 
-    await result.current.save.mutateAsync({
-      answer: approval(null).answers[0] as Answer,
-      value: "Yes",
-    });
-    release();
+    await result.current.mutateAsync({ answer: ANSWER, value: "Yes" });
+    api.release();
     await reading;
 
     await waitFor(() => {
-      expect(chosen(client, item.id)).toBe("Yes");
+      expect(shown(client, item.id)?.answers_hash).toBe(LATER);
     });
+    expect(shown(client, item.id)?.answers[0]?.value).toBe("Yes");
+  });
+
+  it("keeps the save's form with no read in flight, and reads nothing", async () => {
+    const item = queueItem(3, "needs_person");
+    const api = racingApi(LATER);
+    const { client, result } = render(item, useSave);
+    const reads = api.reads;
+
+    await result.current.mutateAsync({ answer: ANSWER, value: "Yes" });
+
+    expect(shown(client, item.id)?.answers_hash).toBe(SAVED);
+    expect(api.reads).toBe(reads);
   });
 });

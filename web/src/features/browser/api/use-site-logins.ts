@@ -4,8 +4,7 @@ import {
   useQueryClient,
   type UseMutationOptions,
 } from "@tanstack/react-query";
-import { useState } from "react";
-
+import { useCallback } from "react";
 import { browserQueryKey, startSession, type Session } from "./browser-api";
 import {
   getSiteLogins,
@@ -54,23 +53,31 @@ export function useSiteDone(
   });
 }
 
-const openedKey = (host: string | null) =>
-  ["browser", "signin-opened", host] as const;
+const openedKey = ["site-signin", "opened"] as const;
 
 /**
- * Whether the person opened a website's Sign in and has not clicked Done yet, kept in the query
- * client rather than the row: Find jobs is a drawer on a phone and a dialog above, so crossing
- * that width mounts the row again mid session (b7), and Done must still be there.
+ * Whether the person opened this website's Sign in and has not clicked Done yet. The tab keeps
+ * one such website, in the query client rather than the row: Find jobs is a drawer on a phone and
+ * a dialog above, so crossing that width mounts the row again mid session (b7). Opening another
+ * website's Sign in closes this one's, as the person has one sign in session.
  */
 export function useSignInOpened(host: string | null) {
   const client = useQueryClient();
-  client.setQueryDefaults(["browser", "signin-opened"], { gcTime: Infinity });
-  const [opened, setState] = useState(
-    () => client.getQueryData<boolean>(openedKey(host)) === true,
+  const { data } = useQuery({
+    queryKey: openedKey,
+    queryFn: () => client.getQueryData<string | null>(openedKey) ?? null,
+    enabled: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+  const opened = host !== null && data === host;
+  const setOpened = useCallback(
+    (value: boolean) => {
+      if (value) client.setQueryData(openedKey, host);
+      else if (client.getQueryData(openedKey) === host)
+        client.setQueryData(openedKey, null);
+    },
+    [client, host],
   );
-  const setOpened = (value: boolean) => {
-    client.setQueryData(openedKey(host), value);
-    setState(value);
-  };
   return [opened, setOpened] as const;
 }
