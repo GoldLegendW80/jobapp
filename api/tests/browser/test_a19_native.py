@@ -296,6 +296,8 @@ def replay(
     for name, args in calls:
         if name in ("browser_ask_person", "apply_done", "apply_ready"):
             return url, {"tool": name, **args}
+        if name == "apply_role_check":
+            continue  # the app's own check (A50), no browserd call
         done = lease.tool(name, **args)
         if done.get("error") == "submit_permit" and not review:
             done = lease.tool(name, lease.capability, **args)

@@ -1,5 +1,5 @@
 import { Check, LogIn } from "lucide-react";
-import { Fragment, useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { describeError, errorDetail } from "@/lib/api";
 
 import {
+  leasesOf,
   personOwnsInput,
   waitText,
   type QueuePlace,
@@ -22,6 +23,7 @@ import { LiveBrowser } from "./live-browser";
 import { hostOf } from "@/features/browser/api/site-logins-api";
 import { useBrowser } from "@/features/browser/api/use-browser";
 import {
+  useSignInOpened,
   useSiteDone,
   useSiteLogins,
   useStartSignIn,
@@ -56,12 +58,15 @@ export function SiteSignIn({
 }) {
   const hintId = useId();
   const host = hostOf(url);
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useSignInOpened(host);
   const [place, setPlace] = useState<QueuePlace | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const logins = useSiteLogins();
+  // Opened before this mount: the first read says whether that session is still the person's.
+  const restored = useRef(opened);
   const browser = useBrowser({
     enabled: opened,
+    refetchOnMount: "always",
     refetchInterval: (current) => {
       const lease = current.state.data?.lease;
       return opened && (!lease || lease.state === "starting")
@@ -69,9 +74,26 @@ export function SiteSignIn({
         : false;
     },
   });
-  const lease =
-    opened && browser.data?.holder === "you" ? browser.data.lease : null;
-  const signingIn = lease?.purpose === "signin" ? lease : null;
+  const signingIn =
+    opened && browser.data?.holder === "you"
+      ? (leasesOf(browser.data).find((one) => one.purpose === "signin") ?? null)
+      : null;
+  const { isFetchedAfterMount, isFetching, status, data: read } = browser;
+  useEffect(() => {
+    if (
+      !restored.current ||
+      isFetching ||
+      !isFetchedAfterMount ||
+      status !== "success"
+    )
+      return;
+    restored.current = false;
+    const held =
+      read.holder === "you" &&
+      leasesOf(read).some((one) => one.purpose === "signin");
+    if (!held && !read.queue.some((one) => one.purpose === "signin"))
+      setOpened(false);
+  }, [isFetching, isFetchedAfterMount, status, read, setOpened]);
 
   const start = useStartSignIn(url, {
     onSuccess: (session) => {

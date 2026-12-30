@@ -89,7 +89,9 @@ async function fillForApproval(job: string) {
     section.getByRole("img", { name: /before the click/ }),
   ).toBeVisible({ timeout: 240_000 });
   const open = section.locator("li[data-left=true]").filter({
-    has: page.locator("input, textarea, select, [role=group] button"),
+    has: page.locator(
+      "input, textarea, select, [role=group] button, [role=radiogroup] button",
+    ),
   });
   for (;;) {
     const before = await open.count();

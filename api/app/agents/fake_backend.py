@@ -12,7 +12,10 @@ A stream (app/agents/fake_streams/<name>.json) is a list of steps:
 Any step may hold `"if_prompt": "<text>"` (replayed only when the run's prompt holds that text)
 or `"unless_prompt": "<text>"` (only when it does not): what a model does next depends on its
 first message, so one recorded stream asks the person in a run whose prompt lacks the answer and
-uses the answer in the run after it (apply A19, `apply_agent.json`).
+uses the answer in the run after it (apply A19, `apply_agent.json`). Likewise `"if_result"` and
+`"unless_result"` test the text of the tool results replayed so far in the run: a writer's stream
+submits what the profile it read states, as a model does, so one default stream serves two
+invented profiles.
 
 The messages follow the documented types (Python reference, Message types): `system` (subtype
 `init`), `assistant` (content blocks text, thinking, tool_use; usage), `user` (tool_result
@@ -131,15 +134,19 @@ def load(name: str) -> dict[str, Any]:
     return script
 
 
-def kept(step: dict[str, Any], prompt: str, attempt: int = 1) -> bool:
+def kept(step: dict[str, Any], prompt: str, attempt: int = 1, results: str = "") -> bool:
     """Whether `step` is replayed for a run of this prompt (`if_prompt`, `unless_prompt`) on its
     try number `attempt` (`before_try`, `from_try`: agents A13, a run Anthropic refused as busy
-    is started again, and the stream answers busy on its first tries only)."""
+    is started again, and the stream answers busy on its first tries only), after tool results
+    of this text (`if_result`, `unless_result`)."""
     has, lacks = step.get("if_prompt"), step.get("unless_prompt")
+    read, unread = step.get("if_result"), step.get("unless_result")
     below, since = step.get("before_try"), step.get("from_try")
     return (
         (has is None or str(has) in prompt)
         and (lacks is None or str(lacks) not in prompt)
+        and (read is None or str(read) in results)
+        and (unread is None or str(unread) not in results)
         and (below is None or attempt < int(below))
         and (since is None or attempt >= int(since))
     )
@@ -162,6 +169,14 @@ def pieces(text: str, size: int) -> list[str]:
 
 def scripts() -> list[str]:
     return sorted(path.stem for path in STREAMS.glob("*.json"))
+
+
+def _text(content: Any) -> str:
+    """A tool result's text: a string, or its text blocks joined."""
+    if isinstance(content, str):
+        return content
+    blocks = content if isinstance(content, list) else []
+    return "\n".join(str(block.get("text", "")) for block in blocks if isinstance(block, dict))
 
 
 def _fill(value: Any, variables: dict[str, str]) -> Any:
@@ -260,8 +275,10 @@ class FakeBackend:
         turns = 0  # of the current query: a follow up starts a new count, as in the CLI
         self._session_cost = 0.0
         replayed: set[int] = set()  # recorded steps already yielded ahead of their turn
+        results: list[str] = []
         for position, step in enumerate(steps):
-            if position in replayed or not kept(step, request.prompt or "", attempt):
+            seen = "\n".join(results)
+            if position in replayed or not kept(step, request.prompt or "", attempt, seen):
                 continue
             if self._interrupted.is_set():
                 yield self._result(variables, started, turns, "error_during_execution", True)
@@ -333,15 +350,16 @@ class FakeBackend:
             if options.max_turns is not None and turns > options.max_turns:
                 yield self._result(variables, started, turns, "error_max_turns", True)
                 return
-            results = []
+            answers = []
             for block in calls:
-                results.append(await self._call(request, block))
+                answers.append(await self._call(request, block))
+                results.append(_text(answers[-1]["content"]))
                 if self._hook_stopped:
                     break  # the gate stopped the run: no other call of the message is made
             yield parse_message(
                 {
                     "type": "user",
-                    "message": {"role": "user", "content": results},
+                    "message": {"role": "user", "content": answers},
                     "session_id": variables["session_id"],
                     "uuid": str(uuid.uuid4()),
                 }

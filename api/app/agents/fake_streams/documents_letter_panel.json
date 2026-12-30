@@ -1,5 +1,5 @@
 {
- "description": "D29: the hiring panel's rebuild of a letter, every claim of which the sources state.",
+ "description": "D29: the hiring panel's rebuild of a letter, every claim of which the sources state. A profile with the employer of the journeys' invented person (`quillmere`, web/e2e/documents-helpers.ts) gets the letter of `documents_letter_journey` instead: the default stream of a write the app starts itself on a journey stack.",
  "steps": [
   {
    "message": {
@@ -109,6 +109,7 @@
    }
   },
   {
+   "unless_result": "quillmere",
    "message": {
     "type": "assistant",
     "session_id": "{session_id}",
@@ -136,6 +137,50 @@
          "You ask for Python and Kubernetes. I have built internal tools in Python and React for the support team at Sample Labs, and I moved 40 services to Kubernetes at Example Corp.",
          "I would rather say so than round up: I have about 3.5 years of professional engineering, about 2 years of them in a platform title.",
          "I live in Lyon and speak English and French. I would enjoy talking with your team about your platform."
+        ],
+        "closing": "Kind regards,"
+       }
+      }
+     ],
+     "stop_reason": "tool_use",
+     "usage": {
+      "input_tokens": 1000,
+      "output_tokens": 100,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
+     }
+    }
+   }
+  },
+  {
+   "if_result": "quillmere",
+   "message": {
+    "type": "assistant",
+    "session_id": "{session_id}",
+    "uuid": "00000000-0000-4000-8000-000000000003",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_docs_letter_003",
+     "type": "message",
+     "role": "assistant",
+     "model": "{model}",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_docs_letter_002_submit_letter",
+       "name": "mcp__app__submit_letter",
+       "input": {
+        "schema": 1,
+        "target": "Brindle Example Labs, Senior Platform Engineer",
+        "headline": "Platform engineering for a team that ships every day",
+        "recipient": "Hiring team, Brindle Example Labs",
+        "subject": "A platform that other engineers rely on, for Brindle Example Labs",
+        "salutation": "Dear hiring team,",
+        "paragraphs": [
+         "I run the deployment platform of the billing team at Quillmere Example Works. I build platforms that other engineers rely on, and I want to do that at Brindle Example Labs.",
+         "Your team runs its deployment on Kubernetes, with its backend in Python. I wrote the backend services of my platform in Python with FastAPI, and I work with Kubernetes and Terraform.",
+         "I would rather say so than round up: I have about 3.5 years of professional engineering.",
+         "I live in Nantes and speak English and French. I would enjoy talking with your team about your platform."
         ],
         "closing": "Kind regards,"
        }

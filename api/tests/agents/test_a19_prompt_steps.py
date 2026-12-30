@@ -1,7 +1,8 @@
-"""The fake backend's steps kept for one prompt (`if_prompt`, `unless_prompt`), and One click
-Apply's recorded stream (apply A19 and A20, `apply_agent.json`): a run whose first message lacks
-the answer never asks (A20): it types its own and names it as chosen; a run with the answer types
-it; with review_first it names the send (`apply_ready`); with gate_clicked it only reads."""
+"""The fake backend's steps kept for one prompt (`if_prompt`, `unless_prompt`) and for the tool
+results replayed so far (`if_result`, `unless_result`), and One click Apply's recorded stream
+(apply A19 and A20, `apply_agent.json`): a run whose first message lacks the answer never asks
+(A20): it types its own and names it as chosen; a run with the answer types it; with
+review_first it names the send (`apply_ready`); with gate_clicked it only reads."""
 
 from __future__ import annotations
 
@@ -26,6 +27,18 @@ def test_a_step_is_kept_by_what_the_prompt_holds() -> None:
     assert not fake_backend.kept(has, "Four weeks")
     assert fake_backend.kept(lacks, "Four weeks")
     assert not fake_backend.kept(lacks, "Six weeks")
+
+
+def test_a_step_is_kept_by_what_the_tool_results_so_far_hold() -> None:
+    plain = {"sleep": 0.1}
+    read, unread = {**plain, "if_result": "quillmere"}, {**plain, "unless_result": "quillmere"}
+    assert fake_backend.kept(plain, "", results="")
+    assert not fake_backend.kept(read, "")
+    assert fake_backend.kept(read, "", results='{"employer_key": "quillmere"}')
+    assert fake_backend.kept(unread, "", results='{"employer_key": "example-corp"}')
+    assert not fake_backend.kept(unread, "", results='{"employer_key": "quillmere"}')
+    # The prompt is not a result: a prompt that names it keeps neither apart.
+    assert not fake_backend.kept(read, "quillmere")
 
 
 def tools(prompt: str) -> list[tuple[str, dict]]:

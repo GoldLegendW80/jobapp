@@ -33,7 +33,8 @@ export function SweepSources({ sources }: { sources: SweepSource[] }) {
   const sites = sources.filter(
     (source) =>
       !isFeedKind(source.kind) &&
-      (source.mode !== "api" || source.kind === "linkedin"),
+      (source.mode !== "api" || source.kind === "linkedin") &&
+      !replacedByGuest(source, sources),
   );
   // Company job boards (owner, 2026-10-30): one source each, read through the ATS's API.
   const boards = sources.filter(
@@ -46,6 +47,23 @@ export function SweepSources({ sources }: { sources: SweepSource[] }) {
       <SweepJobFeeds sources={sources} />
       <SweepFeeds feeds={feeds} />
     </>
+  );
+}
+
+/** A LinkedIn browser search never started because its public job search took its slot
+ * (linkedin_guest.fall_back): once that search has its own line, LinkedIn shows once. */
+function replacedByGuest(source: SweepSource, sources: SweepSource[]): boolean {
+  return (
+    source.kind === "linkedin" &&
+    source.mode !== "api" &&
+    source.fallback === "guest" &&
+    source.outcome === "not_attempted" &&
+    sources.some(
+      (other) =>
+        other.kind === "linkedin" &&
+        other.mode === "api" &&
+        other.fallback === "guest",
+    )
   );
 }
 

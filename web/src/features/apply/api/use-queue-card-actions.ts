@@ -96,8 +96,14 @@ export function useQueueCardActions(
     }) => saveAnswer(item.id, answer.field_key, value),
     onMutate: clearNotice,
     // The answer changes the form's hash: Approve only ever offers the form the api answered.
-    onSuccess: (changed) => {
+    onSuccess: async (changed) => {
+      // A read in flight may be older than the answer or newer: it is dropped, then read again.
+      const reading =
+        queryClient.isFetching({ queryKey: approvalKey(item.id) }) > 0;
+      await queryClient.cancelQueries({ queryKey: approvalKey(item.id) });
       queryClient.setQueryData(approvalKey(item.id), changed);
+      if (reading)
+        void queryClient.invalidateQueries({ queryKey: approvalKey(item.id) });
       void queryClient.invalidateQueries({ queryKey: queueKey });
     },
     onError: failed,

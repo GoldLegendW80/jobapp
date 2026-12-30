@@ -246,7 +246,7 @@ export function DeckPage() {
                     onMore={() => {
                       setMoreOpen(true);
                     }}
-                    className="h-[clamp(20rem,calc(100dvh-32rem),27rem)] w-full sm:h-[clamp(20rem,calc(100dvh-23rem),37rem)]"
+                    className="h-[clamp(29rem,calc(100dvh-21rem),34rem)] w-full sm:h-[clamp(20rem,calc(100dvh-23rem),37rem)]"
                   >
                     <DeckScene
                       scene="Reaction"

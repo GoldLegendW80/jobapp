@@ -122,7 +122,9 @@ test("apply on the fake Lever form: the parse corrected, approve, submitted once
   // What the fill left (the current company the parse guessed, the selects the profile does
   // not answer) is answered by the person.
   const open = section.locator("li[data-left=true]").filter({
-    has: page.locator("input, textarea, select, [role=group] button"),
+    has: page.locator(
+      "input, textarea, select, [role=group] button, [role=radiogroup] button",
+    ),
   });
   for (;;) {
     const before = await open.count();

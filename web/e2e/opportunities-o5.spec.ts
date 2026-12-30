@@ -251,7 +251,8 @@ test("wizard route variants stay put, and the wizard keeps its member", async ({
         page.getByRole("button", { name: "Skip for now" }),
       ).toHaveCount(0);
       await page.goto("/jobs");
-      await expect(page).toHaveURL(/\/welcome$/);
+      // The wizard keeps the page asked for, to open it once the wizard ends (nextPage).
+      await expect(page).toHaveURL(/\/welcome\?next=%2Fjobs$/);
       expect(pathErrors).toEqual([]);
     } finally {
       clearAttempts([email]);
@@ -294,32 +295,16 @@ test("a new member lands on the wizard and imports an invented CV in step 2", as
     },
   );
 
-  // A LinkedIn export or a pasted text: stored and read from the step itself (#484), up to the
-  // estimate; the run is not started here (it would ask the model).
+  // A LinkedIn export or a pasted text: stored with the files of the step; step 3 reads them all
+  // into the profile (the run is not started here: it would ask the model).
   await pageN
     .getByLabel("Or paste a text")
     .fill("Robin Sampleton, data engineer at Example Robotics since 2023.");
   await pageN.getByRole("button", { name: "Add this text" }).click();
-  const read = pageN.getByRole("region", {
-    name: "Read them into your profile",
-  });
-  await press(read.getByRole("button", { name: "Select all" }), "Enter");
-  const estimate = read.getByRole("region", { name: "Before the run starts" });
   await expect(
-    estimate.getByRole("button", { name: /^Complete my profile \(about/ }),
-  ).toBeVisible({ timeout: 60_000 });
-  await press(
-    estimate.getByRole("button", { name: "What is read, and the limits" }),
-    "Enter",
-  );
-  await expect(estimate.getByTestId("estimate")).toBeVisible();
+    pageN.getByRole("button", { name: "Preview Pasted text" }),
+  ).toBeVisible();
   await noDash(pageN);
-  // Leaving the selection starts nothing.
-  await press(
-    read.getByRole("button", { name: "Clear the selection" }),
-    "Enter",
-  );
-  await expect(estimate).toBeHidden();
   await next(pageN);
 });
 
@@ -393,12 +378,16 @@ test("step 3 can be skipped, steps 4 to 7 by keyboard, and Back keeps every valu
   );
   await press(pageN.getByRole("checkbox", { name: "Permanent" }), "Space");
   // The answers forms ask: none chosen for N, one offered in a click.
-  await expect(pageN.getByLabel("Notice period")).toHaveValue("");
+  await expect(
+    pageN.getByRole("textbox", { name: "Notice period", exact: true }),
+  ).toHaveValue("");
   await press(
     pageN.getByRole("button", { name: "Notice period: 1 month" }),
     "Enter",
   );
-  await pageN.getByLabel("Earliest start").focus();
+  await pageN
+    .getByRole("textbox", { name: "Earliest start", exact: true })
+    .focus();
   await pageN.keyboard.type("January 2027");
   await pageN.getByLabel("Country or region").focus();
   await pageN.keyboard.type("France");
@@ -462,9 +451,13 @@ test("pay, how the app applies, the summary, and Start opens Find jobs on an emp
   const full = pageN.getByRole("radio", { name: /Full auto/ });
   await expect(full).toBeDisabled();
   await expect(full).not.toBeChecked();
+  // Full auto names Application settings as words: no link leads out of a step (UI8).
+  await expect(full).toHaveAccessibleDescription(
+    /turn it on in Application settings/,
+  );
   await expect(
     pageN.getByRole("link", { name: "Application settings" }),
-  ).toHaveAttribute("href", "/settings/applications");
+  ).toHaveCount(0);
   await expect(
     pageN.getByRole("radio", { name: /Review first/ }),
   ).toBeChecked();

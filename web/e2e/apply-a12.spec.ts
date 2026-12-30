@@ -107,7 +107,9 @@ const cardOf = (key: Key): Locator =>
 /** Every field the assistant left that can be answered here gets an answer, as apply A7 does. */
 async function answerWhatIsLeft(card: Locator) {
   const open = card.locator("li[data-left=true]").filter({
-    has: page.locator("input, textarea, select, [role=group] button"),
+    has: page.locator(
+      "input, textarea, select, [role=group] button, [role=radiogroup] button",
+    ),
   });
   for (;;) {
     const before = await open.count();

@@ -118,7 +118,18 @@ test("A swipes: Like, Pass, undo, Pass again; the cybersecurity role never shows
   await pageA.getByRole("button", { name: "Undo last" }).click();
   await expect(heading(pageA)).toHaveText(titles.second);
 
-  // A Pass by a mouse drag, well past the threshold.
+  // A Pass by a mouse drag, well past the threshold, once the card Undo brought back from the
+  // left has landed: two reads of its box agree and it is on screen.
+  let last = "";
+  await expect
+    .poll(async () => {
+      const seen = await card(pageA).boundingBox();
+      const now = JSON.stringify(seen);
+      const landed = now === last && (seen?.x ?? -1) >= 0;
+      last = now;
+      return landed;
+    })
+    .toBe(true);
   const box = await card(pageA).boundingBox();
   if (!box) throw new Error("the card has no box");
   const y = box.y + box.height / 2;
@@ -188,10 +199,35 @@ async function expectClearDeck(page: Page) {
       const { x, y, width, height } = element.getBoundingClientRect();
       return { x, y, width, height };
     };
+    // What the person sees of a field: its box clipped by every scrolling or clipping box
+    // around it in the card (the chips give way first, cut by their own box).
+    const shown = (element: Element) => {
+      let { left, top, right, bottom } = element.getBoundingClientRect();
+      for (
+        let node = element.parentElement;
+        node && article.contains(node);
+        node = node.parentElement
+      ) {
+        if (getComputedStyle(node).overflow === "visible") continue;
+        const box = node.getBoundingClientRect();
+        left = Math.max(left, box.left);
+        top = Math.max(top, box.top);
+        right = Math.min(right, box.right);
+        bottom = Math.min(bottom, box.bottom);
+      }
+      return {
+        x: left,
+        y: top,
+        width: Math.max(0, right - left),
+        height: Math.max(0, bottom - top),
+      };
+    };
     const content = [
-      article,
-      ...article.querySelectorAll("h2, p, span, a, button"),
-    ].map((element) => ({ text: element.textContent, ...rectangle(element) }));
+      { text: article.textContent, ...rectangle(article) },
+      ...[...article.querySelectorAll("h2, p, span, a, button")]
+        .map((element) => ({ text: element.textContent, ...shown(element) }))
+        .filter((field) => field.width > 0 && field.height > 0),
+    ];
     const actions = [
       ...document.querySelectorAll("button[aria-keyshortcuts]"),
     ].map((element) => ({

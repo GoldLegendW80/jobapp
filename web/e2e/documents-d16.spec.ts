@@ -100,7 +100,8 @@ test("the summary changed where it is read is counted, saved by itself and drawn
   expect(drawn.latest?.number).toBe(2);
   expect(drawn.draft.summary).toBe(SUMMARY);
   const pdf = await pdfOf(page.request, cvId, 2);
-  expect(pdf.text.replace(/\s+/g, " ")).toContain("billing team");
+  // Only the changed summary says this: the profile names the billing team too.
+  expect(pdf.text.replace(/\s+/g, " ")).toContain("keep the deployments");
   expect(await page.getByTestId("edit-panel").textContent()).not.toMatch(
     SEPARATOR,
   );
@@ -126,7 +127,7 @@ test("version 1 is restored from the history and drawn as the latest version", a
   expect(listed[0]?.origin).toBe("restored");
   expect(listed.every((one) => !("approved_at" in one))).toBe(true);
   const pdf = await pdfOf(page.request, cvId, 3);
-  expect(pdf.text.replace(/\s+/g, " ")).not.toContain("billing team");
+  expect(pdf.text.replace(/\s+/g, " ")).not.toContain("keep the deployments");
 
   await expect(
     history.getByRole("button", { name: "Restore version 3" }),

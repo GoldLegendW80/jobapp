@@ -249,7 +249,9 @@ test("Find jobs on a website: live progress, summary, history, list refreshed", 
   const dialog = page.getByRole("dialog", { name: "1 new posting found" });
   await expect(dialog).toBeVisible({ timeout: 300_000 });
   page.off("request", onRequest);
-  expect(polls).toEqual([]);
+  // The run's end toast reads the sweep once to name its search (use-run-ends.ts withSearch);
+  // the polling fallback would read it again every few seconds of the search.
+  expect(polls.length).toBeLessThanOrEqual(1);
   await expect(dialog).toContainText("1 website searched");
   const links = dialog
     .getByRole("region", { name: "New postings" })
@@ -307,8 +309,19 @@ test("Schedule: off by default, turned on, fires at its time on the website, tur
   const page = pages[A]!;
   await page.goto("/jobs");
   // The header's More actions menu says the schedule's state on its Automatic search item.
-  const menu = page.getByRole("button", { name: "More actions" });
+  const button = page.getByRole("button", { name: "More actions" });
   const item = page.getByRole("menuitem", { name: /^Automatic search/ });
+  // A toast (top right, 3 s) can lie over the header's actions, and a pointer resting on it
+  // holds it (sonner pauses on hover): the pointer leaves and the toasts go before each click.
+  const menu = {
+    click: async () => {
+      await page.mouse.move(0, 0);
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, {
+        timeout: 15_000,
+      });
+      await button.click();
+    },
+  };
   await menu.click();
   await expect(item).toContainText("Off.");
   await item.click();

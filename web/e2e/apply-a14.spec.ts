@@ -29,6 +29,19 @@ test("review confirms a posting recipient and sends exactly the fixed PDFs throu
   try {
     await stub.seed({ email: mailbox, messages: [] });
     await signUp(page, person);
+    await page.goto("/account");
+    await openPart(page, "Connected services");
+    await page.getByRole("button", { name: "Connect Gmail" }).click();
+    const connect = page.getByRole("dialog", { name: "Connect Gmail" });
+    await connect
+      .getByRole("checkbox", { name: "Let the assistant read my job mails" })
+      .check();
+    await connect.getByRole("button", { name: "Continue to Google" }).click();
+    await allowOnConsentPage(page, mailbox);
+    await expect(page.getByText(mailbox, { exact: true })).toBeVisible();
+    // Saved once Account is left: Account checks an unchecked key with Anthropic, which this
+    // stack does not reach (the agents journeys run with tests/anthropic-stub.compose.yml).
+    await page.goto("/jobs");
     await page.request.put("/api/me/model-credential", {
       headers: CSRF,
       data: {
@@ -44,16 +57,6 @@ test("review confirms a posting recipient and sends exactly the fixed PDFs throu
       base_cv: { id: string };
     };
     await waitForRender(page.request, base.id, 1);
-    await page.goto("/account");
-    await openPart(page, "Connected services");
-    await page.getByRole("button", { name: "Connect Gmail" }).click();
-    const connect = page.getByRole("dialog", { name: "Connect Gmail" });
-    await connect
-      .getByRole("checkbox", { name: "Let the assistant read my job mails" })
-      .check();
-    await connect.getByRole("button", { name: "Continue to Google" }).click();
-    await allowOnConsentPage(page, mailbox);
-    await expect(page.getByText(mailbox, { exact: true })).toBeVisible();
     const job = await addPosting(page.request, {
       ...person,
       posting: {

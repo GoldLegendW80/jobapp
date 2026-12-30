@@ -76,6 +76,8 @@ const SEND_MS = 600_000;
  * stream opens this address whatever the posting's: a query (`?job=`) makes another form address
  * for each posting of one person, so the duplicate rules see different forms. */
 const AGENT_SITE = `${STACK_FORMS}/forms/a19/posting.html`;
+/** The role the a19 pages show: the role check (A50) refuses a send on a page of another role. */
+const ROLE = "Robot Arm Engineer";
 const QUESTION = "What is your notice period?";
 const ANSWER = "Six weeks";
 /** What the stream types when nothing is saved: the agent's own answer (A20). */
@@ -93,6 +95,8 @@ let second: Who;
 const people: Who[] = [];
 
 /** A posting of `who` at `url`, with its CV and letter written unless `documents` is false.
+ * `suffix` is a place of its location, so the title still names the pages' role (A53). Each
+ * posting of a person has its own `url`: the same address is the same posting (409).
  * The documents tick writes nothing by itself (documents D29), and one click Apply never reads a
  * fit threshold. */
 async function postingOn(
@@ -105,7 +109,11 @@ async function postingOn(
   const { page, person } = who;
   const job = await addPosting(page.request, {
     ...person,
-    posting: { ...person.posting, title: person.posting.title + suffix },
+    posting: {
+      ...person.posting,
+      title: ROLE + suffix,
+      location: `${suffix.slice(2)}, France`,
+    },
   });
   const read = await page.request.get(`/api/jobs/${job}`);
   const { updated_at } = (await read.json()) as { updated_at: string };
@@ -120,7 +128,8 @@ async function postingOn(
     data: { kinds: ["cv", "letter"], script: "journey" },
   });
   expect(written.status()).toBe(202);
-  await waitForPostingDocuments(page.request, job);
+  // Version 2 of each is the hiring panel's rebuild (D29): until then a letter is still written.
+  await waitForPostingDocuments(page.request, job, { cv: 1, letter: 1 });
   return job;
 }
 
@@ -139,6 +148,13 @@ async function latest(who: Who, job: string): Promise<Application> {
   const { items } = (await response.json()) as { items: Application[] };
   return items[0] ?? { id: "", state: "absent", mode: "" };
 }
+
+/** The Jobs list's row of the posting of this title. */
+const rowOf = (page: Page, title: string) =>
+  page
+    .getByRole("list", { name: "Postings" })
+    .getByRole("listitem")
+    .filter({ hasText: title });
 
 /** An invented person signed up, with a model key, the consent and a base CV. */
 async function ready(browser: Browser, tag: string): Promise<Who> {
@@ -186,8 +202,11 @@ async function sentByTheAgent(
   notice = ANSWER,
   mode = "direct",
 ) {
+  // Review first's page says its own sentence once the gate's click has sent it.
+  const said =
+    mode === "direct" ? /^Sent\./ : /^Applied\. The form was submitted\./;
   await expect(
-    section.getByRole("status").filter({ hasText: /^Sent\./ }),
+    section.getByRole("status").filter({ hasText: said }),
   ).toBeVisible({ timeout: FILL_MS + SEND_MS });
   expect(await latest(who, job)).toMatchObject({ state: "submitted", mode });
   await expect(
@@ -231,7 +250,7 @@ test("box unticked: the agent fills both steps and clicks Submit itself, exactly
   });
   expect(kept.status()).toBe(201);
   await setReviewBeforeSend(first.page.request, false);
-  const job = await postingOn(first, AGENT_SITE, ", Fleet");
+  const job = await postingOn(first, AGENT_SITE, ", Lyon");
   const section = await applyNow(first, job);
   await sentByTheAgent(first, job, section);
   await expect(first.page.getByTestId("agent-question")).toHaveCount(0);
@@ -241,7 +260,7 @@ test("box unticked: the agent fills both steps and clicks Submit itself, exactly
 test("box ticked: the agent fills, the page lists every field, Confirm sends it once", async () => {
   const { page } = first;
   await setReviewBeforeSend(page.request, true);
-  const job = await postingOn(first, AGENT_SITE, ", Controls");
+  const job = await postingOn(first, `${AGENT_SITE}?job=ticked`, ", Lille");
   await page.goto(`/jobs/${job}`);
   const section = page.getByRole("region", { name: "Your application" });
   await expect(section).toContainText(
@@ -285,7 +304,7 @@ test("box ticked: the agent fills, the page lists every field, Confirm sends it 
 test("the profile lacks an answer: the agent never asks, chooses one and sends", async () => {
   const { page } = second;
   await setReviewBeforeSend(page.request, false);
-  const job = await postingOn(second, AGENT_SITE, ", Arms");
+  const job = await postingOn(second, `${AGENT_SITE}?job=chosen`, ", Rennes");
   const section = await applyNow(second, job);
   await sentByTheAgent(second, job, section, CHOSEN);
   await expect(page.getByTestId("agent-question")).toHaveCount(0);
@@ -304,11 +323,11 @@ test("box unticked, no documents: Apply on the Jobs list row writes them, then t
   const job = await postingOn(
     first,
     `${AGENT_SITE}?job=list`,
-    ", Simulation",
+    ", Brest",
     false,
     40,
   );
-  const title = person.posting.title + ", Simulation";
+  const title = ROLE + ", Brest";
   await page.goto("/jobs");
   await page
     .getByRole("button", {
@@ -322,13 +341,15 @@ test("box unticked, no documents: Apply on the Jobs list row writes them, then t
   });
   await expect(confirm).toContainText(`${person.posting.company}, ${title}`);
   await confirm.getByRole("button", { name: "Apply to 1" }).click();
-  await confirm.getByRole("button", { name: "Close" }).click();
-  // Still on the list: the row links to the application under way.
-  await expect(
-    page.getByRole("link", {
-      name: `Applying: the application to ${title} at ${person.posting.company}`,
-    }),
-  ).toBeVisible({ timeout: 30_000 });
+  // The click turns the confirmation into its summary, a dialog of another name.
+  await page
+    .getByRole("alertdialog", { name: "Applying to 1 posting" })
+    .getByRole("button", { name: "Close" })
+    .click();
+  // Still on the list: the row says the application is under way (its card opens the posting).
+  await expect(rowOf(page, title)).toContainText("Applying", {
+    timeout: 30_000,
+  });
   const started = await latest(first, job);
   expect(started.mode).toBe("direct");
   const detail = await page.request.get(`/api/applications/${started.id}`);
@@ -351,7 +372,7 @@ test("Apply to the selected postings: one confirmation, each sent once, one left
   const { page, person } = first;
   await setReviewBeforeSend(page.request, false);
   const sent = (await agentSent()).length;
-  const suffixes = [", Bulk One", ", Bulk Two", ", Bulk Done"] as const;
+  const suffixes = [", Metz", ", Caen", ", Nice"] as const;
   const jobs = [
     await postingOn(first, `${AGENT_SITE}?job=bulk1`, suffixes[0]),
     await postingOn(first, `${AGENT_SITE}?job=bulk2`, suffixes[1]),
@@ -371,7 +392,7 @@ test("Apply to the selected postings: one confirmation, each sent once, one left
     data: { status: "applied", updated_at },
   });
   expect(marked.status()).toBe(200);
-  const titles = suffixes.map((suffix) => person.posting.title + suffix);
+  const titles = suffixes.map((suffix) => ROLE + suffix);
   const company = person.posting.company;
 
   await page.goto("/jobs");
@@ -426,11 +447,9 @@ test("Apply to the selected postings: one confirmation, each sent once, one left
   // The selection is cleared, and the rows show the applications under way.
   await expect(bar).toHaveCount(0);
   for (const title of titles.slice(0, 2))
-    await expect(
-      page.getByRole("link", {
-        name: `Applying: the application to ${title} at ${company}`,
-      }),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(rowOf(page, title)).toContainText("Applying", {
+      timeout: 30_000,
+    });
 
   // The fills go one after the other: each is sent by the agent, exactly once.
   for (const job of jobs)

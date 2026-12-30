@@ -764,11 +764,12 @@ describe("back to the list", () => {
     vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     const user = userEvent.setup();
     const { location } = renderApp("/jobs?status=found&q=Engineer&sort=fit");
-    const list = await screen.findByRole("list", { name: "Postings" });
-    const item = (await within(list).findAllByRole("listitem")).find(
-      (r) => r.getAttribute("data-index") === "0",
-    )!;
-    await user.click(within(item).getByRole("link", { name: "Engineer 1" }));
+    // The first posting is open beside the list: its title is no link, the pane's is.
+    await user.click(
+      await within(
+        await screen.findByRole("region", { name: "Selected posting" }),
+      ).findByRole("link", { name: "Open full page" }),
+    );
     await screen.findByRole("heading", { level: 1, name: "Engineer 1" });
     expect(location()).toBe(PATH);
     const back = crumb("Jobs");
