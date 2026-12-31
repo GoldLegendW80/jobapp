@@ -104,9 +104,9 @@ services:
   # only needed if tsstate is deleted or the node is removed from the tailnet.
   tailscale:
     <<: *restart
-    # v1.102.5, the linux/arm64 manifest (its multi-arch index is
-    # sha256:c507f3a2a6ab1cabd8d809b98edeb41edbd5c3fb6ad9632ffd098b4c7d0b4065).
-    image: tailscale/tailscale:v1.102.5@sha256:472c549d2ef8cebc000de2c8a94061bbdc864d2454177b2ada713262475449ef
+    # v1.106.6, the linux/arm64 manifest (its multi-arch index is
+    # sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45).
+    image: tailscale/tailscale:v1.106.6@sha256:2f408510995a9f71d7ba98bd30411a9b2969d8d7126c8d5a7d90821114ab65ab
     platform: linux/arm64
     profiles: [tunnel]
     environment:
