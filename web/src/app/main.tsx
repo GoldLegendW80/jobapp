@@ -4,9 +4,9 @@ import { createRoot } from "react-dom/client";
 
 import App from "@/app/app";
 import {
-  reloadOnMissingChunk,
   startServiceWorker,
   watchInstall,
+  watchMissingChunks,
 } from "@/lib/pwa";
 import { createQueryClient } from "@/lib/query";
 
@@ -18,7 +18,7 @@ if (!container) throw new Error("missing #root element");
 watchInstall();
 if (import.meta.env.PROD) {
   startServiceWorker();
-  reloadOnMissingChunk();
+  watchMissingChunks();
 }
 
 createRoot(container).render(

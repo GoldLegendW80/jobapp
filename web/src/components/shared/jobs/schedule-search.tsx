@@ -1,5 +1,7 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 
+import { LazyPart } from "@/components/blocks/lazy-part";
 import type { SavedSearch } from "@/features/jobs/api/searches-api";
 
 // Loaded on the first opening: the shell's sidebar holds this control on every page.
@@ -25,7 +27,14 @@ export function ScheduleSearch({
         setOpen(true);
       })}
       {open ? (
-        <Suspense fallback={null}>
+        <LazyPart
+          onFail={() => {
+            setOpen(false);
+            toast.error(
+              "The schedule could not be opened. Reload the page to try again.",
+            );
+          }}
+        >
           <ScheduleDialog
             state={search.main ? search.schedule : undefined}
             search={search.main ? undefined : search}
@@ -33,7 +42,7 @@ export function ScheduleSearch({
               setOpen(false);
             }}
           />
-        </Suspense>
+        </LazyPart>
       ) : null}
     </>
   );

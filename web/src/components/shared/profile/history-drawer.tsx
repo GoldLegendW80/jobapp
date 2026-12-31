@@ -58,7 +58,7 @@ export function HistoryDrawer({
           </Button>
         </SheetTrigger>
       ) : null}
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-3xl">
+      <SheetContent side="right" className="w-full gap-0 sm:max-w-3xl">
         <SheetHeader className="border-b">
           <SheetTitle>{label} history</SheetTitle>
           <SheetDescription>

@@ -614,17 +614,23 @@ Issue #1065. The owner, 2026-12-31 (docs/decisions.md, UI): a complete progressi
 - `web/pwa/service-worker.ts`, compiled to `/sw.js` by `web/pwa/precache-plugin.ts`: keeps the
   app's own files only, never an answer of /api nor an address a person opened. A page load goes
   to the network first and the kept page opens without it (offline, a 5xx, or no answer in 4
-  seconds); hashed files come from the device; the files of the version before stay.
+  seconds); hashed files come from the device; the files of the version that was active before stay
+  (noted on the device, so a rollback does not lose them).
 - `web/src/lib/pwa.ts` and `src/hooks/use-pwa.ts`: registration, the browser's offer to install,
   the newest version. `src/app/app-notices.tsx` says offline and offers to reload; it never
-  reloads by itself, except for a page whose lazy chunk is gone from the server.
+  reloads by itself.
+- `src/app/page-failed.tsx`, the error page of the root route: a page whose own code is gone from
+  the server reloads, once a minute at most and not offline; any other failure is said, with a
+  Reload button. A lazy part of a page fails in its place (`LazyPart`) and never reloads the page.
 - An action asked offline fails at once (`networkMode: "always"` for mutations): none waits to be
   sent later.
 - Settings, Account, On this device: Install, or the steps where the browser makes no offer.
 - The manifest, the icons, the launch images and the screenshots (`web/pwa/images.mjs` draws
   them, the screenshots from Storybook's invented data).
-- The dark frame keeps clear of notches (`frame-inset`), a phone's status bar follows the theme.
-- Tests: `web/e2e/pwa.spec.ts` (group `pwa`, no stack) and `web/src/app/test/pwa.test.tsx`.
+- The dark frame (`frame-inset`), the wizard's bar, sheets, drawers, toasts and the enlarged
+  screenshot keep clear of notches and home indicators; a phone's status bar follows the theme.
+- Tests: `web/e2e/pwa.spec.ts` (group `pwa`, no stack), `web/e2e/screen-fit-insets.spec.ts`,
+  `web/src/app/test/pwa.test.tsx` and `web/src/components/test/lazy-parts.test.tsx`.
 
 Not built: push notifications, reading saved data offline (it would put postings and CVs on the
 device), receiving a shared link (share target).

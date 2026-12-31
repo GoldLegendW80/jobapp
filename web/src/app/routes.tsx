@@ -10,6 +10,7 @@ import {
 } from "@/features/auth/components/guards";
 import { RequireSetup } from "@/features/onboarding/components/require-setup";
 import { MovedTo } from "@/app/moved-to";
+import { PageFailed } from "@/app/page-failed";
 import { RootLayout } from "@/app/root-layout";
 
 // Each page is its own chunk, loaded the first time its route opens (web/ARCHITECTURE.md).
@@ -165,13 +166,15 @@ const CvPage = lazy(() =>
  * "not found". /privacy and /terms make no api call at all; / checks the session once, to send a
  * signed in visitor to /overview, the home after sign in. Settings holds Search, Applying, Account
  * and Admin as tabs; /account, the former address of Account, still leads there.
- * The shared providers and the scroll position are RootLayout's (root-layout.tsx).
+ * The shared providers and the scroll position are RootLayout's (root-layout.tsx). A page that
+ * fails to render, or whose code cannot be loaded, is replaced by PageFailed (page-failed.tsx).
  * RequireSetup holds a person who must finish the wizard on /welcome, which has its own frame
  * outside the shell: nothing leads out of it but Sign out.
  */
 export const routes: RouteObject[] = [
   {
     element: <RootLayout />,
+    errorElement: <PageFailed />,
     children: [
       { path: "/", element: <HomePage /> },
       { path: "/privacy", element: <PrivacyPage /> },

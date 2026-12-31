@@ -6,9 +6,9 @@
  * - A page load goes to the network first, so a deploy is picked up at once; without an answer in
  *   time, with a failing server or offline, the kept page (the same for every address) opens.
  * - Hashed files (/assets) come from the kept copy: their name changes with their content.
- * - A new version takes over as soon as it is installed. The files of the version before stay, so
- *   a page left open still finds its lazy chunks, and it is told which version is the newest
- *   (src/lib/pwa.ts offers to reload).
+ * - A new version takes over as soon as it is installed. The files of the version that was active
+ *   before it stay, so a page left open still finds its lazy chunks, and it is told which version
+ *   is the newest (src/lib/pwa.ts offers to reload).
  *
  * pwa/precache-plugin.ts compiles this file to /sw.js at build time and puts PRECACHE before it.
  */
@@ -25,6 +25,9 @@ declare const self: ServiceWorkerGlobalScope;
 
 const PREFIX = "jobapp-";
 const CACHE = PREFIX + PRECACHE.version.slice(0, 16);
+/** Which version is active and which one was before it: their two cache names, nothing else. */
+const RECORD = PREFIX + "versions";
+const RECORD_KEY = "/versions";
 /** One page for every address: the router reads the address itself. */
 const SHELL = "/";
 /** How long a page load waits for the network before the kept page opens. */
@@ -93,15 +96,52 @@ async function sha256(response: Response): Promise<string> {
 }
 
 async function activate(): Promise<void> {
-  // The oldest first: this version stays, and the one before it.
-  const others = (await caches.keys()).filter(
-    (name) => name.startsWith(PREFIX) && name !== CACHE,
-  );
-  await Promise.all(others.slice(0, -1).map((name) => caches.delete(name)));
+  await dropOldVersions();
   await self.registration.navigationPreload.enable();
   await self.clients.claim();
   for (const client of await self.clients.matchAll({ type: "window" }))
     client.postMessage({ type: "version", entry: PRECACHE.entry });
+}
+
+/** Keeps this version and the one active before it, which is not always the last one installed: a
+ * deploy can bring an older version back, and the browser can stop an install halfway. */
+async function dropOldVersions(): Promise<void> {
+  const others = (await caches.keys()).filter(
+    (name) => name.startsWith(PREFIX) && name !== CACHE && name !== RECORD,
+  );
+  const previous = await recordActive(others.at(-1));
+  // A newer version is being installed: its files are not old, and it cleans up in its turn.
+  if (self.registration.installing ?? self.registration.waiting) return;
+  await Promise.all(
+    others
+      .filter((name) => name !== previous)
+      .map((name) => caches.delete(name)),
+  );
+}
+
+interface ActiveVersions {
+  current: string;
+  previous?: string;
+}
+
+/** Writes that this version is active, and answers the one before it: `guess` without a record. */
+async function recordActive(guess?: string): Promise<string | undefined> {
+  const cache = await caches.open(RECORD);
+  const kept = await cache.match(RECORD_KEY);
+  const last = kept ? ((await kept.json()) as ActiveVersions) : null;
+  // The same version activated again: the one before it has not changed.
+  if (last?.current === CACHE) return last.previous;
+  const now: ActiveVersions = {
+    current: CACHE,
+    previous: last?.current ?? guess,
+  };
+  try {
+    await cache.put(RECORD_KEY, new Response(JSON.stringify(now)));
+  } catch {
+    // A full disk: no record is better than a wrong one.
+    await caches.delete(RECORD);
+  }
+  return now.previous;
 }
 
 async function page(event: FetchEvent): Promise<Response> {

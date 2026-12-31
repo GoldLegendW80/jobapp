@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -28,18 +28,22 @@ const USER = {
 /**
  * The build as caddy/Caddyfile serves it (hashed files kept for a year, a missing one a 404, any
  * other address index.html, never kept), with a signed in admin and an api that knows nothing
- * else. `deploy` replaces the build by the same one under new names, as a new version has.
+ * else. `deploy` replaces the build by the same one whose scripts all have new names, as after a
+ * change every script depends on: the names of the version before answer 404.
  */
 export class PwaServer {
   private server: Server | null = null;
   private port = 0;
   private suffix = "";
+  private scripts: Set<string> | null = null;
   /** Answers every page load with this status, as a proxy whose server is gone. */
   failing: number | null = null;
   /** Page loads get no answer at all. */
   silent = false;
-  /** Every request for a file or a page, by path. */
+  /** Every request for a file or a page that got one, by path. */
   readonly served: string[] = [];
+  /** Every request to the api, as "PATCH /api/auth/me". */
+  readonly asked: string[] = [];
 
   get url(): string {
     // localhost: a secure context, as service workers need.
@@ -48,7 +52,10 @@ export class PwaServer {
 
   async start(): Promise<void> {
     const server = createServer((request, response) => {
-      this.answer(new URL(request.url ?? "/", this.url).pathname, response);
+      const { pathname } = new URL(request.url ?? "/", this.url);
+      if (pathname.startsWith("/api/"))
+        this.asked.push(`${request.method} ${pathname}`);
+      this.answer(pathname, response);
     });
     await new Promise<void>((resolve) => {
       server.listen(this.port, "localhost", resolve);
@@ -69,29 +76,45 @@ export class PwaServer {
     });
   }
 
+  /** Puts another version online; "" is the first one again. */
   deploy(name: string): void {
-    this.suffix = `-${name}`;
+    this.suffix = name && `-${name}`;
   }
 
-  /** index.html of the version deployed: its entry script has a name of its own. */
-  private html(): string {
-    const html = readFileSync(path.join(DIST, "index.html"), "utf8");
-    return html.replace(
-      /(<script type="module"[^>]* src="\/assets\/[^"]+)\.js"/,
-      `$1${this.suffix}.js"`,
+  /** A file of the build as the version deployed has it: its scripts under their names there. */
+  private read(file: string): Buffer {
+    const content = readFileSync(path.join(DIST, path.normalize(file)));
+    if (!this.suffix || !/\.(html|js)$/.test(file)) return content;
+    this.scripts ??= new Set(
+      readdirSync(path.join(DIST, "assets")).filter((one) =>
+        one.endsWith(".js"),
+      ),
+    );
+    const scripts = this.scripts;
+    return Buffer.from(
+      content
+        .toString()
+        .replace(/[\w.-]+\.js\b/g, (name) =>
+          scripts.has(name) ? name.replace(/\.js$/, `${this.suffix}.js`) : name,
+        ),
     );
   }
 
   private worker(): string {
-    const code = readFileSync(path.join(DIST, "sw.js"), "utf8");
-    if (!this.suffix) return code;
-    const html = this.html();
-    return code
-      .replace(
-        /"version":"[^"]+"/,
-        `"version":"${createHash("sha256").update(html).digest("hex")}"`,
-      )
-      .replace(/("entry":"[^"]+)\.js"/, `$1${this.suffix}.js"`);
+    const version = createHash("sha256").update(this.read("index.html"));
+    return this.read("sw.js")
+      .toString()
+      .replace(/"version":"[^"]+"/, `"version":"${version.digest("hex")}"`);
+  }
+
+  /** The file of the build behind this address, or null: a script of another version is gone. */
+  private file(pathname: string): string | null {
+    if (!pathname.startsWith("/assets/") || !pathname.endsWith(".js"))
+      return pathname;
+    const end = `${this.suffix}.js`;
+    return pathname.endsWith(end)
+      ? `${pathname.slice(0, -end.length)}.js`
+      : null;
   }
 
   private answer(pathname: string, response: ServerResponse): void {
@@ -118,7 +141,6 @@ export class PwaServer {
       );
       return;
     }
-    this.served.push(pathname);
     if (pathname === "/sw.js") {
       send(200, "text/javascript", this.worker());
       return;
@@ -126,9 +148,12 @@ export class PwaServer {
     const extension = path.extname(pathname);
     const type = TYPES[extension];
     if (type) {
-      const file = pathname.replace(`${this.suffix}.js`, ".js");
+      const file = this.file(pathname);
       try {
-        send(200, type, readFileSync(path.join(DIST, path.normalize(file))));
+        if (file === null) throw new Error("of another version");
+        const content = this.read(file);
+        this.served.push(pathname);
+        send(200, type, content);
       } catch {
         send(404, "text/plain", "404 Not Found");
       }
@@ -139,6 +164,7 @@ export class PwaServer {
       send(this.failing, "text/plain", "The server is gone");
       return;
     }
-    send(200, "text/html", this.html());
+    this.served.push(pathname);
+    send(200, "text/html", this.read("index.html"));
   }
 }

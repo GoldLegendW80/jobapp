@@ -1,5 +1,11 @@
-import { RotateCw, ServerCrash, WifiOff } from "lucide-react";
-import { useEffect } from "react";
+import {
+  RotateCw,
+  ServerCrash,
+  TriangleAlert,
+  WifiOff,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -51,7 +57,72 @@ export function PageUnavailable({
       window.removeEventListener("online", onRetry);
     };
   }, [onRetry]);
-  const Icon = online ? ServerCrash : WifiOff;
+  return (
+    <PageStatus
+      icon={online ? ServerCrash : WifiOff}
+      title={online ? "jobapp cannot reach its server" : "You are offline"}
+      description={
+        online
+          ? describeError(error)
+          : "Your jobs and applications need a connection. This page opens by itself when you are back online."
+      }
+    >
+      <Button
+        variant="outline"
+        onClick={onRetry}
+        disabled={retrying}
+        aria-busy={retrying}
+      >
+        {retrying ? (
+          <Spinner aria-hidden="true" role={undefined} />
+        ) : (
+          <RotateCw aria-hidden="true" />
+        )}
+        Retry
+      </Button>
+    </PageStatus>
+  );
+}
+
+/** A page that failed while it was drawn, or whose code could not be loaded (`missing`): say so
+ * and offer a reload. It needs none of the app's providers, which are gone with the page. */
+export function PageBroken({
+  missing,
+  onReload,
+}: {
+  missing: boolean;
+  onReload: () => void;
+}) {
+  return (
+    <PageStatus
+      icon={TriangleAlert}
+      title="This page could not be opened"
+      description={
+        missing
+          ? "A part of jobapp could not be loaded. Check your connection, then reload the page."
+          : "Something went wrong in jobapp. Reload the page to try again."
+      }
+    >
+      <Button variant="outline" onClick={onReload}>
+        <RotateCw aria-hidden="true" />
+        Reload
+      </Button>
+    </PageStatus>
+  );
+}
+
+/** One message in the middle of an empty window, with its action. */
+function PageStatus({
+  icon: Icon,
+  title,
+  description,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
   return (
     <div className="grid min-h-dvh place-items-center px-4">
       <main className="w-full max-w-sm">
@@ -64,31 +135,11 @@ export function PageUnavailable({
               />
             </EmptyMedia>
             <EmptyTitle className="text-xl font-semibold">
-              <h1>
-                {online ? "jobapp cannot reach its server" : "You are offline"}
-              </h1>
+              <h1>{title}</h1>
             </EmptyTitle>
-            <EmptyDescription role="alert">
-              {online
-                ? describeError(error)
-                : "Your jobs and applications need a connection. This page opens by itself when you are back online."}
-            </EmptyDescription>
+            <EmptyDescription role="alert">{description}</EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <Button
-              variant="outline"
-              onClick={onRetry}
-              disabled={retrying}
-              aria-busy={retrying}
-            >
-              {retrying ? (
-                <Spinner aria-hidden="true" role={undefined} />
-              ) : (
-                <RotateCw aria-hidden="true" />
-              )}
-              Retry
-            </Button>
-          </EmptyContent>
+          <EmptyContent>{children}</EmptyContent>
         </Empty>
       </main>
     </div>

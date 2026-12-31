@@ -1,16 +1,20 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { lazy, Suspense, type ReactNode } from "react";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyTheme } from "@/app/layouts/theme";
+import { PageFailed } from "@/app/page-failed";
+import { LazyPart } from "@/components/blocks/lazy-part";
 import { installWayOf } from "@/hooks/use-pwa";
 import {
   askToInstall,
   heardVersion,
   pwaState,
-  reloadOnMissingChunk,
   watchInstall,
+  watchMissingChunks,
 } from "@/lib/pwa";
 import { createQueryClient } from "@/lib/query";
 import { admin, fakeSession } from "@/test/auth";
@@ -46,6 +50,7 @@ function offerInstall() {
 }
 
 watchInstall();
+watchMissingChunks();
 // Spends an offer a test left.
 afterEach(async () => {
   await act(askToInstall);
@@ -150,18 +155,107 @@ describe("a new version", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
+});
 
-  it("a chunk the server no longer has reloads the page once, never offline", () => {
+describe("a page that fails", () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    // React, the router and jsdom print the errors these tests throw.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const quiet = (event: Event) => {
+      event.preventDefault();
+    };
+    window.addEventListener("error", quiet);
+    return () => {
+      window.removeEventListener("error", quiet);
+    };
+  });
+
+  /** A lazy part whose chunk is gone, as Vite says it: the event, then the same error thrown. */
+  const gone = () =>
+    lazy(() => {
+      const payload = new TypeError("Failed to fetch dynamically imported");
+      window.dispatchEvent(
+        Object.assign(new Event("vite:preloadError"), { payload }),
+      );
+      return Promise.reject<{ default: () => null }>(payload);
+    });
+
+  function open(page: ReactNode) {
     const reload = vi.fn();
-    reloadOnMissingChunk(reload);
-    const missing = () => window.dispatchEvent(new Event("vite:preloadError"));
-    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    missing();
+    const router = createMemoryRouter([
+      {
+        element: (
+          <Suspense>
+            <Outlet />
+          </Suspense>
+        ),
+        errorElement: <PageFailed reload={reload} />,
+        children: [{ path: "/", element: page }],
+      },
+    ]);
+    const { unmount } = render(<RouterProvider router={router} />);
+    return { reload, unmount };
+  }
+
+  it("for want of its code reloads once, then says so with a button", async () => {
+    const Gone = gone();
+    const first = open(<Gone />);
+    await vi.waitFor(() => {
+      expect(first.reload).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole("heading")).toBeNull();
+    first.unmount();
+
+    const again = open(<Gone />);
+    await screen.findByRole("heading", {
+      name: "This page could not be opened",
+    });
+    expect(again.reload).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(again.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reload by itself offline", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const Gone = gone();
+    const { reload } = open(<Gone />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A part of jobapp could not be loaded.",
+    );
     expect(reload).not.toHaveBeenCalled();
-    online.mockReturnValue(true);
-    missing();
-    missing();
+  });
+
+  it("for another reason says so, with a button, and does not reload by itself", async () => {
+    const Broken = (): ReactNode => {
+      throw new Error("a bug");
+    };
+    const { reload } = open(<Broken />);
+    await screen.findByRole("heading", {
+      name: "This page could not be opened",
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Something went wrong in jobapp.",
+    );
+    expect(reload).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not a part of it that is caught: the page stays, with what is typed", async () => {
+    const Gone = gone();
+    const { reload } = open(
+      <>
+        <input aria-label="Note" />
+        <LazyPart failed={<p>The chart could not be loaded.</p>}>
+          <Gone />
+        </LazyPart>
+      </>,
+    );
+    await userEvent.type(screen.getByLabelText("Note"), "half a sentence");
+    await screen.findByText("The chart could not be loaded.");
+    expect(screen.getByLabelText("Note")).toHaveValue("half a sentence");
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 

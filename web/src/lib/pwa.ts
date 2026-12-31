@@ -113,28 +113,45 @@ async function register(container: ServiceWorkerContainer): Promise<void> {
   });
 }
 
+/** The errors of lazy chunks that could not be loaded: gone from the server, or no network. */
+const missingChunks = new WeakSet();
+
+/**
+ * Remembers which errors are a missing chunk. Nothing is reloaded here: the chunk may be a part of
+ * a page (a font, a scene) that is caught, while the person is typing. The page that could not
+ * open for want of its chunk reloads (src/app/page-failed.tsx).
+ */
+export function watchMissingChunks(): void {
+  window.addEventListener("vite:preloadError", (event) => {
+    missingChunks.add(event.payload);
+  });
+}
+
+export function isMissingChunk(error: unknown): boolean {
+  return error instanceof Error && missingChunks.has(error);
+}
+
 const RELOADED_KEY = "jobapp.reloaded-at";
 const RELOAD_AGAIN_MS = 60 * 1000;
 
-/**
- * A page left open across deploys can ask for a lazy chunk the server no longer has: reload once,
- * at the address the person went to. Not offline, and not twice within a minute.
- */
-export function reloadOnMissingChunk(
-  reload: () => void = () => {
-    window.location.reload();
-  },
-): void {
-  window.addEventListener("vite:preloadError", () => {
-    if (!navigator.onLine) return;
-    try {
-      const last = Number(window.sessionStorage.getItem(RELOADED_KEY) ?? 0);
-      if (Date.now() - last < RELOAD_AGAIN_MS) return;
-      window.sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
-    } catch {
-      // Without storage a reload could repeat for ever: leave the page as it is.
-      return;
-    }
-    reload();
-  });
+/** Whether the app may reload the page by itself: not offline, and not twice within a minute. */
+export function mayReload(): boolean {
+  if (!navigator.onLine) return false;
+  try {
+    const last = Number(window.sessionStorage.getItem(RELOADED_KEY) ?? 0);
+    return Date.now() - last >= RELOAD_AGAIN_MS;
+  } catch {
+    // Without storage a reload could repeat for ever.
+    return false;
+  }
+}
+
+export function reloadOnce(reload: () => void): void {
+  if (!mayReload()) return;
+  try {
+    window.sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
+  } catch {
+    return;
+  }
+  reload();
 }

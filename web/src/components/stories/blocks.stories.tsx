@@ -17,7 +17,9 @@ import { CopyCommand } from "@/components/blocks/copy-command";
 import { CountBadge } from "@/components/blocks/count-badge";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { Fact, Facts } from "@/components/blocks/facts";
+import { LazyPart } from "@/components/blocks/lazy-part";
 import { LoadError } from "@/components/blocks/load-error";
+import { PageBroken } from "@/components/blocks/page-status";
 import { PageTabs } from "@/components/blocks/page-tabs";
 import { Section } from "@/components/blocks/section";
 import { Card, CardContent } from "@/components/ui/card";
@@ -218,6 +220,34 @@ export const LoadFailed: Story = {
     >
       The postings could not be loaded.
     </LoadError>
+  ),
+};
+
+/** A page that failed while it was drawn, in place of the whole app, with its one way on. */
+export const PageThatFailed: Story = {
+  name: "Page that could not be opened",
+  render: () => <PageBroken missing={false} onReload={() => undefined} />,
+};
+
+function Unavailable(): never {
+  throw new Error("This story's part cannot be drawn");
+}
+
+/** A part whose code could not be loaded says so in its place; the rest of the page stays. */
+export const PartThatFailed: Story = {
+  name: "Part that could not be loaded",
+  render: () => (
+    <Section title="Fit" description="How your postings spread.">
+      <LazyPart
+        failed={
+          <p role="alert" className="text-sm text-muted-foreground">
+            The chart could not be loaded. Reload the page to try again.
+          </p>
+        }
+      >
+        <Unavailable />
+      </LazyPart>
+    </Section>
   ),
 };
 

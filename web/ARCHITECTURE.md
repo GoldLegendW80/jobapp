@@ -190,9 +190,19 @@ The service worker (`pwa/service-worker.ts`) exists in the production build only
 app's own files, never an answer of `/api`: do not add one, a device may be shared. A page load asks
 the network first, so a deploy shows at once; without an answer the kept page opens, the same for
 every address. A page left open is told of a new version (`src/app/app-notices.tsx`) and the person
-reloads. Mutations use `networkMode: "always"`: an action asked offline fails at once instead of
+reloads. The files of the version that was active before stay on the device (the worker notes both
+names in the `jobapp-versions` cache), so that page still opens pages it had not opened yet. A page
+that cannot be drawn is replaced by `src/app/page-failed.tsx`: it reloads by itself only when the
+page's own code is gone from the server, once a minute at most and not offline. A lazy part of a
+page goes in a `LazyPart` (`src/components/blocks/lazy-part.tsx`), or its missing code takes the
+whole page away. Mutations use `networkMode: "always"`: an action asked offline fails at once instead of
 being sent later. The journeys block service workers (their fakes would not be seen through one);
 `e2e/pwa.spec.ts` tests it: `ops/agent-test.sh --name <task> --playwright -c e2e/pwa-all.config.ts`.
+
+The page covers the whole screen (`viewport-fit=cover`), so what touches an edge of the window
+keeps clear of `env(safe-area-inset-*)`: the frame (`frame-inset`), the phone's bars, `Sheet`,
+`Drawer` and the toasts do. Something new pinned to an edge does it too, with a line in
+`e2e/screen-fit-insets.spec.ts`, which gives Chromium a notch and a home indicator.
 
 ## Tests and stories
 

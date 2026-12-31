@@ -11,13 +11,14 @@ import { NEEDS_KEY } from "@/features/onboarding/helpers/words";
 /** The bar under the step, kept in view, its main action first: Next, or Start on the summary,
  * then "Skip this step" (not on the essential steps), and Back at the end. `hold`: a step at work
  * (Building your profile) keeps Next waiting; Skip still goes on. On Model access, Next waits for
- * a saved credential and says so. */
+ * a saved credential and says so. A phone has no tab bar here, so the bar itself keeps clear of the
+ * home indicator; on a wide screen the frame does (`frame-inset`). */
 export function WizardNav({ wizard, hold }: { wizard: Wizard; hold: boolean }) {
   const { step, index, busy, waitsForKey } = wizard;
   return (
     <nav
       aria-label={WORDING.wizard}
-      className="sticky bottom-(--bottom-bar,0px) flex flex-col gap-2 bg-background py-3"
+      className="sticky bottom-(--bottom-bar,0px) flex flex-col gap-2 bg-background pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3"
     >
       <div className="flex flex-wrap items-center gap-2">
         {step === "summary" ? (
