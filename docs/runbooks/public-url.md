@@ -21,8 +21,9 @@ If another device of the tailnet already holds the name, the node becomes `jobap
 the real name with a warning, and the old device must be removed in the admin console (Machines).
 `./deploy.sh` prints the URL at the end; `.github/workflows/deploy.yml` puts it in the job summary.
 
-**Login.** The first start needs a one-time auth key from the admin console (Settings, Keys), as
-`TS_AUTHKEY=` in the Jetson's `~/jobapp/.env` next to `TS_HOSTNAME=jobapp`. It is read once
+**Login.** The first start needs a one-time auth key from the admin console (Settings, Keys),
+tagged `tag:funnel`, pre-approved, not reusable and not ephemeral (never a key of a person: a
+user-owned node expires and keeps that person's access), as `TS_AUTHKEY=` in the Jetson's `~/jobapp/.env` next to `TS_HOSTNAME=jobapp`. It is read once
 (`TS_AUTH_ONCE`): the node's login, key and HTTPS certificate then live in the `tsstate` volume, so
 **remove `TS_AUTHKEY` from the Jetson's `.env` (and from `.env.jetson`) once `./deploy.sh url`
 answers**. A new key is needed only if `tsstate` is deleted or the node is removed from the
@@ -31,8 +32,15 @@ tailnet. Without a key and without a saved login the container never turns healt
 reads the same `.env`, so the key is in its environment until it is removed: another reason to
 remove it. `./deploy.sh` warns at its end, once the node is logged in, when `TS_AUTHKEY` still has
 a value in `.env.jetson` or in the Jetson's `.env` (it never edits either file), and
-`tests/jetson_smoke.sh` warns the same way; the key was removed from the Jetson on 2026-10-10. Funnel needs the `funnel` node attribute in the tailnet policy (granted to
-`autogroup:member`) and HTTPS certificates enabled in the tailnet, both set on 2026-10-10.
+`tests/jetson_smoke.sh` warns the same way; the key was removed from the Jetson on 2026-10-10. Funnel needs the `funnel` node attribute in the tailnet policy and HTTPS
+certificates enabled in the tailnet.
+
+**Tailnet policy** (least privilege, 2026-12-31). The node is tag-owned (`tag:funnel`, applied at the
+first login by `TS_EXTRA_ARGS=--advertise-tags=tag:funnel`), so it belongs to the tailnet and its key
+never expires. The policy grants the `funnel` attribute to `tag:funnel` only, lets members reach
+`tag:funnel` on 443 only, and gives tagged nodes no outbound grant: a node reached from the internet
+cannot open a connection to any other device of the tailnet. Its `tests` block keeps these true on
+every save. The deploy checks that the node carries `tag:funnel` only and Funnels port 443 only.
 
 **Headers.** `tailscale/serve.json` (its folder mounted read only, `TS_SERVE_CONFIG`) terminates TLS for
 `${TS_CERT_DOMAIN}:443`, proxies everything to Caddy's own listener `caddy:8080` (never
