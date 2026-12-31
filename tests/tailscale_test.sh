@@ -104,7 +104,8 @@ assert env["TS_AUTHKEY"] == "tskey-auth-fake-config-check-only", "TS_AUTHKEY not
 assert env["TS_HOSTNAME"] == "jobapp-config-check", "TS_HOSTNAME not read from .env"
 assert env["TS_STATE_DIR"] == "/var/lib/tailscale", env
 assert env["TS_SERVE_CONFIG"] == "/config/serve.json", env
-assert "TS_EXTRA_ARGS" not in env, env
+# Tag-owned node (SPEC-platform.md): the first login advertises tag:funnel, nothing else.
+assert env["TS_EXTRA_ARGS"] == "--advertise-tags=tag:funnel", env
 mounts = {(v["type"], v.get("source", "").rsplit("/", 1)[-1] == "tailscale" if v["type"] == "bind" else v.get("source"), v["target"], v.get("read_only", False)) for v in ts["volumes"]}
 assert ("volume", "tsstate", "/var/lib/tailscale", False) in mounts, mounts
 assert ("bind", True, "/config", True) in mounts, mounts  # the folder: renames by rsync are seen

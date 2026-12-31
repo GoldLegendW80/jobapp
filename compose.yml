@@ -112,6 +112,8 @@ services:
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_HOSTNAME: ${TS_HOSTNAME:-jobapp}
+      # Used by the first login only; must match the tags of the auth key (SPEC-platform.md).
+      TS_EXTRA_ARGS: --advertise-tags=tag:funnel
       TS_AUTH_ONCE: "true"
       TS_USERSPACE: "true"
       TS_ACCEPT_DNS: "false"

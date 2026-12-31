@@ -376,6 +376,13 @@ jobs:
             sleep 2
           done
           [[ -n "$url" ]] || { echo "::error::tailscale is not connected or has no ts.net name (its log stays on the Jetson: ./deploy.sh logs tailscale, over ssh)"; exit 1; }
+          # The tailnet policy (SPEC-platform.md): the node is tag-owned, tag:funnel only, and Funnels
+          # its 443 only. Figures only: the tags and the ports.
+          tags="$(jq -r '(.Self.Tags // []) | join(",")' <<<"$status")"
+          echo "tailscale tags: ${tags:-none}"
+          [[ "$tags" == tag:funnel ]] || { echo "::error::the jobapp node must carry tag:funnel only (it has '${tags:-none}')"; exit 1; }
+          ports="$($COMPOSE exec -T tailscale tailscale funnel status --json | jq -c '[.AllowFunnel // {} | to_entries[] | select(.value) | .key | split(":")[1]]')"
+          [[ "$ports" == '["443"]' ]] || { echo "::error::Funnel must be on for port 443 only (it is on for $ports)"; exit 1; }
           public="no answer yet (the first request after a first login waits for the certificate)"
           for delay in 2 4 8 15 15 15; do
             if [[ "$(curl -s --max-time 10 "$url/api/health" || true)" == '{"status":"ok"}' ]]; then
