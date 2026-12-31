@@ -128,7 +128,10 @@ else
 
   logs="$(mktemp)"
   if compose logs --no-color --since 10m >"$logs" 2>&1; then
-    errors="$(grep -ciE '"level": ?"(error|critical)"| error |traceback' "$logs")"
+    # Two lines tailscale prints at every start in userspace mode (TS_USERSPACE: no TPM, no TUN
+    # device) carry the word error and mean nothing: they are not counted.
+    errors="$(grep -vE '^tailscale-[0-9]+ +\| .*(TPM: error opening: stat /dev/tpmrm0|tstun: error initializing tun dev stats polling)' "$logs" |
+      grep -ciE '"level": ?"(error|critical)"| error |traceback' || true)"
   fi
   rm -f "$logs"
 

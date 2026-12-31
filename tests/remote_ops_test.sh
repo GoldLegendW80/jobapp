@@ -91,6 +91,9 @@ fresh() { # a deployed tree in $APP with a well stack, and a fresh $STATE
   {
     printf 'api-1  | INFO started %s\nworker-1  | errors handled: none\n' "$CANARY"
     printf 'api-1  | {"ts": "2026-10-14T10:00:00.000+00:00", "level": "info", "logger": "app", "msg": "3 errors retried"}\n'
+    # tailscale's start in userspace mode: two lines with the word error that are not errors
+    printf 'tailscale-1  | TPM: error opening: stat /dev/tpmrm0: no such file or directory\n'
+    printf 'tailscale-1  | 2026/12/31 15:38:12 tstun: error initializing tun dev stats polling: error getting ifIndex: no such device\n'
     printf 'caddy-1  | {"level":"info","ts":1760436000.1,"logger":"http.log.access","msg":"handled request"}\n'
   } >"$STATE/logs"
   printf 'MemTotal:        7802880 kB\nMemFree:          512000 kB\nMemAvailable:    5447680 kB\n' >"$STATE/meminfo"
@@ -114,7 +117,7 @@ out_lacks "$CANARY"
 unset GITHUB_STEP_SUMMARY
 run 0 env JOBAPP_DIR="$APP" ops/jetson-verify.sh
 [[ "$(cat "$OUT")" == "$WELL" ]] || fail "JOBAPP_DIR: $(cat "$OUT")"
-ok "a well stack: one line of figures (8 services, alembic at head, memory from MemAvailable, 0 error lines, no browser), the job summary table, no log line"
+ok "a well stack: one line of figures (8 services, alembic at head, memory from MemAvailable, 0 error lines, tailscale's userspace start lines not counted, no browser), the job summary table, no log line"
 
 fresh
 printf 'api\trunning\thealthy\nworker\texited\t\ncaddy\trestarting\t\nparser\trunning\tunhealthy\n' >"$STATE/ps"
