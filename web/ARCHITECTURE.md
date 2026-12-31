@@ -49,6 +49,8 @@ src/
   design-system/          Storybook only: foundations, patterns, fixtures, story helpers
   test/                   test support: the fake api (MSW), fixtures, render helpers, setup
   index.css               the design tokens (Storybook, Foundations)
+pwa/                      the installed app: the service worker, the plugin that writes it to /sw.js, and
+                          images.mjs, which draws the icons, launch images and screenshots of public/
 rive/<scene>/             Rive sources (RML), built with the Rive CLI into a feature's assets/:
                           `rive rive/discover --once` (no Luau scripts: web runtimes refuse them unsigned)
 ```
@@ -181,6 +183,16 @@ state in the address (filters, the selected posting) or in the component.
 - Every page is its own chunk (`app/routes.tsx`, `React.lazy`): the first visit downloads the page
   it opens, not the others. Libraries are long cached chunks of their own (`vite.config.ts`).
 - No barrel files, no component defined inside another component, long lists virtualized.
+
+## The installed app
+
+The service worker (`pwa/service-worker.ts`) exists in the production build only. It keeps the
+app's own files, never an answer of `/api`: do not add one, a device may be shared. A page load asks
+the network first, so a deploy shows at once; without an answer the kept page opens, the same for
+every address. A page left open is told of a new version (`src/app/app-notices.tsx`) and the person
+reloads. Mutations use `networkMode: "always"`: an action asked offline fails at once instead of
+being sent later. The journeys block service workers (their fakes would not be seen through one);
+`e2e/pwa.spec.ts` tests it: `ops/agent-test.sh --name <task> --playwright -c e2e/pwa-all.config.ts`.
 
 ## Tests and stories
 

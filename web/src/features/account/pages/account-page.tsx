@@ -11,6 +11,7 @@ import { ModelAccessCard } from "@/features/account/components/model-access-card
 import { useMe } from "@/features/auth/api/use-me";
 import { BrowserCard } from "@/features/account/components/browser-card";
 import { AdzunaKeyCard } from "@/components/shared/jobs/job-feeds-ui";
+import { InstallCard } from "@/features/account/components/install-card";
 import { GmailCard } from "@/features/account/components/gmail-card";
 import { WELCOME } from "@/components/shared/onboarding/onboarding-gate";
 import { useTitle } from "@/hooks/use-title";
@@ -39,13 +40,19 @@ const PARTS = [
     label: "Other keys",
     description: "Your keys for the job feeds.",
   },
+  {
+    id: "app",
+    label: "On this device",
+    description: "Install jobapp on your phone or computer.",
+  },
 ] as const;
 
 /** /settings/account, Settings, Account (/account comes here, its query and hash kept): one
- * settings section per card, in four parts shown one at a time beside their list: your
+ * settings section per card, in five parts shown one at a time beside their list: your
  * assistants (the model credential your agents use, first), signing in (your name, your
  * password), connected services (your Gmail where the server offers it, GmailCard hides itself
- * otherwise, the websites your browser is signed in to) and your other keys; a hash such as
+ * otherwise, the websites your browser is signed in to), your other keys and the app on this
+ * device (install it); a hash such as
  * `#adzuna-key` opens the part that holds it, and the return from Google (`?gmail=`) opens
  * Connected services, where GmailCard tells how it went. */
 export function AccountPage() {
@@ -89,6 +96,9 @@ export function AccountPage() {
           >
             <AdzunaKeyCard />
           </Section>
+        </Part>
+        <Part id="app">
+          <InstallCard />
         </Part>
       </Parts>
     </SettingsFrame>

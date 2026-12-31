@@ -1355,7 +1355,7 @@ describe("the wizard", () => {
     const panel = screen.getByRole("main").parentElement!;
     expect(panel).toHaveAttribute("data-scroll-panel");
     expect(panel).toHaveClass("overflow-y-auto", "rounded-[1.375rem]");
-    expect(panel.parentElement).toHaveClass("h-dvh", "p-3");
+    expect(panel.parentElement).toHaveClass("h-dvh", "frame-inset");
   });
 
   it("uses no dash as a separator, and links to no page of the app, on any step", async () => {

@@ -240,10 +240,13 @@
 	}
 
 	# Everything else is the single-page app: an existing file, or index.html for client routes.
-	# no-cache makes the browser revalidate index.html on each load, so a deploy is picked up at once.
+	# no-cache makes the browser revalidate index.html on each load, so a deploy is picked up at once,
+	# and so are the service worker (/sw.js) and the manifest of the installed app.
 	handle {
 		root * /srv
 		header Cache-Control no-cache
+		@manifest path /manifest.webmanifest
+		header @manifest Content-Type application/manifest+json
 		try_files {path} /index.html
 		file_server
 	}

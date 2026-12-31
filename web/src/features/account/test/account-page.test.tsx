@@ -112,9 +112,10 @@ describe("account page", () => {
       "Gmail",
       "Websites you are signed in to",
       "Other keys",
+      "Install jobapp",
     ]);
-    // The cards sit in four parts, named in the list beside them: the assistants, signing in,
-    // the connected services, the other keys; each part's first card is its own.
+    // The cards sit in five parts, named in the list beside them: the assistants, signing in,
+    // the connected services, the other keys, the app on this device; each part's first card is its own.
     const parts = within(
       screen.getByRole("navigation", { name: "Account parts" }),
     ).getAllByRole("button");
@@ -123,12 +124,14 @@ describe("account page", () => {
       "Signing in",
       "Connected services",
       "Other keys",
+      "On this device",
     ]);
     for (const [part, first] of [
       ["assistants", "Model access"],
       ["signing-in", "Profile name"],
       ["services", "Gmail"],
       ["keys", "Other keys"],
+      ["app", "Install jobapp"],
     ] as const) {
       const shown = document.querySelector(`[data-part="${part}"]`);
       expect(

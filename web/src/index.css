@@ -43,6 +43,14 @@
 /* A window where every page fits the screen: FITS_SCREEN_QUERY of src/hooks/use-media-query.ts, kept equal. */
 @custom-variant fit (@media (width >= 80rem) and (height >= 40rem));
 
+/* The dark frame's margin around its panel, never less than a notch or a home indicator takes. */
+@utility frame-inset {
+  --frame-top: max(0.75rem, env(safe-area-inset-top));
+  --frame-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding: var(--frame-top) max(0.75rem, env(safe-area-inset-right))
+    var(--frame-bottom) max(0.75rem, env(safe-area-inset-left));
+}
+
 /* The new look (#931): a light grey ground, the app in one dark frame holding a dark sidebar and a
    white content panel; near-black text, one yellow accent with dark text on it. */
 :root {

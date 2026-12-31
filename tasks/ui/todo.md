@@ -606,3 +606,25 @@ pages.
 - On a window that fits the screen, the list and the posting, and the tabs with the cards, are as
   tall as the panel down to its footer (`TALL`); the panel scrolls by the top and no more, and a
   wheel over them scrolls the panel first. The Map keeps fitting without a scroll.
+
+## UI27: jobapp is an installable app (PWA)
+
+Issue #1065. The owner, 2026-12-31 (docs/decisions.md, UI): a complete progressive web app.
+
+- `web/pwa/service-worker.ts`, compiled to `/sw.js` by `web/pwa/precache-plugin.ts`: keeps the
+  app's own files only, never an answer of /api nor an address a person opened. A page load goes
+  to the network first and the kept page opens without it (offline, a 5xx, or no answer in 4
+  seconds); hashed files come from the device; the files of the version before stay.
+- `web/src/lib/pwa.ts` and `src/hooks/use-pwa.ts`: registration, the browser's offer to install,
+  the newest version. `src/app/app-notices.tsx` says offline and offers to reload; it never
+  reloads by itself, except for a page whose lazy chunk is gone from the server.
+- An action asked offline fails at once (`networkMode: "always"` for mutations): none waits to be
+  sent later.
+- Settings, Account, On this device: Install, or the steps where the browser makes no offer.
+- The manifest, the icons, the launch images and the screenshots (`web/pwa/images.mjs` draws
+  them, the screenshots from Storybook's invented data).
+- The dark frame keeps clear of notches (`frame-inset`), a phone's status bar follows the theme.
+- Tests: `web/e2e/pwa.spec.ts` (group `pwa`, no stack) and `web/src/app/test/pwa.test.tsx`.
+
+Not built: push notifications, reading saved data offline (it would put postings and CVs on the
+device), receiving a shared link (share target).

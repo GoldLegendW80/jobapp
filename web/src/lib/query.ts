@@ -13,6 +13,9 @@ export function createQueryClient(): QueryClient {
         refetchOnReconnect: false,
         staleTime: 30_000,
       },
+      // By default an action asked offline waits and is sent when the network is back, maybe
+      // hours later: here it fails at once and says so, and the person asks again.
+      mutations: { networkMode: "always" },
     },
   });
 }

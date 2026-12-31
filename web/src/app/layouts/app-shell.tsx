@@ -43,7 +43,7 @@ export function AppShell() {
       <div
         className={cn(
           "flex",
-          phone ? "min-h-dvh flex-col" : "h-dvh gap-3 bg-frame p-3",
+          phone ? "min-h-dvh flex-col" : "h-dvh gap-3 bg-frame frame-inset",
         )}
       >
         {phone ? null : (
@@ -83,11 +83,11 @@ export function AppShell() {
           <RunEndToasts />
           <AskToasts />
           {/* Never min-h-0: a page taller than its room scrolls the panel instead of running under the footer. */}
-          {/* --panel-room: the panel's height (the frame's p-3) less the footer (h-10) and main's sm:pb-6, for TALL. */}
+          {/* --panel-room: the panel's height (the window less the frame's inset) less the footer (h-10) and main's sm:pb-6, for TALL. */}
           <main
             id="main"
             tabIndex={-1}
-            className="flex flex-1 flex-col px-4 py-4 outline-none [--panel-room:calc(100dvh-5.5rem)] sm:px-5 sm:pt-1 sm:pb-6 lg:px-6"
+            className="flex flex-1 flex-col px-4 py-4 outline-none [--panel-room:calc(100dvh-4rem-var(--frame-top,0.75rem)-var(--frame-bottom,0.75rem))] sm:px-5 sm:pt-1 sm:pb-6 lg:px-6"
           >
             {/* The header and the navigation stay while a page's code loads. */}
             <Suspense fallback={<PageLoading />}>

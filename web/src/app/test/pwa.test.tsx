@@ -1,0 +1,199 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { applyTheme } from "@/app/layouts/theme";
+import { installWayOf } from "@/hooks/use-pwa";
+import {
+  askToInstall,
+  heardVersion,
+  pwaState,
+  reloadOnMissingChunk,
+  watchInstall,
+} from "@/lib/pwa";
+import { createQueryClient } from "@/lib/query";
+import { admin, fakeSession } from "@/test/auth";
+import { renderApp } from "@/test/render";
+import { server } from "@/test/server";
+
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+const MAC_SAFARI =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
+const MAC_CHROME =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const FIREFOX =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0";
+
+function goOffline(offline: boolean) {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(!offline);
+  act(() => {
+    window.dispatchEvent(new Event(offline ? "offline" : "online"));
+  });
+}
+
+function offerInstall() {
+  const prompt = vi.fn(() => Promise.resolve());
+  act(() => {
+    window.dispatchEvent(
+      Object.assign(new Event("beforeinstallprompt", { cancelable: true }), {
+        prompt,
+      }),
+    );
+  });
+  return prompt;
+}
+
+watchInstall();
+// Spends an offer a test left.
+afterEach(async () => {
+  await act(askToInstall);
+});
+
+describe("how a browser installs the app", () => {
+  it.each([
+    ["an iPhone", IPHONE, 5, "ios"],
+    ["an iPad, which says it is a Mac", MAC_SAFARI, 5, "ios"],
+    ["Safari on a Mac", MAC_SAFARI, 0, "mac"],
+    ["Chrome on a Mac without an offer", MAC_CHROME, 0, "menu"],
+    ["Firefox", FIREFOX, 0, "menu"],
+  ] as const)("%s", (_, agent, touch, way) => {
+    expect(installWayOf(agent, touch)).toBe(way);
+  });
+
+  it("the card asks the browser's own question once per offer", async () => {
+    const user = userEvent.setup();
+    fakeSession(admin);
+    renderApp("/settings/account");
+    const card = await screen.findByRole("region", { name: "Install jobapp" });
+    expect(within(card).queryByRole("button")).toBeNull();
+    const prompt = offerInstall();
+    await user.click(within(card).getByRole("button", { name: "Install" }));
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(within(card).queryByRole("button")).toBeNull();
+  });
+
+  it("the account menu leads to the card only where the app can be installed", async () => {
+    const user = userEvent.setup();
+    fakeSession(admin);
+    renderApp("/overview");
+    const menu = await screen.findByRole("button", { name: /^Account menu/ });
+    await user.click(menu);
+    expect(
+      screen.queryByRole("menuitem", { name: "Install jobapp" }),
+    ).toBeNull();
+    offerInstall();
+    expect(
+      screen.getByRole("menuitem", { name: "Install jobapp" }),
+    ).toHaveAttribute("href", "/settings/account#install");
+  });
+});
+
+describe("offline", () => {
+  it("is said on the page until the network is back", async () => {
+    fakeSession(admin);
+    renderApp("/overview");
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
+    goOffline(true);
+    expect(await screen.findByText("You are offline")).toBeInTheDocument();
+    goOffline(false);
+    expect(await screen.findByText("You are back online.")).toBeInTheDocument();
+  });
+
+  it("a session check that failed is made again by itself once back", async () => {
+    let up = false;
+    server.use(
+      http.get("/api/auth/me", () =>
+        up ? HttpResponse.json(null, { status: 401 }) : HttpResponse.error(),
+      ),
+    );
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const { location } = renderApp("/jobs");
+    await screen.findByRole("heading", { level: 1, name: "You are offline" });
+    up = true;
+    goOffline(false);
+    await screen.findByRole("button", { name: "Sign in" });
+    expect(location()).toBe("/login?next=/jobs");
+  });
+
+  it("an action fails at once and is not kept to be sent later", () => {
+    expect(createQueryClient().getDefaultOptions().mutations?.networkMode).toBe(
+      "always",
+    );
+  });
+});
+
+describe("a new version", () => {
+  beforeEach(() => {
+    const script = document.createElement("script");
+    script.type = "module";
+    script.setAttribute("src", "/assets/index-now.js");
+    document.head.append(script);
+    return () => {
+      script.remove();
+    };
+  });
+
+  it("is offered only to a page of another version", async () => {
+    heardVersion({ type: "version", entry: "/assets/index-now.js" });
+    heardVersion({ type: "other", entry: "/assets/index-next.js" });
+    heardVersion(null);
+    expect(pwaState().updateReady).toBe(false);
+    fakeSession(admin);
+    renderApp("/overview");
+    act(() => {
+      heardVersion({ type: "version", entry: "/assets/index-next.js" });
+    });
+    expect(
+      await screen.findByText("A new version of jobapp is ready"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+  });
+
+  it("a chunk the server no longer has reloads the page once, never offline", () => {
+    const reload = vi.fn();
+    reloadOnMissingChunk(reload);
+    const missing = () => window.dispatchEvent(new Event("vite:preloadError"));
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    missing();
+    expect(reload).not.toHaveBeenCalled();
+    online.mockReturnValue(true);
+    missing();
+    missing();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("a pinned theme colours the phone's status bar, the system's theme gives it back", () => {
+  render(
+    <>
+      <meta name="theme-color" content="#151515" />
+      <meta name="theme-color" content="#ffffff" data-panel="light" />
+      <meta name="theme-color" content="#1e1e21" data-panel="dark" />
+    </>,
+  );
+  const colours = () =>
+    [...document.querySelectorAll("meta[name=theme-color]")].map((meta) =>
+      meta.getAttribute("content"),
+    );
+  applyTheme("dark");
+  expect(colours()).toEqual(["#151515", "#1e1e21", "#1e1e21"]);
+  applyTheme("light");
+  expect(colours()).toEqual(["#151515", "#ffffff", "#ffffff"]);
+  applyTheme("system");
+  expect(colours()).toEqual(["#151515", "#ffffff", "#1e1e21"]);
+});
+
+// Last: this page stays installed.
+it("the card says when the app is installed", async () => {
+  fakeSession(admin);
+  renderApp("/settings/account");
+  const card = await screen.findByRole("region", { name: "Install jobapp" });
+  offerInstall();
+  act(() => {
+    window.dispatchEvent(new Event("appinstalled"));
+  });
+  expect(card).toHaveTextContent("jobapp is installed on this device.");
+  expect(within(card).queryByRole("button")).toBeNull();
+});

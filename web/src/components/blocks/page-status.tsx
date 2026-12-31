@@ -1,4 +1,5 @@
-import { RotateCw, ServerCrash } from "lucide-react";
+import { RotateCw, ServerCrash, WifiOff } from "lucide-react";
+import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +11,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
+import { useOnline } from "@/hooks/use-pwa";
 import { describeError } from "@/lib/api";
 
 /**
@@ -31,7 +33,8 @@ export function PageLoading({ label = "Loading" }: { label?: string }) {
   );
 }
 
-/** The session check itself failed (server down, timeout): say so and offer a retry. */
+/** The session check itself failed (server down, timeout, no network): say so and offer a retry,
+ * made by itself once when the network is back. */
 export function PageUnavailable({
   error,
   onRetry,
@@ -41,22 +44,34 @@ export function PageUnavailable({
   onRetry: () => void;
   retrying: boolean;
 }) {
+  const online = useOnline();
+  useEffect(() => {
+    window.addEventListener("online", onRetry);
+    return () => {
+      window.removeEventListener("online", onRetry);
+    };
+  }, [onRetry]);
+  const Icon = online ? ServerCrash : WifiOff;
   return (
     <div className="grid min-h-dvh place-items-center px-4">
       <main className="w-full max-w-sm">
         <Empty className="gap-4 p-0 md:p-0">
           <EmptyHeader className="gap-4">
             <EmptyMedia className="mb-0">
-              <ServerCrash
+              <Icon
                 aria-hidden="true"
                 className="size-8 text-muted-foreground"
               />
             </EmptyMedia>
             <EmptyTitle className="text-xl font-semibold">
-              <h1>jobapp cannot reach its server</h1>
+              <h1>
+                {online ? "jobapp cannot reach its server" : "You are offline"}
+              </h1>
             </EmptyTitle>
             <EmptyDescription role="alert">
-              {describeError(error)}
+              {online
+                ? describeError(error)
+                : "Your jobs and applications need a connection. This page opens by itself when you are back online."}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
