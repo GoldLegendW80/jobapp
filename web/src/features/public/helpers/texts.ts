@@ -8,7 +8,7 @@
  */
 
 /** The version of the texts below. Bump it whenever a sentence of /privacy or /terms changes. */
-export const VERSION = "2026-10-30";
+export const VERSION = "2027-01-02";
 
 /** The first sync searches this many days back (MAIL first sync, `newer_than:180d`). */
 export const FIRST_SYNC_DAYS = 180;
@@ -122,6 +122,16 @@ export const BROWSER_FORGET =
 
 export const BROWSER_DISK =
   "The server's disk is not encrypted: your profile is protected by a system user of its own with access for that user only (mode 0700), no other service mounts it, no backup holds it and it is deleted with your account, but the administrator of the server can read it.";
+
+/** The notifications (api/app/notifications): what leaves the server, for whom, and how to stop. */
+export const NOTIFICATIONS_SENT =
+  "Notifications are off until you turn them on in a browser. " +
+  "Each one then goes through the push service of that browser's maker (Google, Apple, Mozilla or Microsoft), encrypted for your browser alone: that service sees when one is sent to you, not what it says. " +
+  "A notification can name a job title and a company, and shows on your device as your settings there say.";
+
+export const NOTIFICATIONS_KEPT =
+  "The app keeps the address your browser gives for them, and each notification until it is delivered, for a day at most. " +
+  "To stop, open Account, find the Notifications card and turn them off; signing out stops them on that device too.";
 
 /** /terms: a short plain statement. */
 export const TERMS_PRIVATE =

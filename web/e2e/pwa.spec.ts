@@ -1,4 +1,10 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import {
+  expect,
+  test as base,
+  type BrowserContext,
+  type Page,
+  type Worker,
+} from "@playwright/test";
 
 import { PwaServer } from "./pwa-server";
 
@@ -337,6 +343,127 @@ test("an action asked offline fails at once and is not sent once back", async ({
   expect(app.asked.filter((one) => !one.startsWith("GET "))).toEqual([
     "PATCH /api/auth/me",
   ]);
+});
+
+test.describe("notifications", () => {
+  /** Sends the worker a message as the browser's push service would: none is ever asked. */
+  async function push(page: Page, app: PwaServer, data: string): Promise<void> {
+    const devtools = await page.context().newCDPSession(page);
+    const registration = new Promise<string>((resolve) => {
+      devtools.on(
+        "ServiceWorker.workerRegistrationUpdated",
+        ({ registrations }) => {
+          const [one] = registrations;
+          if (one) resolve(one.registrationId);
+        },
+      );
+    });
+    await devtools.send("ServiceWorker.enable");
+    await devtools.send("ServiceWorker.deliverPushMessage", {
+      origin: app.url,
+      registrationId: await registration,
+      data,
+    });
+    await devtools.detach();
+  }
+
+  /** The app's service worker, which writes down what it shows: a test's browser window is always
+   * a private one, where nothing may be shown. */
+  async function recording(context: BrowserContext): Promise<Worker> {
+    const [worker] = context.serviceWorkers();
+    if (!worker) throw new Error("no service worker");
+    await worker.evaluate(() => {
+      const scope = self as unknown as {
+        shown: unknown[];
+        registration: ServiceWorkerRegistration;
+      };
+      scope.shown = [];
+      scope.registration.showNotification = (title, options) => {
+        scope.shown.push({ title, ...options });
+        return Promise.resolve();
+      };
+    });
+    return worker;
+  }
+
+  const shown = (worker: Worker) =>
+    worker.evaluate(() => (self as unknown as { shown: unknown[] }).shown);
+
+  test("a message is shown with its page, and one that cannot be read is shown too", async ({
+    page,
+    context,
+    app,
+  }) => {
+    await openInstalled(page, app);
+    const worker = await recording(context);
+    const { path, ...message } = {
+      title: "Ready for your approval",
+      body: "Platform engineer at Example Robotics: check the form, then approve it.",
+      tag: "wait:1:ready",
+      path: "/applications",
+    };
+    const images = { icon: "/icons/icon-192.png", badge: "/icons/badge.png" };
+    await push(page, app, JSON.stringify({ ...message, path }));
+    await expect
+      .poll(() => shown(worker))
+      .toEqual([{ ...message, ...images, data: path, silent: true }]);
+    await push(page, app, "not a message");
+    await expect
+      .poll(async () => (await shown(worker)).slice(1))
+      .toEqual([
+        {
+          title: "jobapp",
+          body: "Open the app to see what is new.",
+          tag: "jobapp",
+          ...images,
+          data: "/",
+          silent: true,
+        },
+      ]);
+    for (const image of Object.values(images))
+      expect((await page.request.get(app.url + image)).status()).toBe(200);
+    // Nothing of it stays on the device.
+    expect(Object.values(await kept(page)).flat()).not.toContain(path);
+  });
+
+  test("a click opens the page in the window already open, without a reload, or in a new one", async ({
+    page,
+    context,
+    app,
+  }) => {
+    await openInstalled(page, app);
+    const worker = await recording(context);
+    await page.evaluate(() => {
+      (window as unknown as { kept: boolean }).kept = true;
+    });
+    // A test cannot click a notification of the system: this is what the click runs.
+    const click = (data: string) =>
+      worker.evaluate(async (path) => {
+        const scope = self as unknown as {
+          pathOf: (data: unknown) => string;
+          open: (path: string) => Promise<void>;
+          clients: { openWindow: (path: string) => Promise<null> };
+        };
+        const opened: string[] = [];
+        scope.clients.openWindow = (one) => {
+          opened.push(one);
+          return Promise.resolve(null);
+        };
+        // A window takes the focus after a real click only.
+        await scope.open(scope.pathOf(path)).catch(() => undefined);
+        return opened;
+      }, data);
+    expect(await click("/applications")).toEqual([]);
+    await expect(applications(page)).toBeVisible();
+    expect(
+      await page.evaluate(() => (window as unknown as { kept?: boolean }).kept),
+    ).toBe(true);
+    // Another site is never opened, whatever the message says.
+    expect(await click("https://example.org/elsewhere")).toEqual([]);
+    await expect(heading(page)).toBeVisible();
+    await page.goto("about:blank");
+    expect(await click("/jobs?sweep=1")).toEqual(["/jobs?sweep=1"]);
+  });
 });
 
 test.describe("without a service worker", () => {

@@ -20,6 +20,8 @@ import {
   SEARCH_COMPANIES,
   SEARCH_KEYWORDS,
   SEARCH_SYSTEMS,
+  NOTIFICATIONS_KEPT,
+  NOTIFICATIONS_SENT,
   VERSION,
   WHAT_IS_READ,
   WHERE_STORED,
@@ -95,6 +97,10 @@ export function PrivacyPage() {
             <p>{BROWSER_WHERE}</p>
             <p>{BROWSER_FORGET}</p>
             <p>{BROWSER_DISK}</p>
+          </Section>
+          <Section id="notifications" title="Notifications">
+            <p>{NOTIFICATIONS_SENT}</p>
+            <p>{NOTIFICATIONS_KEPT}</p>
           </Section>
           <Section id="delete" title="Deleting the account">
             <p>{DELETE_ACCOUNT}</p>

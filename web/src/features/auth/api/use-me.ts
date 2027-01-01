@@ -20,6 +20,16 @@ export function useMe() {
   });
 }
 
+/** Who is signed in, once something else on the page asked: undefined until then. The public pages
+ * ask the api nothing. */
+export function useKnownMe() {
+  return useQuery({
+    queryKey: meQueryKey,
+    queryFn: ({ signal }) => getMe(signal),
+    enabled: false,
+  });
+}
+
 /** Forget every cached answer except who is signed in, which becomes `user`. */
 export function resetSession(client: QueryClient, user: User | null) {
   void client.cancelQueries({ queryKey: meQueryKey });

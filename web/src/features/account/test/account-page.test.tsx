@@ -113,6 +113,7 @@ describe("account page", () => {
       "Websites you are signed in to",
       "Other keys",
       "Install jobapp",
+      "Notifications",
     ]);
     // The cards sit in five parts, named in the list beside them: the assistants, signing in,
     // the connected services, the other keys, the app on this device; each part's first card is its own.

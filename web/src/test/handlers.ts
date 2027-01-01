@@ -140,7 +140,31 @@ export const NO_INTERVIEW_PREP = {
   stories_proposal: null,
 };
 
+/** GET /api/me/notifications of a person who turned them on nowhere (api/app/notifications). */
+export const noNotifications = {
+  public_key: "BPublicKeyOfTheTests",
+  kinds: [
+    {
+      key: "needs_you",
+      title: "An application needs you",
+      sentence:
+        "A form to approve, a question, a sign in or a code. The assistant waits a few minutes only.",
+      on: true,
+    },
+    {
+      key: "searches",
+      title: "A job search ended",
+      sentence:
+        "With its count of new postings. A scheduled search that adds none stays silent.",
+      on: true,
+    },
+  ],
+  devices: [],
+};
+
 export const handlers = [
+  // Notifications on nowhere (the Account page's Notifications card).
+  http.get("*/api/me/notifications", () => HttpResponse.json(noNotifications)),
   // The profile's About you document (profile/about-document.tsx), before the profile's own
   // routes: /api/profile/about is not a section.
   http.get("*/api/profile/about", () => HttpResponse.json(emptyAbout)),

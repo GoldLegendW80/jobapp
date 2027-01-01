@@ -103,6 +103,8 @@ describe.each([
       texts.BROWSER_WHERE,
       texts.BROWSER_FORGET,
       texts.BROWSER_DISK,
+      texts.NOTIFICATIONS_SENT,
+      texts.NOTIFICATIONS_KEPT,
     ])
       expect(screen.getByText(sentence)).toBeInTheDocument();
     expect(

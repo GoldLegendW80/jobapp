@@ -10,6 +10,9 @@
  *   before it stay, so a page left open still finds its lazy chunks, and it is told which version
  *   is the newest (src/lib/pwa.ts offers to reload).
  *
+ * It also shows the notifications the server sends (api/app/notifications) and opens the page each
+ * one is about. Nothing of a notification is kept.
+ *
  * pwa/precache-plugin.ts compiles this file to /sw.js at build time and puts PRECACHE before it.
  */
 interface Precache {
@@ -51,6 +54,15 @@ self.addEventListener("fetch", (event) => {
   } else if (url.pathname.startsWith("/assets/")) {
     event.respondWith(asset(event));
   }
+});
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(notify(event.data));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(open(pathOf(event.notification.data)));
 });
 
 /** An address of the app itself: not the api, the live view, the health check or a file. */
@@ -188,4 +200,86 @@ async function asset(event: FetchEvent): Promise<Response> {
     );
   }
   return response;
+}
+
+/** How long an open window has to say that it opens the page, before a new one does. */
+const ANSWER_MS = 1000;
+
+/** Shows what the server sent. Always shows something: a browser takes the permission away from
+ * an app that receives a message and stays silent. */
+async function notify(data: PushMessageData | null): Promise<void> {
+  const said = messageOf(data);
+  const windows = await self.clients.matchAll({ type: "window" });
+  await self.registration.showNotification(said.title, {
+    body: said.body,
+    tag: said.tag,
+    icon: "/icons/icon-192.png",
+    badge: "/icons/badge.png",
+    data: said.path,
+    // The person is looking at the app: no sound on top.
+    silent: windows.some((client) => client.visibilityState === "visible"),
+  });
+}
+
+interface Message {
+  title: string;
+  body: string;
+  path: string;
+  tag: string;
+}
+
+function messageOf(data: PushMessageData | null): Message {
+  let said: Partial<Record<keyof Message, unknown>> = {};
+  try {
+    said = (data?.json() ?? {}) as typeof said;
+  } catch {
+    // Not a message of this version's server.
+  }
+  const text = (value: unknown, otherwise: string) =>
+    typeof value === "string" && value ? value : otherwise;
+  return {
+    title: text(said.title, "jobapp"),
+    body: text(said.body, "Open the app to see what is new."),
+    path: text(said.path, SHELL),
+    tag: text(said.tag, "jobapp"),
+  };
+}
+
+/** An address of this app, whatever the message said. */
+function pathOf(data: unknown): string {
+  const { origin } = self.location;
+  try {
+    const url = new URL(typeof data === "string" ? data : SHELL, origin);
+    if (url.origin === origin) return url.pathname + url.search + url.hash;
+  } catch {
+    // Not an address.
+  }
+  return SHELL;
+}
+
+/** Opens a page of the app in a window already open, without a reload; else in a new one. A
+ * window is asked first: one the system put to sleep does not answer, and nothing can be opened
+ * after a focus. */
+async function open(path: string): Promise<void> {
+  const windows = (await self.clients.matchAll({ type: "window" })).filter(
+    // Not a frame inside a page.
+    (one) => one.frameType !== "nested",
+  );
+  const client =
+    windows.find((one) => one.visibilityState === "visible") ?? windows[0];
+  if (client && (await opens(client, path))) await client.focus();
+  else await self.clients.openWindow(path);
+}
+
+function opens(client: WindowClient, path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      resolve(true);
+    };
+    setTimeout(() => {
+      resolve(false);
+    }, ANSWER_MS);
+    client.postMessage({ type: "open", path }, [port2]);
+  });
 }

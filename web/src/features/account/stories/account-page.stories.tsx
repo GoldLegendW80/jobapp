@@ -122,6 +122,24 @@ export const BackFromGoogle: Story = {
   },
 };
 
+/** As a job seeker, I want to choose what my phone tells me and to remove a device, so that I am called when an application waits for me and not for the rest. */
+export const ChooseMyNotifications: Story = {
+  render: () => <AppAt path="/settings/account#notifications" />,
+  beforeEach: () => {
+    fakeSession(member);
+    fakeConnectedAccount();
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(
+      await page.findByRole("switch", { name: "An application needs you" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Remove Chrome on Android" }),
+    ).toBeVisible();
+  },
+};
+
 /** As a visitor who is not signed in, I want to be sent to sign in first, so that nobody else reaches my settings. */
 export const SignedOut: Story = {
   beforeEach: () => {

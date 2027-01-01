@@ -2,6 +2,7 @@ import { delay, http, HttpResponse } from "msw";
 
 import type { ModelCredential } from "@/features/agents/api/agents-api";
 import type { MailAccount } from "@/features/mail/api/account-api";
+import { noNotifications } from "@/test/handlers";
 import { server } from "@/test/server";
 
 /** Invented settings of the Account page stories: a person who connected everything. */
@@ -60,6 +61,21 @@ const FEEDS_WITH_A_KEY = {
   keys_available: true,
 };
 
+/** Notifications on the person's phone: a story's own browser never turns them on. */
+const NOTIFIED_PHONE = {
+  ...noNotifications,
+  devices: [
+    {
+      id: "00000000-0000-4000-8000-0000000000d1",
+      user_agent:
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+      current: false,
+      created_at: "2026-11-02T08:00:00Z",
+      sent_at: "2026-11-05T07:45:00Z",
+    },
+  ],
+};
+
 /** Everything the Account page reads, answered as for a person who connected it all. */
 export function fakeConnectedAccount() {
   server.use(
@@ -69,6 +85,7 @@ export function fakeConnectedAccount() {
     http.get("*/api/mail/account", () => HttpResponse.json(CONNECTED_GMAIL)),
     http.get("*/api/browser/sites", () => HttpResponse.json(SIGNED_IN_SITES)),
     http.get("*/api/jobs/feeds", () => HttpResponse.json(FEEDS_WITH_A_KEY)),
+    http.get("*/api/me/notifications", () => HttpResponse.json(NOTIFIED_PHONE)),
   );
 }
 
@@ -77,6 +94,7 @@ const ACCOUNT_READS = [
   "*/api/mail/account",
   "*/api/browser/sites",
   "*/api/jobs/feeds",
+  "*/api/me/notifications",
 ];
 
 /** Every card's read fails with a server error, or never answers. */

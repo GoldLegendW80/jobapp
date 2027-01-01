@@ -1,6 +1,7 @@
 /**
  * The installed app: the service worker (pwa/service-worker.ts), the browser's offer to install,
- * and whether this page is older than the version the server has. React reads it through
+ * whether this page is older than the version the server has, and the page a notification opens.
+ * (src/lib/push.ts has the browser's side of turning notifications on.) React reads it through
  * src/hooks/use-pwa.ts.
  */
 
@@ -76,6 +77,27 @@ export function heardVersion(data: unknown): void {
     set({ updateReady: true });
 }
 
+let opener: ((path: string) => void) | null = null;
+
+/** Who opens the page of a notification the person clicked. Returns how to stop. */
+export function onOpenPage(open: (path: string) => void): () => void {
+  opener = open;
+  return () => {
+    if (opener === open) opener = null;
+  };
+}
+
+/** The service worker asks this window to open a page: done without a reload, and answered, or
+ * the worker opens a window of its own. */
+export function heardOpen(data: unknown, port: MessagePort | undefined): void {
+  if (typeof data !== "object" || data === null) return;
+  const { type, path } = data as { type?: unknown; path?: unknown };
+  if (type !== "open" || typeof path !== "string" || !opener) return;
+  if (!/^\/(?![/\\])/.test(path)) return;
+  port?.postMessage("opened");
+  opener(path);
+}
+
 const UPDATE_CHECK_MS = 60 * 60 * 1000;
 
 /** Production only: the development server's files are not hashed. */
@@ -84,6 +106,7 @@ export function startServiceWorker(): void {
   const { serviceWorker } = navigator;
   serviceWorker.addEventListener("message", (event) => {
     heardVersion(event.data);
+    heardOpen(event.data, event.ports[0]);
   });
   serviceWorker.startMessages();
   window.addEventListener("load", () => {
