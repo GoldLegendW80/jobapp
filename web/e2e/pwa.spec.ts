@@ -403,10 +403,12 @@ test.describe("notifications", () => {
       path: "/applications",
     };
     const images = { icon: "/icons/icon-192.png", badge: "/icons/badge.png" };
+    // Silent while the app is on the screen; a second message of a tag is heard otherwise.
+    const sound = { renotify: true, silent: true };
     await push(page, app, JSON.stringify({ ...message, path }));
     await expect
       .poll(() => shown(worker))
-      .toEqual([{ ...message, ...images, data: path, silent: true }]);
+      .toEqual([{ ...message, ...images, ...sound, data: path }]);
     await push(page, app, "not a message");
     await expect
       .poll(async () => (await shown(worker)).slice(1))
@@ -416,8 +418,8 @@ test.describe("notifications", () => {
           body: "Open the app to see what is new.",
           tag: "jobapp",
           ...images,
+          ...sound,
           data: "/",
-          silent: true,
         },
       ]);
     for (const image of Object.values(images))

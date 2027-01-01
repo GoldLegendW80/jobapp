@@ -106,9 +106,11 @@ function ThisDevice({
   const permission = usePushPermission();
   const installWay = useInstallWay();
   const turnOn = useTurnOnHere();
+  // Here and not in OnHere: why a test failed stays said once the server forgot this device.
+  const test = useTestNotification();
   const supported = pushSupported();
   if (supported && device && permission === "granted")
-    return <OnHere device={device} />;
+    return <OnHere device={device} test={test} />;
   const reason = !supported
     ? installWay === "ios"
       ? IOS
@@ -126,6 +128,7 @@ function ThisDevice({
         disabled={turnOn.isPending}
         aria-busy={turnOn.isPending}
         onClick={() => {
+          test.reset();
           turnOn.mutate(serverKey);
         }}
       >
@@ -137,13 +140,19 @@ function ThisDevice({
         Turn on notifications
       </Button>
       {turnOn.isError ? <Failed>{whyNot(turnOn.error)}</Failed> : null}
+      {test.isError ? <Failed>{describeError(test.error)}</Failed> : null}
     </div>
   );
 }
 
-function OnHere({ device }: { device: NotifiedDevice }) {
+function OnHere({
+  device,
+  test,
+}: {
+  device: NotifiedDevice;
+  test: ReturnType<typeof useTestNotification>;
+}) {
   const turnOff = useTurnOffHere();
-  const test = useTestNotification();
   const failed = turnOff.error ?? test.error;
   return (
     <div className="flex flex-col gap-2">
@@ -164,6 +173,7 @@ function OnHere({ device }: { device: NotifiedDevice }) {
           variant="outline"
           disabled={turnOff.isPending}
           onClick={() => {
+            test.reset();
             turnOff.mutate(device.id);
           }}
         >

@@ -210,15 +210,19 @@ const ANSWER_MS = 1000;
 async function notify(data: PushMessageData | null): Promise<void> {
   const said = messageOf(data);
   const windows = await self.clients.matchAll({ type: "window" });
-  await self.registration.showNotification(said.title, {
+  // TypeScript's library does not know `renotify` yet.
+  const options: NotificationOptions & { renotify: boolean } = {
     body: said.body,
     tag: said.tag,
+    // One that takes the place of another of its tag is heard too.
+    renotify: true,
     icon: "/icons/icon-192.png",
     badge: "/icons/badge.png",
     data: said.path,
     // The person is looking at the app: no sound on top.
     silent: windows.some((client) => client.visibilityState === "visible"),
-  });
+  };
+  await self.registration.showNotification(said.title, options);
 }
 
 interface Message {

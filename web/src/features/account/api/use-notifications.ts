@@ -79,8 +79,13 @@ export function useRemoveDevice() {
   return useSaved(deleteDevice);
 }
 
+/** After a failure the devices are read again: the server may have forgotten this one. */
 export function useTestNotification() {
-  return useMutation({ mutationFn: testDevice });
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: testDevice,
+    onError: () => client.invalidateQueries({ queryKey: notificationsKey }),
+  });
 }
 
 export function useSetKind() {
@@ -104,8 +109,9 @@ export function useSetKind() {
 
 /**
  * Keeps the notifications of a browser where they are on: a new session, a new address given by
- * the browser or a new key of the server each need the server told again. Off for good when the
- * person removed this browser from another one, and when somebody else signs in here.
+ * the browser or a new key of the server each need the server told again. Off when somebody
+ * else signs in here, and when the person removed this browser from another one: but if the session
+ * ends here before the next visit, the next sign in turns it on again.
  */
 async function keepOn(client: QueryClient, user: string): Promise<void> {
   const on = turnedOn();

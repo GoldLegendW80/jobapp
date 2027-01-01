@@ -29,7 +29,8 @@ const notificationsSchema = z.object({
 });
 export type Notifications = z.infer<typeof notificationsSchema>;
 
-export const notificationsKey = ["me", "notifications"] as const;
+/** Not under "me": a sign out forgets every other key (resetSession), and these are of one session. */
+export const notificationsKey = ["notifications"] as const;
 
 const PATH = "/me/notifications";
 

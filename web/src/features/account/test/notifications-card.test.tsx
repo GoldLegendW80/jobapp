@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deviceName } from "@/features/account/helpers/device-name";
 import { keepTurnedOn, turnedOn, type TurnedOn } from "@/lib/push";
 import { admin, fakeSession, member } from "@/test/auth";
+import { noNotifications } from "@/test/handlers";
 import {
   comeBack,
   device,
@@ -177,6 +178,30 @@ describe("the Notifications card", () => {
     ]);
   });
 
+  it("offers to turn them on again when the server forgot this device, and keeps saying why the test failed", async () => {
+    fakeSession(admin);
+    fakePush("granted");
+    const api = fakeNotifications({
+      devices: [device("here", { current: true })],
+    });
+    const gone = "This device no longer receives notifications.";
+    server.use(
+      http.post(`*${DEVICES}/here/test`, () => {
+        api.devices = [];
+        return HttpResponse.json({ detail: gone }, { status: 404 });
+      }),
+    );
+    const { card, user } = await openCard();
+    await user.click(card.getByRole("button", { name: "Send a test" }));
+    const turnOn = await card.findByRole("button", {
+      name: "Turn on notifications",
+    });
+    expect(await card.findByRole("alert")).toHaveTextContent(gone);
+    await user.click(turnOn);
+    await card.findByText(/^On for this device/);
+    expect(card.queryByRole("alert")).toBeNull();
+  });
+
   it("offers Retry when they could not be read", async () => {
     fakeSession(admin);
     fakePush();
@@ -298,6 +323,89 @@ describe("a browser where notifications are on, at the next visit", () => {
     await waitFor(() => {
       expect(turnedOn()).toEqual({ ...on, ended: true });
     });
+  });
+});
+
+describe("a sign out and a sign in without a page load", () => {
+  /** The admin turns notifications on here and signs out; then `next` signs in. */
+  async function signOutThenIn(next: typeof admin, meanwhile = () => {}) {
+    const session = fakeSession(admin);
+    fakePush();
+    const api = fakeNotifications({ devices: [device("phone")] });
+    server.use(
+      http.post("*/api/auth/login", () => {
+        session.user = next;
+        return HttpResponse.json(next);
+      }),
+    );
+    const { card, user, router } = await openCard();
+    await user.click(
+      card.getByRole("button", { name: "Turn on notifications" }),
+    );
+    await card.findByText(/^On for this device/);
+    await card.findByRole("button", { name: "Remove Chrome on Android" });
+    expect(api.calls).toEqual([`PUT ${DEVICES}`]);
+    await user.click(
+      screen.getByRole("button", { name: `Account menu, ${admin.name}` }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await screen.findByRole("heading", { name: "Sign in" });
+    // The server ends a device with its session.
+    api.devices = api.devices.filter((one) => !one.current);
+    meanwhile();
+    await user.type(screen.getByLabelText("Email"), next.email);
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("button", { name: `Account menu, ${next.name}` });
+    return { api, router };
+  }
+
+  it("tells the server again when the same person signs in within 30 seconds", async () => {
+    const { api } = await signOutThenIn(admin);
+    await waitFor(() => {
+      expect(api.calls).toEqual([`PUT ${DEVICES}`, `PUT ${DEVICES}`]);
+    });
+    await waitFor(() => {
+      expect(turnedOn()).toMatchObject({ user: admin.id, device: "here" });
+      expect(turnedOn()?.ended).toBeUndefined();
+    });
+  });
+
+  it("never shows somebody else the first person's devices or switches", async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { api, router } = await signOutThenIn(member, () => {
+      server.use(
+        http.get("*/api/me/notifications", async () => {
+          await held;
+          return HttpResponse.json({
+            public_key: SERVER_KEY,
+            kinds: noNotifications.kinds.map((kind) => ({
+              ...kind,
+              on: false,
+            })),
+            devices: [device("tablet", { user_agent: null })],
+          });
+        }),
+      );
+    });
+    await act(() => router.navigate("/settings/account#notifications"));
+    const card = within(
+      await screen.findByRole("region", { name: "Notifications" }),
+    );
+    // Before their own are read, nothing of the first person fills the wait.
+    expect(card.getByText("Loading your notifications.")).toBeVisible();
+    expect(card.queryByRole("switch")).toBeNull();
+    expect(card.queryByRole("listitem")).toBeNull();
+    answer();
+    await card.findByRole("button", { name: "Remove Another browser" });
+    expect(card.getAllByRole("listitem")).toHaveLength(1);
+    for (const kind of card.getAllByRole("switch"))
+      expect(kind).not.toBeChecked();
+    expect(turnedOn()).toBeNull();
+    expect(api.calls).toEqual([`PUT ${DEVICES}`]);
   });
 });
 
