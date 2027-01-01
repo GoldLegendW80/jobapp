@@ -17,7 +17,7 @@ whole file.
 
 | Path | What |
 |---|---|
-| `api/app/<module>/` | FastAPI + SQLAlchemy + arq worker, one folder per module: identity, profile, jobs, agents, ingestion, mail, documents, browser, apply |
+| `api/app/<module>/` | FastAPI + SQLAlchemy + arq worker, one folder per module: identity, profile, jobs, agents, ingestion, mail, documents, browser, apply, notifications |
 | `api/tests/<module>/` | pytest, against real Postgres and Redis (`ops/agent-test.sh` starts throwaway ones) |
 | `api/alembic/versions/` | migrations, expand first, contract later (CONTRIBUTING.md) |
 | `web/src/` | React + Tailwind + shadcn + TanStack Query: `app/` (routes, lazy pages, shell), `components/{ui,blocks,shared/<feature>}/` (shared: used by 2+ pages), `features/<feature>/{api,components,helpers,hooks,pages,stories,test}/` (all fetching in `api/`), `hooks/`, `lib/`. Map and import rules: [web/ARCHITECTURE.md](web/ARCHITECTURE.md) |

@@ -542,6 +542,25 @@ async def list_workflow_runs(
     return await run_in_threadpool(_list, sessions_of(request), user.id, workflow, limit)
 
 
+def ended_between(
+    db: Session, user_id: uuid.UUID, among: frozenset[str], since: datetime, until: datetime
+) -> list[WorkflowRunOut]:
+    """The runs of the workflows `among` that ended after `since`, and not after `until`, oldest
+    end first: what the person is notified of (app/notifications/watch.py)."""
+    groups = [group for group in _group(_scan(db, user_id)) if group.workflow in among]
+    read = _Read(db, user_id, groups, whole=False)
+    over = []
+    for group in groups:
+        finished = read.ending(group)[1]
+        if finished is not None and since < finished <= until:
+            over.append(group)
+    if not over:
+        return []
+    whole = _Read(db, user_id, over)
+    runs = [WorkflowRunOut(**whole.of(group)[1]) for group in over]
+    return sorted(runs, key=lambda run: (run.finished_at or since, run.id))
+
+
 def _count(sessions: sessionmaker[Session], user_id: uuid.UUID) -> UnderWay:
     with sessions() as db:
         groups = _with_started(db, user_id, _group(_scan(db, user_id)))

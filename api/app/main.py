@@ -50,6 +50,7 @@ from app.mail import accounts as mail_accounts
 from app.mail import oauth as mail_oauth
 from app.mail import registry as mail_registry
 from app.mail import routers as mail_routers
+from app.notifications import router as notifications_router
 from app.opportunities import registry as opportunities_registry
 from app.profile.about_router import router as profile_about_router
 from app.profile.router import router as profile_router
@@ -166,6 +167,8 @@ def create_app(
     app.state.credential_checks = RateLimiter(agents_router.VERIFY_LIMIT, agents_router.WINDOW_S)
     # The job feeds' keys (Adzuna's): saved under the same per user limit as a credential.
     app.state.feed_key_saves = RateLimiter(agents_router.SAVE_LIMIT, agents_router.WINDOW_S)
+
+    app.state.notification_limits = notifications_router.limiters()
 
     # Middleware added last runs first: request_log, then CSRF, then the cookie writer, then the
     # body limits closest to the router (app.body_limit, issue #100). Added first so that it is
@@ -325,6 +328,7 @@ def create_app(
     app.include_router(jobs_assess_router)
     app.include_router(agents_router.router)
     app.include_router(activity_router.router)
+    app.include_router(notifications_router.router)
     app.include_router(agent_runs_router.router)
     app.include_router(proposals_router.router)
     app.include_router(chat_router.router)

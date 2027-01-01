@@ -281,6 +281,21 @@ def _waiting_count(db: Session, user_id: uuid.UUID) -> int:
     )
 
 
+def waiting_on(user_id: uuid.UUID) -> sa.Select[tuple[Application, str, str]]:
+    """The applications `waiting_on_you` counts, each with its company and its role: what the
+    person is notified of (app/notifications/watch.py)."""
+    return (
+        sa.select(Application, Job.company, Job.title)
+        .join(Job, sa.and_(Job.id == Application.posting_id, Job.user_id == Application.user_id))
+        .where(
+            Application.user_id == user_id,
+            sa.or_(Application.mode != Mode.manual, _manual_ended()),
+            _waiting(),
+        )
+        .order_by(Application.updated_at, Application.id)
+    )
+
+
 def _shots(db: Session, user_id: uuid.UUID, ids: list[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
     """The newest "before" screenshot of each application."""
     rows = db.execute(
