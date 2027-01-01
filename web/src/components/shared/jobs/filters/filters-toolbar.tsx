@@ -1,6 +1,7 @@
 import { SlidersHorizontal } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, useState } from "react";
 
+import { LazyPart } from "@/components/blocks/lazy-part";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -56,6 +57,14 @@ const FitHistogram = lazy(() =>
 const DateRange = lazy(() =>
   import("./date-range").then((module) => ({ default: module.DateRange })),
 );
+
+function NotLoaded({ what }: { what: string }) {
+  return (
+    <p role="alert" className="text-sm text-muted-foreground">
+      {what} could not be loaded. Reload the page to try again.
+    </p>
+  );
+}
 
 /** What the list api says of the current filters: the counts, the fit spread and the total. */
 export interface FiltersSummary {
@@ -159,8 +168,9 @@ export function FiltersToolbar({
             <PayFilter filters={filters} onChange={onChange} />
             <div className="flex flex-col gap-3">
               <FitRange filters={filters} onChange={onChange} />
-              <Suspense
-                fallback={<Skeleton className="h-52 w-full rounded-lg" />}
+              <LazyPart
+                loading={<Skeleton className="h-52 w-full rounded-lg" />}
+                failed={<NotLoaded what="The chart" />}
               >
                 <FitHistogram
                   buckets={histogram?.buckets ?? EMPTY_BUCKETS}
@@ -172,13 +182,16 @@ export function FiltersToolbar({
                     onChange(toggleFitRange(filters, low, high));
                   }}
                 />
-              </Suspense>
+              </LazyPart>
             </div>
             <ApplicationMenu filters={filters} onChange={onChange} />
             <StatusMenu filters={filters} onChange={onChange} />
-            <Suspense fallback={<Skeleton className="h-16 w-80 rounded-lg" />}>
+            <LazyPart
+              loading={<Skeleton className="h-16 w-80 rounded-lg" />}
+              failed={<NotLoaded what="The date filter" />}
+            >
               <DateRange filters={filters} onChange={onChange} />
-            </Suspense>
+            </LazyPart>
             <CompanyField filters={filters} onChange={onChange} labelled />
             <SortField filters={filters} onChange={onChange} />
           </div>

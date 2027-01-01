@@ -41,6 +41,8 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_CADDY_URL,
     trace: "retain-on-failure",
+    // The journeys fake the api by route, which a service worker would hide (pwa.spec.ts tests it).
+    serviceWorkers: "block",
     ...devices["Desktop Chrome"],
   },
 });

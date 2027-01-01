@@ -16,7 +16,7 @@ export function PanelFrame({ children }: { children: ReactNode }) {
     <div
       className={cn(
         "flex flex-col",
-        phone ? "min-h-dvh bg-background" : "h-dvh bg-frame p-3",
+        phone ? "min-h-dvh bg-background" : "h-dvh bg-frame frame-inset",
       )}
     >
       <ScrollPanel

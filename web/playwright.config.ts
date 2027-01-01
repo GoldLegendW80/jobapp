@@ -25,6 +25,8 @@ export default defineConfig({
   use: {
     baseURL: caddyUrl ?? `http://127.0.0.1:${port}`,
     trace: "retain-on-failure",
+    // The journeys fake the api by route, which a service worker would hide (pwa.spec.ts tests it).
+    serviceWorkers: "block",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: caddyUrl

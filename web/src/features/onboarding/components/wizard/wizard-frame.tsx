@@ -33,7 +33,7 @@ export function WizardFrame({
           "flex",
           phone
             ? "min-h-dvh flex-col bg-background"
-            : "h-dvh gap-3 bg-frame p-3",
+            : "h-dvh gap-3 bg-frame frame-inset",
         )}
       >
         {phone ? null : (

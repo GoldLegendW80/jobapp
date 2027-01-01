@@ -1,0 +1,118 @@
+{
+  "id": "/",
+  "name": "jobapp",
+  "short_name": "jobapp",
+  "description": "Finds job postings, scores them against your profile, writes a tailored CV and cover letter, and applies once you approve.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/overview",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#151515",
+  "background_color": "#151515",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Jobs",
+      "description": "The postings found for you",
+      "url": "/jobs",
+      "icons": [
+        {
+          "src": "/icons/shortcut-jobs.png",
+          "sizes": "96x96",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    },
+    {
+      "name": "Discover",
+      "description": "Like or pass, one posting at a time",
+      "url": "/discover",
+      "icons": [
+        {
+          "src": "/icons/shortcut-discover.png",
+          "sizes": "96x96",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    },
+    {
+      "name": "Applications",
+      "description": "Where every application stands",
+      "url": "/applications",
+      "icons": [
+        {
+          "src": "/icons/shortcut-applications.png",
+          "sizes": "96x96",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/overview-wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "The Overview: what needs you today"
+    },
+    {
+      "src": "/screenshots/jobs-wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Jobs: the postings and how well they fit"
+    },
+    {
+      "src": "/screenshots/overview-phone.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "The Overview on a phone"
+    },
+    {
+      "src": "/screenshots/jobs-phone.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Jobs on a phone"
+    },
+    {
+      "src": "/screenshots/discover-phone.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Discover: like or pass a posting"
+    }
+  ]
+}

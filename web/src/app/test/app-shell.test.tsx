@@ -154,7 +154,7 @@ describe("the shell on a wide screen", () => {
       "rounded-[1.375rem]",
     );
     // The frame is the window's height exactly, so the window never scrolls.
-    expect(panel.parentElement).toHaveClass("h-dvh", "p-3");
+    expect(panel.parentElement).toHaveClass("h-dvh", "frame-inset");
     expect(panel.parentElement).not.toHaveClass("min-h-dvh");
     panel.scrollTop = 1200;
     const activity = within(mainNav()).getByRole("link", { name: /^Activity/ });

@@ -42,7 +42,7 @@ export function ShotView({
         />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-[calc(100%-1rem)] sm:max-w-4xl">
+        <DialogContent className="max-w-[calc(100%-1rem)] sm:max-w-[min(56rem,calc(100%-2rem-env(safe-area-inset-left)-env(safe-area-inset-right)))]">
           <DialogTitle>{caption}</DialogTitle>
           <DialogDescription className="sr-only">
             The whole page as the assistant saw it. Scroll to see all of it.

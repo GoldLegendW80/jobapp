@@ -1,4 +1,4 @@
-import { IdCard, LogOut, Settings } from "lucide-react";
+import { Download, IdCard, LogOut, Settings } from "lucide-react";
 import { Link } from "react-router";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -13,13 +13,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { User } from "@/features/auth/api/auth-api";
 import { useAuth } from "@/features/auth/helpers/auth-context";
+import { useInstallWay } from "@/hooks/use-pwa";
 
 import { initials } from "./initials";
 
 /**
  * The account menu at the right of the header: who is signed in, and Sign out. On a phone, Profile
  * and Settings too (Settings' tabs hold the account and, for an admin, Admin): a wide screen has
- * them in its sidebar, and one destination has one link on screen.
+ * them in its sidebar, and one destination has one link on screen. Where the browser can install
+ * the app and has not, the way to its card in Settings, Account.
  */
 export function UserMenu({
   user,
@@ -30,6 +32,7 @@ export function UserMenu({
   navigation?: boolean;
 }) {
   const { signOut, signingOut } = useAuth();
+  const install = useInstallWay();
   const label = user.name || user.email;
   return (
     <DropdownMenu>
@@ -76,6 +79,14 @@ export function UserMenu({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
+        ) : null}
+        {install === "prompt" || install === "ios" ? (
+          <DropdownMenuItem asChild>
+            <Link to="/settings/account#install">
+              <Download aria-hidden="true" />
+              Install jobapp
+            </Link>
+          </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem
           disabled={signingOut}
