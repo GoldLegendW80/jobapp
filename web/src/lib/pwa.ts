@@ -134,11 +134,15 @@ export function isMissingChunk(error: unknown): boolean {
 const RELOADED_KEY = "jobapp.reloaded-at";
 const RELOAD_AGAIN_MS = 60 * 1000;
 
-/** Whether the app may reload the page by itself: not offline, and not twice within a minute. */
+/**
+ * Whether the app may reload the page by itself: not offline, and not twice within a minute. The
+ * time of the last reload is written back as it is, so storage that is full counts as none.
+ */
 export function mayReload(): boolean {
   if (!navigator.onLine) return false;
   try {
     const last = Number(window.sessionStorage.getItem(RELOADED_KEY) ?? 0);
+    keepReload(last);
     return Date.now() - last >= RELOAD_AGAIN_MS;
   } catch {
     // Without storage a reload could repeat for ever.
@@ -146,12 +150,13 @@ export function mayReload(): boolean {
   }
 }
 
+/** As many characters for no reload yet as for one. */
+function keepReload(at: number): void {
+  window.sessionStorage.setItem(RELOADED_KEY, String(at).padStart(13, "0"));
+}
+
 export function reloadOnce(reload: () => void): void {
   if (!mayReload()) return;
-  try {
-    window.sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
-  } catch {
-    return;
-  }
+  keepReload(Date.now());
   reload();
 }

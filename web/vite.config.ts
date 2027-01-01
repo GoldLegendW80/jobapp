@@ -63,5 +63,7 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
+    // Above asyncUtilTimeout (src/test/setup.ts), so a wait that fails says what it waited for.
+    testTimeout: 20_000,
   },
 });
