@@ -131,11 +131,13 @@ def turn_on(
 ) -> PushDevice:
     """This browser receives the person's notifications, for as long as this session lasts. Also
     how a browser that receives them already says so again: its session or its keys may be new.
-    With no other device, the person starts afresh: what ended or waited before is not told."""
+    When nothing received them until now (this browser's own session may have expired), the person
+    starts afresh: what ended or waited before is not told."""
     row = settings_row(db, user_id, now)
-    others = db.scalars(
-        live_devices(now).where(PushDevice.user_id == user_id, PushDevice.endpoint != endpoint)
-    ).all()
+    # Two people of one browser at the same moment: one after the other.
+    db.execute(sa.select(sa.func.pg_advisory_xact_lock(sa.func.hashtextextended(endpoint, 0))))
+    live = db.scalars(live_devices(now).where(PushDevice.user_id == user_id)).all()
+    others = [other for other in live if other.endpoint != endpoint]
     device = db.scalar(
         sa.select(PushDevice).where(PushDevice.endpoint == endpoint).with_for_update()
     )
@@ -144,7 +146,7 @@ def turn_on(
         db.delete(device)
         db.flush()
         device = None
-    if device is None and not others:
+    if not live:
         row.since, row.seeded = now, False
         db.execute(sa.delete(PushTold).where(PushTold.user_id == user_id))
     if device is None:

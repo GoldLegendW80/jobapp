@@ -184,3 +184,32 @@ def test_what_a_push_service_says(
     assert request.headers["content-encoding"] == "aes128gcm"
     assert services.seen_by(browser) == [{"title": "Hé"}]
     assert "canary" not in caplog.text
+
+
+def test_a_push_service_that_never_answers_is_left_after_the_limit_of_the_whole_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(webpush, "TIMEOUT_S", 0.05)
+    browser = Browser("a")
+
+    async def silent(request: httpx.Request) -> httpx.Response:
+        # A transport in memory knows none of the client's own limits.
+        await asyncio.sleep(30)
+        return httpx.Response(201)
+
+    async def one() -> webpush.Answer:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(silent)) as client:
+            return await webpush.send(
+                client,
+                webpush.ServerKey(ec.generate_private_key(webpush.CURVE)),
+                browser.endpoint,
+                browser.p256dh,
+                browser.auth,
+                {"title": "a"},
+                now=NOW,
+                ttl_s=60,
+                urgent=False,
+                topic="a",
+            )
+
+    assert asyncio.run(asyncio.wait_for(one(), 5)).outcome is Outcome.later

@@ -19,7 +19,16 @@ from app.agents import runs
 from app.agents.models import AgentRun, RunStatus
 from app.apply import caps
 from app.apply.applier import ASK_KEY, WAITS
-from app.apply.models import AnswerSource, Application, ApplicationAnswer, Mode, State
+from app.apply.models import (
+    AnswerSource,
+    Application,
+    ApplicationAnswer,
+    Mode,
+    SiteKind,
+    SiteProfileRun,
+    SiteRunState,
+    State,
+)
 from app.identity.models import Session as UserSession
 from app.identity.models import User
 from app.jobs.models import Job, Sweep, SweepStatus, SweepTrigger
@@ -171,6 +180,26 @@ def test_many_waits_found_at_once_are_one_notification(
     (told,) = services.seen_by(phone)
     assert (told["title"], told["path"]) == ("3 applications need you", "/applications")
     assert run_tick() == 0
+
+
+def test_a_profile_on_a_website_that_waits_is_told(
+    factory: Factory, clock: Clock, services: Any, run_tick: Any, who: Any, phone: Browser
+) -> None:
+    with factory() as db:
+        run = SiteProfileRun(
+            user_id=who(ALICE),
+            host="careers.example.org",
+            site_kind=SiteKind.workday,
+            state=SiteRunState.needs_person,
+            created_at=clock(),
+        )
+        db.add(run)
+        db.commit()
+        run_id = run.id
+    assert run_tick() == 1
+    (told,) = services.seen_by(phone)
+    assert told["title"] == "Your profile on a website needs you"
+    assert told["path"] == f"/site-profiles/{run_id}"
 
 
 # --- what ended -----------------------------------------------------------------------------------
@@ -345,6 +374,17 @@ def test_what_ended_long_before_the_worker_came_back_is_left_to_the_app(
     assert run_tick() == 0
 
 
+def test_what_ended_before_they_were_turned_on_is_not_told(
+    factory: Factory, clock: Clock, run_tick: Any, turn_on: Any, who: Any, alice: str
+) -> None:
+    run_tick()
+    apply(factory, who(ALICE), clock, State.submitted, Mode.direct)
+    clock.advance(seconds=1)
+    turn_on(alice, Browser("phone"))
+    assert run_tick() == 0
+    assert run_tick() == 0
+
+
 # --- the devices ----------------------------------------------------------------------------------
 
 
@@ -373,6 +413,45 @@ def test_a_browser_whose_session_ended_receives_nothing(
     apply(factory, me, clock)
     assert run_tick() == 0
     assert services.requests == []
+
+
+@pytest.mark.parametrize("end", ["expired", "disabled"])
+def test_a_message_on_its_way_stops_with_the_session(
+    end: str,
+    factory: Factory,
+    clock: Clock,
+    services: Any,
+    run_tick: Any,
+    who: Any,
+    phone: Browser,
+) -> None:
+    me = who(ALICE)
+    services.says[phone.endpoint] = httpx.Response(503)
+    apply(factory, me, clock)
+    run_tick()
+    assert count(factory, PushMessage) == 1
+    with factory() as db:
+        if end == "expired":
+            db.execute(sa.update(UserSession).values(expires_at=clock()))
+        else:
+            db.execute(sa.update(User).where(User.id == me).values(is_active=False))
+        db.commit()
+    clock.advance(minutes=2)
+    run_tick()
+    assert len(services.requests) == 1
+
+
+def test_a_browser_back_after_its_session_expired_starts_afresh(
+    api: Any, factory: Factory, clock: Clock, run_tick: Any, turn_on: Any, who: Any, phone: Browser
+) -> None:
+    with factory() as db:
+        db.execute(sa.update(UserSession).values(expires_at=clock()))
+        db.commit()
+    apply(factory, who(ALICE), clock)
+    clock.advance(days=31)
+    turn_on(api.login_token(ALICE), phone)
+    assert run_tick() == 0
+    assert run_tick() == 0
 
 
 def test_a_device_its_browser_gave_up_is_forgotten_and_the_others_still_receive(

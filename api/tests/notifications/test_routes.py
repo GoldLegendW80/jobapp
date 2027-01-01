@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any
 
@@ -13,10 +15,11 @@ from fastapi import FastAPI
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.crypto import Keyring
+from app.identity.models import Session as UserSession
 from app.notifications import keys, service, webpush
 from app.notifications.models import PushDevice, PushKey, PushMessage, PushSettings
 from app.notifications.router import NO_DEVICE, NO_KEY, NOT_A_BROWSER, TESTS_MAX
-from tests.agents.conftest import ALICE, new_key
+from tests.agents.conftest import ALICE, BOB, new_key
 from tests.identity.api_helpers import Api, Clock
 from tests.notifications.support import Browser
 
@@ -126,6 +129,44 @@ def test_a_browser_that_changes_hands_leaves_the_first_person(
     assert api.get(BASE, token=alice).json()["devices"] == []
     assert run_tick() == 0
     assert services.requests == []
+
+
+@pytest.mark.usefixtures("alice", "bob")
+def test_two_people_who_turn_on_the_same_browser_at_once_are_both_answered(
+    factory: Factory, clock: Clock, who: Any, run_tick: Any
+) -> None:
+    run_tick()
+    people = [who(email) for email in (ALICE, BOB)]
+    with factory() as db, db.begin():
+        sessions = {
+            user_id: db.scalars(
+                sa.select(UserSession.id).where(UserSession.user_id == user_id)
+            ).one()
+            for user_id in people
+        }
+    browser = Browser("shared")
+    for _ in range(5):
+        gate = threading.Barrier(2)
+
+        def one(user_id: uuid.UUID, gate: threading.Barrier = gate) -> None:
+            with factory() as db, db.begin():
+                gate.wait(10)
+                service.turn_on(
+                    db,
+                    user_id,
+                    sessions[user_id],
+                    browser.endpoint,
+                    browser.p256dh,
+                    browser.auth,
+                    clock(),
+                )
+
+        with ThreadPoolExecutor(2) as pool:
+            for done in [pool.submit(one, user_id) for user_id in people]:
+                done.result(20)
+        assert len(devices(factory)) == 1
+        with factory() as db, db.begin():
+            db.execute(sa.delete(PushDevice))
 
 
 def test_a_test_arrives_on_that_device_only_and_not_without_end(

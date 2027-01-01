@@ -10,6 +10,7 @@ Only the host of an address is ever logged, never the address.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import enum
 import hashlib
@@ -196,18 +197,22 @@ async def send(
     }
     body = encrypt(json.dumps(message, ensure_ascii=False).encode(), p256dh, auth)
     try:
-        # Streamed and left unread: only the status matters.
-        async with client.stream(
-            "POST",
-            endpoint,
-            content=body,
-            headers=headers,
-            timeout=TIMEOUT_S,
-            follow_redirects=False,
-        ) as response:
+        # Streamed and left unread: only the status matters. The limit is on the whole request:
+        # the client's own starts again at each step of it.
+        async with (
+            asyncio.timeout(TIMEOUT_S),
+            client.stream(
+                "POST",
+                endpoint,
+                content=body,
+                headers=headers,
+                timeout=TIMEOUT_S,
+                follow_redirects=False,
+            ) as response,
+        ):
             status = response.status_code
             wait_s = _wait(response.headers)
-    except httpx.HTTPError:
+    except (httpx.HTTPError, TimeoutError):
         return Answer(Outcome.later)
     if 200 <= status < 300:
         return Answer(Outcome.sent, status)
