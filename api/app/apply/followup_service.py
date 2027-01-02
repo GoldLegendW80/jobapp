@@ -91,6 +91,12 @@ def today_of(db: Session, user_id: uuid.UUID, now: datetime) -> date:
     return _day(now, _zone(db, user_id))
 
 
+def local(db: Session, user_id: uuid.UUID, now: datetime) -> datetime:
+    """`now` on the person's own clock."""
+    zone = _zone(db, user_id)
+    return now.astimezone(zone) if zone is not None else now
+
+
 # --- the list -----------------------------------------------------------------------------------
 
 

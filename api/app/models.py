@@ -18,6 +18,7 @@ from app.jobs.feeds import keys as jobs_feed_keys  # noqa: F401, registers the t
 from app.mail import draft_models as mail_draft_models  # noqa: F401
 from app.mail import models as mail_models
 from app.models_base import Base
+from app.notifications import models as notifications_models  # noqa: F401, registers the tables
 from app.profile import models as profile_models
 
 __all__ = [

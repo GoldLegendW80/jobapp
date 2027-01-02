@@ -632,5 +632,33 @@ Issue #1065. The owner, 2026-12-31 (docs/decisions.md, UI): a complete progressi
 - Tests: `web/e2e/pwa.spec.ts` (group `pwa`, no stack), `web/e2e/screen-fit-insets.spec.ts`,
   `web/src/app/test/pwa.test.tsx` and `web/src/components/test/lazy-parts.test.tsx`.
 
-Not built: push notifications, reading saved data offline (it would put postings and CVs on the
-device), receiving a shared link (share target).
+Not built: reading saved data offline (it would put postings and CVs on the device), receiving a
+shared link (share target). Push notifications are UI28.
+
+## UI28: notifications, even with the app closed
+
+Issues #1070 and #1071 (the server half). The owner, 2027-01-01 (docs/decisions.md, UI): the whole notification system.
+
+- `api/app/notifications/`: no code that applies, searches or writes knows of it. The worker's
+  cron `cron:notifications` (every 10 seconds) reads what the app's own rows say (`watch.py`), marks
+  what it tells (`push_told`, each event once per person), puts one message per device in the
+  outbox (`push_messages`) and sends it (`tick.py`, `webpush.py`: Web Push, RFC 8291 and 8292, with
+  the `cryptography` package the api already has, no new dependency and no paid service).
+- What is told, each kind with its switch: an application that needs the person (urgent, worth an
+  hour; more than two found at once are one notification), an application that ended, a job search
+  that ended (a scheduled one without a new posting stays silent), something the person asked for
+  that is ready, the follow ups due today (once, from 9:00 by the person's clock). What already
+  waited when the person turned them on is not told.
+- A message names a job title and a company, never an answer, a mail, a document or an error.
+- The server's key pair is made by the worker and kept in the database, its private half encrypted
+  with CREDENTIALS_KEY (`python -m app.agents.cli rotate` covers it): no setting to add.
+- A device belongs to the session that turned it on: signing out, an expired session or a disabled
+  account end its notifications. An address is accepted only on the push services of the browsers
+  (Google, Mozilla, Apple, Microsoft), and never logged or sent back.
+- The browser's side: `web/pwa/service-worker.ts`, `web/src/lib/push.ts`, the Notifications card of
+  Settings, Account, On this device. See web/ARCHITECTURE.md, The installed app.
+- Tests: `api/tests/notifications/`, `web/src/features/account/test/notifications-card.test.tsx`,
+  `web/e2e/pwa.spec.ts`. None reaches a push service.
+
+Not built: a notification for a new mail (the server has no Google sign in configured), hours of
+silence (the device has its own), a count on the app's icon.
