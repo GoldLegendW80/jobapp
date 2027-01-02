@@ -115,3 +115,26 @@ test("a toast is clear of the notch of a phone held sideways", async ({
     })
     .toBeLessThanOrEqual(797);
 });
+
+test("a question taller than a phone held sideways scrolls to its buttons", async ({
+  page,
+}) => {
+  for (const story of ["email-without-recipient", "long-names"]) {
+    await open(page, SIDEWAYS, `shared-apply-approve-dialog--${story}`);
+    const question = page.getByRole("alertdialog");
+    await expect(question).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await question.boundingBox();
+        return box !== null && box.y >= 0 && box.y + box.height <= 390;
+      })
+      .toBe(true);
+    for (const part of [
+      question.getByRole("button", { name: "Not yet" }),
+      question.getByRole("heading").first(),
+    ]) {
+      await part.scrollIntoViewIfNeeded();
+      await expect(part).toBeInViewport({ ratio: 1 });
+    }
+  }
+});

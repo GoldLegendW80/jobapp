@@ -18,6 +18,10 @@ async function openMenu(
   return screen.findByRole("menu");
 }
 
+/** The admin's pages: the open tab of Settings. */
+const adminPage = () =>
+  screen.findByRole("tab", { name: "Admin", selected: true });
+
 describe("protected routes", () => {
   it.each([
     ["/jobs", "/login?next=/jobs"],
@@ -46,9 +50,7 @@ describe("protected routes", () => {
     await user.type(await screen.findByLabelText("Email"), admin.email);
     await user.type(screen.getByLabelText("Password"), "correct horse");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(
-      await screen.findByRole("heading", { name: "Admin", level: 1 }),
-    ).toBeInTheDocument();
+    await adminPage();
     expect(location()).toBe("/admin/users");
   });
 
@@ -112,12 +114,12 @@ describe("roles", () => {
     const { location } = renderApp("/");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const user = userEvent.setup();
-    await user.click(within(nav).getByRole("link", { name: "Admin" }));
-    expect(
-      await screen.findByRole("heading", { name: "Admin", level: 1 }),
-    ).toBeInTheDocument();
+    // Admin is a view of Settings (UI13): the entry of the navigation, then the tab.
+    await user.click(within(nav).getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("tab", { name: "Admin" }));
+    await adminPage();
     expect(location()).toBe("/admin/users");
-    expect(within(nav).getByRole("link", { name: "Admin" })).toHaveAttribute(
+    expect(within(nav).getByRole("link", { name: "Settings" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -125,11 +127,10 @@ describe("roles", () => {
 
   it("hides the Admin entry from a member", async () => {
     fakeSession(member);
-    renderApp("/");
-    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
-    expect(
-      screen.queryByRole("link", { name: "Admin" }),
-    ).not.toBeInTheDocument();
+    renderApp("/settings/account");
+    await screen.findByRole("tab", { name: "Account", selected: true });
+    expect(screen.queryByRole("tab", { name: "Admin" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
   });
 
   it("answers a member's deep link to /admin/users with the not found page", async () => {
@@ -138,9 +139,7 @@ describe("roles", () => {
     expect(
       await screen.findByRole("heading", { name: "Page not found" }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: "Admin", level: 1 }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Admin" })).toBeNull();
     expect(location()).toBe("/admin/users");
   });
 });
@@ -198,8 +197,9 @@ describe("user menu and sign out", () => {
     fakeSession(admin);
     const { router, location } = renderApp("/");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("link", { name: "Admin" }));
-    await screen.findByRole("heading", { name: "Admin", level: 1 });
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("tab", { name: "Admin" }));
+    await adminPage();
     const menu = await openMenu(user, admin.name);
     await user.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
     await screen.findByRole("heading", { name: "Sign in" });
@@ -213,9 +213,7 @@ describe("user menu and sign out", () => {
       expect(
         screen.queryByRole("heading", { level: 1, name: /^Welcome back/ }),
       ).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole("heading", { name: "Admin", level: 1 }),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("tab", { name: "Admin" })).toBeNull();
       expect(location()).toMatch(/^\/login/);
     }
   });
@@ -280,7 +278,7 @@ describe("global 401", () => {
   it("keeps a deep page, its query and hash in next", async () => {
     const state = fakeSession(admin);
     const { location } = renderApp("/admin/users?tab=invites#list");
-    await screen.findByRole("heading", { name: "Admin", level: 1 });
+    await adminPage();
     state.user = null;
     server.use(http.get("*/api/anything", () => unauthorized()));
     // Any api call answering 401 does it, whichever feature made it.

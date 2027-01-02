@@ -68,8 +68,9 @@ for (const [name, fn] of [
 }
 
 // Pages load lazily (app/routes.tsx): a file's first visit to a page also compiles that page,
-// which can pass the default 1 s of findBy and waitFor while the whole suite runs in parallel.
-configure({ asyncUtilTimeout: 3000 });
+// which passed even 3 s while the whole suite ran beside other work (#1068). A test that passes
+// never waits for the limit; `testTimeout` in vite.config.ts leaves room for it.
+configure({ asyncUtilTimeout: 10_000 });
 
 // Any request without a handler fails the test, so nothing reaches a real network.
 beforeAll(() => {

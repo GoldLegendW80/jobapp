@@ -226,6 +226,20 @@ describe("a page that fails", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it("says so with a button when the device's storage is full: a reload could not be counted", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const Gone = gone();
+    const { reload } = open(<Gone />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A part of jobapp could not be loaded.",
+    );
+    expect(reload).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it("for another reason says so, with a button, and does not reload by itself", async () => {
     const Broken = (): ReactNode => {
       throw new Error("a bug");
