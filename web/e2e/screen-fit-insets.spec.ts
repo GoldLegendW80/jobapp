@@ -164,16 +164,74 @@ for (const [what, screen] of [
     });
     expect(gap).toBeGreaterThanOrEqual(15);
     await expect(footer).toBeInViewport({ ratio: 1 });
-    // A box reached with the keyboard is not under them either.
-    for (const box of await question.getByRole("checkbox").all()) {
+    const title = question.getByRole("heading").first();
+    await expect(title).not.toBeInViewport({ ratio: 1 });
+    await title.scrollIntoViewIfNeeded();
+    await expect(title).toBeInViewport({ ratio: 1 });
+  });
+
+// Real key presses: the focus trap goes from the last control to the first without scrolling.
+for (const [width, height] of [
+  [844, 390],
+  [568, 320],
+  [390, 480],
+  [1280, 450],
+] as const)
+  test(`what the keyboard reaches in a question taller than ${width} by ${height} is above its buttons`, async ({
+    page,
+  }) => {
+    await open(
+      page,
+      { ...UPRIGHT, size: { width, height } },
+      "shared-apply-approve-dialog--email-without-recipient",
+    );
+    const question = page.getByRole("alertdialog");
+    const footer = question.locator('[data-slot="alert-dialog-footer"]');
+    const cancel = footer.getByRole("button", { name: "Not yet" });
+    const focused = question.locator(":focus");
+    for (const key of ["Tab", "Shift+Tab"]) {
+      await expect(cancel).toBeFocused();
       await question.evaluate((panel) => {
         panel.scrollTop = 0;
       });
-      await box.focus();
-      const [inside, covering] = await Promise.all([
-        box.boundingBox(),
-        footer.boundingBox(),
-      ]);
-      expect(inside!.y + inside!.height).toBeLessThanOrEqual(covering!.y);
+      let boxes = 0;
+      // Once around the question, back to the button it started from.
+      for (let presses = 0; presses < 20; presses++) {
+        await page.keyboard.press(key);
+        if (await footer.locator(":focus").count()) break;
+        await expect(focused).toBeInViewport({ ratio: 1 });
+        const [inside, covering] = await Promise.all([
+          focused.boundingBox(),
+          footer.boundingBox(),
+        ]);
+        expect(inside!.y + inside!.height).toBeLessThanOrEqual(covering!.y);
+        if ((await focused.getAttribute("role")) === "checkbox") boxes++;
+      }
+      expect(boxes).toBeGreaterThan(0);
     }
   });
+
+test("a box half behind the buttons of a tall question is ticked by one click", async ({
+  page,
+}) => {
+  await open(
+    page,
+    SIDEWAYS,
+    "shared-apply-approve-dialog--email-without-recipient",
+  );
+  const question = page.getByRole("alertdialog");
+  await expect(question.getByRole("button", { name: "Not yet" })).toBeFocused();
+  const box = question.getByRole("checkbox").first();
+  const edge = await box.evaluate((control) => {
+    const panel = control.closest('[role="alertdialog"]')!;
+    const footer = panel.querySelector('[data-slot="alert-dialog-footer"]')!;
+    const middle = (part: DOMRect) => (part.top + part.bottom) / 2;
+    panel.scrollTop +=
+      middle(control.getBoundingClientRect()) -
+      footer.getBoundingClientRect().top;
+    const { left, top } = control.getBoundingClientRect();
+    return { x: left + 8, y: top + 4 };
+  });
+  await page.mouse.click(edge.x, edge.y);
+  await expect(box).toBeChecked();
+});

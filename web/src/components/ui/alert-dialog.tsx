@@ -10,8 +10,21 @@ function AlertDialog(
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
 }
 
+/** The focus trap moves the focus from the last control to the first without scrolling: a control
+ * reached with the keyboard is brought above the footer. Not a box that is pressed: it would move
+ * from under the pointer, and the click would be lost. */
+function showFocused({ target, currentTarget }: React.FocusEvent) {
+  if (
+    target !== currentTarget &&
+    target.matches(":focus-visible") &&
+    !target.closest('[data-slot="alert-dialog-footer"]')
+  )
+    target.scrollIntoView({ block: "nearest" });
+}
+
 function AlertDialogContent({
   className,
+  onFocus,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
   return (
@@ -26,6 +39,10 @@ function AlertDialogContent({
           "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] scroll-pb-36 gap-4 overflow-y-auto rounded-2xl bg-card p-6 shadow-lg duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in motion-reduce:animate-none! data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-md sm:scroll-pb-24",
           className,
         )}
+        onFocus={(event) => {
+          onFocus?.(event);
+          showFocused(event);
+        }}
         {...props}
       />
     </AlertDialogPrimitive.Portal>
