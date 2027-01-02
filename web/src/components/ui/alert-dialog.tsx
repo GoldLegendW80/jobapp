@@ -23,7 +23,7 @@ function AlertDialogContent({
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-2xl bg-card p-6 shadow-lg duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in motion-reduce:animate-none! data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-md",
+          "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] scroll-pb-36 gap-4 overflow-y-auto rounded-2xl bg-card p-6 shadow-lg duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in motion-reduce:animate-none! data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-md sm:scroll-pb-24",
           className,
         )}
         {...props}
@@ -45,6 +45,8 @@ function AlertDialogHeader({
   );
 }
 
+/** Stays at the bottom of a question taller than the window, over the text, which fades under it:
+ * the focus starts on Cancel, so it has to be in view. */
 function AlertDialogFooter({
   className,
   ...props
@@ -53,7 +55,7 @@ function AlertDialogFooter({
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        "sticky -bottom-6 -mx-6 -mb-6 flex flex-col-reverse gap-2 bg-card px-6 pb-6 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-linear-to-t before:from-card before:to-transparent sm:flex-row sm:justify-end",
         className,
       )}
       {...props}

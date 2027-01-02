@@ -662,3 +662,9 @@ Issues #1070 and #1071 (the server half). The owner, 2027-01-01 (docs/decisions.
 
 Not built: a notification for a new mail (the server has no Google sign in configured), hours of
 silence (the device has its own), a count on the app's icon.
+
+## UI29: the buttons of a tall confirmation are in view from the start
+
+Issue #1074. `AlertDialogFooter` stays at the bottom of its panel (`sticky`), over the text, which
+fades under it: on a phone held sideways the focus started on Cancel ("Not yet") out of view. A
+confirmation that fits looks as before. Checked by `web/e2e/screen-fit-insets.spec.ts`.

@@ -116,25 +116,64 @@ test("a toast is clear of the notch of a phone held sideways", async ({
     .toBeLessThanOrEqual(797);
 });
 
-test("a question taller than a phone held sideways scrolls to its buttons", async ({
-  page,
-}) => {
-  for (const story of ["email-without-recipient", "long-names"]) {
-    await open(page, SIDEWAYS, `shared-apply-approve-dialog--${story}`);
+const SMALL = { ...SIDEWAYS, size: { width: 568, height: 320 } };
+for (const [what, screen] of [
+  ["a phone", SIDEWAYS],
+  ["a small phone", SMALL],
+] as const)
+  test(`the buttons of a question taller than ${what} held sideways are in view from the start`, async ({
+    page,
+  }) => {
+    await open(
+      page,
+      screen,
+      "shared-apply-approve-dialog--email-without-recipient",
+    );
+    const { height } = screen.size;
     const question = page.getByRole("alertdialog");
     await expect(question).toBeVisible();
     await expect
       .poll(async () => {
         const box = await question.boundingBox();
-        return box !== null && box.y >= 0 && box.y + box.height <= 390;
+        return box !== null && box.y >= 0 && box.y + box.height <= height;
       })
       .toBe(true);
-    for (const part of [
+    expect(
+      await question.evaluate(({ scrollTop, scrollHeight, clientHeight }) => [
+        scrollTop,
+        scrollHeight > clientHeight,
+      ]),
+    ).toEqual([0, true]);
+    // Nothing scrolled: the button that has the focus is seen.
+    await expect(
       question.getByRole("button", { name: "Not yet" }),
-      question.getByRole("heading").first(),
-    ]) {
-      await part.scrollIntoViewIfNeeded();
-      await expect(part).toBeInViewport({ ratio: 1 });
+    ).toBeFocused();
+    const footer = question.locator('[data-slot="alert-dialog-footer"]');
+    const buttons = await footer.getByRole("button").all();
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons)
+      await expect(button).toBeInViewport({ ratio: 1 });
+    // The rest is read by scrolling, and nothing stays hidden behind the buttons.
+    const gap = await question.evaluate((panel) => {
+      panel.scrollTop = panel.scrollHeight;
+      const [buttons, text] = [...panel.children].reverse();
+      return (
+        (buttons?.getBoundingClientRect().top ?? 0) -
+        (text?.getBoundingClientRect().bottom ?? Infinity)
+      );
+    });
+    expect(gap).toBeGreaterThanOrEqual(15);
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    // A box reached with the keyboard is not under them either.
+    for (const box of await question.getByRole("checkbox").all()) {
+      await question.evaluate((panel) => {
+        panel.scrollTop = 0;
+      });
+      await box.focus();
+      const [inside, covering] = await Promise.all([
+        box.boundingBox(),
+        footer.boundingBox(),
+      ]);
+      expect(inside!.y + inside!.height).toBeLessThanOrEqual(covering!.y);
     }
-  }
-});
+  });
