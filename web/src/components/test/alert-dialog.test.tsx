@@ -12,7 +12,7 @@ import {
 
 // Where the control lands is measured in Chromium, by web/e2e/screen-fit-insets.spec.ts.
 test("a question still tells its caller where the focus goes", () => {
-  const onFocus = vi.fn();
+  const onFocus = vi.fn((event: React.FocusEvent) => event.target);
   render(
     <AlertDialog open>
       <AlertDialogContent onFocus={onFocus}>
@@ -29,5 +29,5 @@ test("a question still tells its caller where the focus goes", () => {
   const note = screen.getByRole("textbox", { name: "Note" });
   note.focus();
   expect(onFocus).toHaveBeenCalledOnce();
-  expect(onFocus.mock.calls[0]?.[0]).toMatchObject({ target: note });
+  expect(onFocus.mock.results[0]?.value).toBe(note);
 });
