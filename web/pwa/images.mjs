@@ -79,6 +79,12 @@ await png(
   mark({ width: 180, tile: 180, glyph: 0.56, corner: 0 }),
   180,
 );
+// Beside a notification on Android: the system reads its shape alone, and paints it.
+await png(
+  "icons/badge.png",
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${drawing(briefcase)}</svg>`,
+  96,
+);
 for (const [name, icon] of Object.entries({
   jobs: briefcase,
   discover: compass,

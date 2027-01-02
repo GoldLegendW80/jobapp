@@ -8,7 +8,7 @@
  */
 
 /** The version of the texts below. Bump it whenever a sentence of /privacy or /terms changes. */
-export const VERSION = "2026-10-30";
+export const VERSION = "2027-01-02";
 
 /** The first sync searches this many days back (MAIL first sync, `newer_than:180d`). */
 export const FIRST_SYNC_DAYS = 180;
@@ -19,6 +19,8 @@ export const BACKUP_DAYS = 7;
 /** The storage ceiling per user (decision 14: `MAIL_STORAGE_MAX_MESSAGES`, `MAIL_STORAGE_MAX_BYTES`). */
 export const STORAGE_MAX_MESSAGES = 20_000;
 export const STORAGE_MAX_MEGABYTES = 300;
+/** Which events were told is kept this many days (`TOLD_KEPT`, api/app/notifications/tick.py). */
+export const TOLD_KEPT_DAYS = 30;
 
 /**
  * Where the administrator is reached, set at build time with `VITE_CONTACT_EMAIL`. No address is
@@ -122,6 +124,17 @@ export const BROWSER_FORGET =
 
 export const BROWSER_DISK =
   "The server's disk is not encrypted: your profile is protected by a system user of its own with access for that user only (mode 0700), no other service mounts it, no backup holds it and it is deleted with your account, but the administrator of the server can read it.";
+
+/** The notifications (api/app/notifications): what leaves the server, for whom, and how to stop. */
+export const NOTIFICATIONS_SENT =
+  "Notifications are off until you turn them on in a browser. " +
+  "Each one then goes through the push service of that browser's maker (Google, Apple, Mozilla or Microsoft), encrypted for your browser alone: that service sees when one is sent to you, not what it says. " +
+  "A notification can name a job title, a company or a website, and shows on your device as your settings there say.";
+
+export const NOTIFICATIONS_KEPT =
+  "The app keeps the address your browser gives for them, and each notification until it is delivered, for a day at most. " +
+  `It also keeps for ${TOLD_KEPT_DAYS} days which events it told you about, without their text. What was waiting for you can stay in that list longer. ` +
+  "To stop, open Account, find the Notifications card and turn them off; signing out stops them on that device too.";
 
 /** /terms: a short plain statement. */
 export const TERMS_PRIVATE =

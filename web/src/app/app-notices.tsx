@@ -1,17 +1,30 @@
 import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { useKeepNotificationsOn } from "@/features/account/api/use-notifications";
 import { useOnline, usePwa } from "@/hooks/use-pwa";
+import { onOpenPage } from "@/lib/pwa";
 
 /**
  * What every page says about the app itself, as notices that stay until they no longer hold: the
  * device is offline, or a newer version is ready. The person reloads when they choose, so nothing
- * they are typing is lost.
+ * they are typing is lost. The page of a notification they click opens here too.
  */
 export function AppNotices() {
   const online = useOnline();
   const { updateReady } = usePwa();
   const wasOffline = useRef(false);
+  const navigate = useNavigate();
+  useKeepNotificationsOn();
+
+  useEffect(
+    () =>
+      onOpenPage((path) => {
+        void navigate(path);
+      }),
+    [navigate],
+  );
 
   useEffect(() => {
     if (!online) {

@@ -11,6 +11,7 @@ import { LazyPart } from "@/components/blocks/lazy-part";
 import { installWayOf } from "@/hooks/use-pwa";
 import {
   askToInstall,
+  heardOpen,
   heardVersion,
   pwaState,
   watchInstall,
@@ -304,4 +305,38 @@ it("the card says when the app is installed", async () => {
   });
   expect(card).toHaveTextContent("jobapp is installed on this device.");
   expect(within(card).queryByRole("button")).toBeNull();
+});
+
+describe("the page of a notification the person clicked", () => {
+  const ask = (path: unknown) => {
+    const answer = vi.fn();
+    act(() => {
+      heardOpen({ type: "open", path }, {
+        postMessage: answer,
+      } as unknown as MessagePort);
+    });
+    return answer;
+  };
+
+  it("opens in this window, which answers the service worker", async () => {
+    fakeSession(admin);
+    const { location } = renderApp("/overview");
+    await screen.findByRole("heading", { level: 1, name: /^Welcome back/ });
+    expect(ask("/applications")).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Applications" }),
+    ).toBeVisible();
+    for (const path of [
+      "//example.org/",
+      "/\\example.org",
+      "https://example.org",
+      4,
+    ])
+      expect(ask(path)).not.toHaveBeenCalled();
+    expect(location()).toBe("/applications");
+  });
+
+  it("is left to the service worker when no page of the app is there", () => {
+    expect(ask("/applications")).not.toHaveBeenCalled();
+  });
 });

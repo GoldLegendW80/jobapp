@@ -199,6 +199,14 @@ whole page away. Mutations use `networkMode: "always"`: an action asked offline 
 being sent later. The journeys block service workers (their fakes would not be seen through one);
 `e2e/pwa.spec.ts` tests it: `ops/agent-test.sh --name <task> --playwright -c e2e/pwa-all.config.ts`.
 
+Notifications (`api/app/notifications/`): the same worker shows what the server sends, even with the
+app closed, and a click opens the page in a window already open, without a reload
+(`onOpenPage`, `src/lib/pwa.ts`). `src/lib/push.ts` is the browser's side, and
+`features/account/api/use-notifications.ts` tells the server again at a visit when the session, the
+browser's address or the server's key changed (`useKeepNotificationsOn`). A test never subscribes
+at a real push service: `src/test/push.ts` is the browser in the unit tests, and the journeys hand
+the worker its message through Chromium's developer tools.
+
 The page covers the whole screen (`viewport-fit=cover`), so what touches an edge of the window
 keeps clear of `env(safe-area-inset-*)`: the frame (`frame-inset`), the phone's bars, `Sheet`,
 `Drawer` and the toasts do. Something new pinned to an edge does it too, with a line in
